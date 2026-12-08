@@ -2,7 +2,6 @@
 
 ## Now (v0.1.1)
 
-- [ ] Confirm destructive actions: End Task (toolbar + inspector) behind a rune-kit Dialog, Escape cancels, reselect next row immediately on confirm
 - [ ] Surface service action results: return an outcome from TelemetrySource service methods and show Toast success/failure (elevation, unsupported platform); refresh lists only on success
 - [ ] Keyboard shortcuts via AppSpec::on_key_capture: 1–7 sections, / or Ctrl/Cmd+K focus search, Space pause, Escape clear filter/close dialog, Delete = end-task confirm; list them in Settings and annotate controls with help_keys
 - [ ] Per-section search queries so switching Processes → Startup → Services does not carry stale text
@@ -35,6 +34,7 @@
 
 ## Done
 
+- [x] Confirm destructive actions: End Task (toolbar + inspector) behind a rune-kit Dialog, Escape cancels, reselect next row immediately on confirm
 - [x] Honest telemetry labels: derive sparkline window from HISTORY_LEN × sample_secs (16s/32s/64s), label the Network chart as host throughput, show NPU "Not sampled" and FDs "—" when no counter exists
 - [x] Cut v0.1.1 from HEAD — tag v0.1.0 is at 375688a, two commits behind; the CI/release + clipping fixes are not shipped yet
 - [x] Add CI and GitHub Release workflows (Windows)

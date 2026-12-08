@@ -94,7 +94,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
     let end = Button::new("End Task")
         .variant(ButtonVariant::Danger)
         .disabled(s.selected_pid.is_none())
-        .on_press(|s: &mut State| s.end_selected_task())
+        .on_press(|s: &mut State| s.request_end_selected_task())
         .build(k)
         .key("end-task");
 
