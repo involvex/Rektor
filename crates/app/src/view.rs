@@ -1,7 +1,7 @@
 //! Hot-patchable shell. Prefer editing function bodies under `rune dev`.
 
 use rune::{Cx, El, Spring, TextStyle, col, el, row, text};
-use rune_kit::{Kit, WindowTitlebar};
+use rune_kit::{Button, ButtonVariant, Dialog, Kit, WindowTitlebar, root};
 
 use crate::State;
 use crate::ui::{
@@ -78,6 +78,7 @@ fn processes_workspace(s: &State, k: &Kit) -> El {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Dark mode is the product default regardless of system appearance.
     let k = rune_theme_opencode::kit(true);
+    let mut layer = Vec::new();
     let [top, right, bottom, left] = cx.safe_area();
     let bottom_pad = bottom.max(cx.keyboard_inset());
 
@@ -120,7 +121,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(el().w(1.0).h_full().fill(k.c.border_muted))
         .child(content);
 
-    col()
+    let shell = col()
         .w_full()
         .h_full()
         .pt(top)
@@ -131,5 +132,29 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(title_strip)
         .child(toolbar)
         .child(hairline)
-        .child(body)
+        .child(body);
+
+    let description = s
+        .selected_pid
+        .and_then(|pid| s.sample.process(pid).map(|p| format!("End \"{}\" (PID {pid})? This cannot be undone.", p.name)))
+        .unwrap_or_else(|| "End the selected process? This cannot be undone.".into());
+    let footer = row()
+        .gap(8.0)
+        .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.cancel_end_task()).build(k).key("end-task-cancel"))
+        .child(
+            Button::new("End Task")
+                .variant(ButtonVariant::Danger)
+                .on_press(|s: &mut State| s.end_selected_task())
+                .build(k)
+                .key("end-task-confirm"),
+        );
+    Dialog::new("end-task-dialog", "End Task")
+        .description(description)
+        .open(s.end_task_confirm)
+        .fit()
+        .on_close(|s: &mut State| s.cancel_end_task())
+        .footer(footer)
+        .build(k, &mut layer);
+
+    root(shell, layer)
 }

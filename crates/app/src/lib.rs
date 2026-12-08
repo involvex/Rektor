@@ -6,7 +6,9 @@ mod view;
 use std::time::Duration;
 
 use rune::{AppSpec, TextEdit, Tx, WakeKey};
-use telemetry::{ClassFilter, HostSample, LiveSource, ServiceFilter, SortColumn, SortDir, StartupFilter, TelemetrySource};
+use telemetry::{
+    ClassFilter, HostSample, LiveSource, ServiceFilter, SortColumn, SortDir, StartupFilter, TelemetrySource, visible_rows,
+};
 
 pub use view::view;
 
@@ -30,6 +32,8 @@ pub struct State {
     pub sort: SortColumn,
     pub sort_dir: SortDir,
     pub selected_pid: Option<u32>,
+    /// When true, the End Task confirm dialog is open.
+    pub end_task_confirm: bool,
     pub paused: bool,
     /// Live sample interval in seconds (Settings chips: 0.5 / 1.0 / 2.0).
     pub sample_secs: f64,
@@ -65,6 +69,7 @@ impl State {
             sort: SortColumn::Cpu,
             sort_dir: SortDir::Desc,
             selected_pid,
+            end_task_confirm: false,
             paused: false,
             sample_secs: 1.0,
             inspector_open: true,
@@ -83,13 +88,31 @@ impl State {
         Self::with_source(LiveSource::sysinfo())
     }
 
+    pub fn request_end_selected_task(&mut self) {
+        if self.selected_pid.is_some() {
+            self.end_task_confirm = true;
+        }
+    }
+
+    pub fn cancel_end_task(&mut self) {
+        self.end_task_confirm = false;
+    }
+
+    /// Ends the selected process and selects the next visible table row (or the previous when
+    /// ending the last row). Closes the confirm dialog.
     pub fn end_selected_task(&mut self) {
         let Some(pid) = self.selected_pid else {
+            self.end_task_confirm = false;
             return;
         };
+        let rows = visible_rows(&self.sample.processes, &self.query.text, self.class_filter, self.sort, self.sort_dir);
+        let next_pid = rows.iter().position(|p| p.pid == pid).and_then(|i| {
+            rows.get(i + 1).or_else(|| if i > 0 { rows.get(i - 1) } else { None }).map(|p| p.pid)
+        });
         self.source.end_task(pid);
         self.sample = self.source.peek();
-        self.selected_pid = self.sample.processes.first().map(|p| p.pid);
+        self.selected_pid = next_pid.filter(|&p| self.sample.process(p).is_some()).or_else(|| self.sample.processes.first().map(|p| p.pid));
+        self.end_task_confirm = false;
     }
 
     pub fn start_selected_service(&mut self) {
@@ -257,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn end_task_drops_selected_pid() {
+    fn end_task_opens_confirm_dialog() {
         let mut rt = runtime();
         rt.state.selected_pid = Some(48210);
         rt.frame(0.0);
@@ -265,7 +288,72 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
+        assert!(rt.state.end_task_confirm);
+        assert!(rt.state.sample.process(48210).is_some());
+        assert!(rt.find("end-task-confirm").is_some());
+    }
+
+    #[test]
+    fn end_task_confirm_drops_pid_and_selects_next() {
+        use telemetry::visible_rows;
+
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        let before = visible_rows(
+            &rt.state.sample.processes,
+            &rt.state.query.text,
+            rt.state.class_filter,
+            rt.state.sort,
+            rt.state.sort_dir,
+        );
+        let expected_next = before.iter().position(|p| p.pid == 48210).and_then(|i| {
+            before.get(i + 1).or_else(|| if i > 0 { before.get(i - 1) } else { None }).map(|p| p.pid)
+        });
+        rt.frame(0.0);
+        let (x, y) = rt.find("end-task").expect("end-task");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt.find("end-task-confirm").expect("end-task-confirm");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.end_task_confirm);
         assert!(rt.state.sample.process(48210).is_none());
+        assert_eq!(rt.state.selected_pid, expected_next);
+        assert_ne!(rt.state.selected_pid, Some(48210));
+    }
+
+    #[test]
+    fn end_task_escape_cancels() {
+        use rune::{Key, KeyEvent, Mods};
+
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        let (x, y) = rt.find("end-task").expect("end-task");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.end_task_confirm);
+        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.end_task_confirm);
+        assert!(rt.state.sample.process(48210).is_some());
+    }
+
+    #[test]
+    fn inspector_end_task_opens_same_confirm() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.state.inspector_open = true;
+        rt.frame(0.0);
+        let (x, y) = rt.find("inspector-end-task").expect("inspector-end-task");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.end_task_confirm);
+        assert!(rt.find("end-task-confirm").is_some());
     }
 
     #[test]
