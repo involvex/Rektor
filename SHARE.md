@@ -8,7 +8,7 @@ Windows users who want a dark, Rune-based process/telemetry monitor, and people 
 
 ## Announcement
 
-Rektor v0.1.1 is out: CI and tagged GitHub Releases, a renamed `rektor` binary, and a fix so shell panes no longer clip past the window edge. Grab `rektor-windows-x64.exe` from the [v0.1.1 release](https://github.com/involvex/Rektor/releases/tag/v0.1.1), or clone and run `rune dev`. Repo: https://github.com/involvex/Rektor
+Rektor v0.1.2 is out: provenance badges for estimated network/GPU/startup data, live Windows service descriptions from SCM, and sortable Startup Apps / Services tables. Grab `rektor-windows-x64.exe` from the [v0.1.2 release](https://github.com/involvex/Rektor/releases/tag/v0.1.2), or clone and run `rune dev`. Repo: https://github.com/involvex/Rektor
 
 ## Free channels (pick one)
 

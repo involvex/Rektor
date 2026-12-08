@@ -1,21 +1,13 @@
 # Roadmap
 
-## Now (v0.1.1)
+## Now (v0.1.3)
 
-- [x] Per-section search queries so switching Processes → Startup → Services does not carry stale text
-- [x] CI/docs parity: add cargo fmt --all -- --check to ci.yml, correct README CI description, fix DESIGN.md links to the missing components/ folder
-
-## Next (v0.1.2)
-
-- [x] Provenance badges for estimated data: Measured / Estimated / Unavailable for per-process network (Estats vs connection share), GPU (PDH warm-up), startup impact (WDI XML)
-- [x] Fill live service descriptions via QueryServiceConfig2W(SERVICE_CONFIG_DESCRIPTION) with a pure parser helper + tests
-- [x] Sortable Startup Apps and Services tables (pure sort helpers in telemetry, clickable headers, tests) using the Processes sort UX as the model
 - [ ] "Copy processes as TSV" in the Processes toolbar (header + visible filtered/sorted rows, normalized cmd) via Tx::copy
 - [ ] Cap very large process lists (first 200 after sort/filter) with a "Showing N of M" footer
 - [ ] Network socket table from the existing netstat2 dependency: PID, local/remote address, state; filter by process/IP/port
-- [ ] Publish SHARE.md as a real v0.1.1 share note (what works, elevation/estimated-rate caveats) and close the existing draft item
+- [ ] Publish SHARE.md as a real share note (what works, elevation/estimated-rate caveats) and close the existing draft item
 
-## Later
+## Next
 
 - [ ] Persist Settings (sample interval, paused) to a small user config file; test load/save and malformed-file fallback
 - [ ] Graceful telemetry fallback: no panic in SysinfoSource::new; fall back to MockSource with a visible badge
@@ -32,6 +24,12 @@
 
 ## Done
 
+- [x] Cut v0.1.2 — provenance badges, live service descriptions (QueryServiceConfig2W), sortable Startup/Services tables; workspace version bump via `scripts/bump-version.*`
+- [x] Per-section search queries so switching Processes → Startup → Services does not carry stale text
+- [x] CI/docs parity: add cargo fmt --all -- --check to ci.yml, correct README CI description, fix DESIGN.md links to the missing components/ folder
+- [x] Provenance badges for estimated data: Measured / Estimated / Unavailable for per-process network (Estats vs connection share), GPU (PDH warm-up), startup impact (WDI XML)
+- [x] Fill live service descriptions via QueryServiceConfig2W(SERVICE_CONFIG_DESCRIPTION) with a pure parser helper + tests
+- [x] Sortable Startup Apps and Services tables (pure sort helpers in telemetry, clickable headers, tests) using the Processes sort UX as the model
 - [x] Keyboard shortcuts via App::on_key_capture: 1–7 sections, / or Ctrl/Cmd+K focus search, Space pause, Escape clear filter/close dialog, Delete = end-task confirm; list them in Settings and annotate controls with help_keys
 - [x] Surface service action results: return an outcome from TelemetrySource service methods and show Toast success/failure (elevation, unsupported platform); refresh lists only on success
 - [x] Confirm destructive actions: End Task (toolbar + inspector) behind a rune-kit Dialog, Escape cancels, reselect next row immediately on confirm

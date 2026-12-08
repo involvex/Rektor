@@ -8,6 +8,7 @@
 - `cargo test -p app` — headless Processes / Performance / Network / Startup / Services / Settings shell tests
 - CI (`.github/workflows/ci.yml`) — `cargo fmt --all -- --check`, `cargo test -p telemetry`, `cargo test -p app`, then `cargo clippy --workspace --all-targets -- -D warnings` on `windows-latest`
 - Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` on `v*` tag push or dispatch; asset `rektor-windows-x64.exe`
+- `./scripts/bump-version.sh <semver>` / `.\scripts\bump-version.ps1 <semver>` — set `[workspace.package].version` and keep crate `version = { workspace = true }`
 
 ## Layout
 

@@ -3,6 +3,7 @@ resolver = "3"
 members = ["crates/app", "crates/desktop", "crates/telemetry"]
 
 [workspace.package]
+version = "0.1.2"
 edition = "2024"
 license = "MIT"
 
