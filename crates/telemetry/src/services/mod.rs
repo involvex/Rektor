@@ -93,6 +93,31 @@ pub fn filter_services<'a>(rows: &'a [ServiceRow], query: &str, filter: ServiceF
         .collect()
 }
 
+/// Decode a UTF-16LE service description from a `QueryServiceConfig2W`
+/// (`SERVICE_CONFIG_DESCRIPTION`) buffer.
+///
+/// `offset` is the byte offset of the null-terminated UTF-16 string inside
+/// `buf` (Windows lays the string after `SERVICE_DESCRIPTIONW`; the wrapper
+/// converts the absolute `lpDescription` pointer into this relative offset).
+/// Odd trailing bytes are ignored; whitespace-only / missing → empty string.
+pub fn parse_service_description_config(buf: &[u8], offset: usize) -> String {
+    if offset >= buf.len() {
+        return String::new();
+    }
+    let bytes = &buf[offset..];
+    let mut wide = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let unit = u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+        if unit == 0 {
+            break;
+        }
+        wide.push(unit);
+        i += 2;
+    }
+    String::from_utf16_lossy(&wide).trim().to_string()
+}
+
 /// Result of a Start / Stop / Enable service action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceActionOutcome {
@@ -234,6 +259,41 @@ mod tests {
         let hits = filter_services(&rows, "print", ServiceFilter::All);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name, "Spooler");
+    }
+
+    #[test]
+    fn filter_query_matches_description() {
+        let rows = seed_services();
+        let hits = filter_services(&rows, "faxes", ServiceFilter::All);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].name, "Fax");
+    }
+
+    #[test]
+    fn parse_service_description_config_reads_utf16() {
+        assert_eq!(parse_service_description_config(&[], 0), "");
+        assert_eq!(parse_service_description_config(&[0, 0], 0), "");
+
+        // 8-byte SERVICE_DESCRIPTIONW placeholder + "Hello spooler.\0"
+        let mut buf = vec![0u8; 8];
+        let offset = buf.len();
+        for unit in "Hello spooler.".encode_utf16().chain(std::iter::once(0)) {
+            buf.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(parse_service_description_config(&buf, offset), "Hello spooler.");
+        // Offset past end / into the pointer field with no string → empty.
+        assert_eq!(parse_service_description_config(&buf, buf.len()), "");
+        assert_eq!(parse_service_description_config(&buf, 0), "");
+    }
+
+    #[test]
+    fn parse_service_description_config_trims_and_skips_odd_tail() {
+        let mut buf = Vec::new();
+        for unit in "  trimmed  ".encode_utf16().chain(std::iter::once(0)) {
+            buf.extend_from_slice(&unit.to_le_bytes());
+        }
+        buf.push(0xFF); // odd trailing byte ignored
+        assert_eq!(parse_service_description_config(&buf, 0), "trimmed");
     }
 
     #[test]

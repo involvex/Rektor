@@ -5,16 +5,16 @@
 
 use windows::Win32::System::Services::{
     ChangeServiceConfigW, CloseServiceHandle, ControlService, ENUM_SERVICE_STATUS_PROCESSW, ENUM_SERVICE_TYPE, EnumServicesStatusExW,
-    OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW, SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT,
-    SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_CHANGE_CONFIG, SERVICE_CONTINUE_PENDING,
-    SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_ERROR, SERVICE_NO_CHANGE, SERVICE_PAUSE_PENDING, SERVICE_PAUSED,
-    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_START_TYPE,
-    SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOP_PENDING, SERVICE_STOPPED,
-    SERVICE_SYSTEM_START, SERVICE_WIN32, StartServiceW,
+    OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW, SC_ENUM_PROCESS_INFO,
+    SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_CHANGE_CONFIG,
+    SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTINUE_PENDING, SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_DESCRIPTIONW,
+    SERVICE_DISABLED, SERVICE_ERROR, SERVICE_NO_CHANGE, SERVICE_PAUSE_PENDING, SERVICE_PAUSED, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS,
+    SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_START_TYPE, SERVICE_STATE_ALL, SERVICE_STATUS,
+    SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOP_PENDING, SERVICE_STOPPED, SERVICE_SYSTEM_START, SERVICE_WIN32, StartServiceW,
 };
 use windows::core::PCWSTR;
 
-use super::{ServiceActionOutcome, ServiceRow, ServiceStartType, ServiceStatus, map_scm_error_code};
+use super::{ServiceActionOutcome, ServiceRow, ServiceStartType, ServiceStatus, map_scm_error_code, parse_service_description_config};
 
 pub fn collect() -> Vec<ServiceRow> {
     // SAFETY: collect_inner only touches SCM handles it opens and closes itself.
@@ -76,8 +76,8 @@ unsafe fn collect_inner() -> Option<Vec<ServiceRow>> {
         let st = entry.ServiceStatusProcess;
         let status = map_status(st.dwCurrentState);
         let pid = if st.dwProcessId == 0 { None } else { Some(st.dwProcessId) };
-        let start_type = query_start_type(scm, &name).unwrap_or(ServiceStartType::Unknown);
-        out.push(ServiceRow { name, display_name, status, start_type, pid, description: String::new() });
+        let (start_type, description) = query_service_meta(scm, &name).unwrap_or((ServiceStartType::Unknown, String::new()));
+        out.push(ServiceRow { name, display_name, status, start_type, pid, description });
     }
 
     drop(CloseServiceHandle(scm));
@@ -86,24 +86,53 @@ unsafe fn collect_inner() -> Option<Vec<ServiceRow>> {
 }
 
 /// SAFETY: `scm` must be a valid open SCManager handle for the duration of this call.
-unsafe fn query_start_type(scm: windows::Win32::System::Services::SC_HANDLE, name: &str) -> Option<ServiceStartType> {
+unsafe fn query_service_meta(scm: windows::Win32::System::Services::SC_HANDLE, name: &str) -> Option<(ServiceStartType, String)> {
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let service = OpenServiceW(scm, PCWSTR(wide.as_ptr()), SERVICE_QUERY_CONFIG).ok()?;
 
+    let start_type = query_start_type(service).unwrap_or(ServiceStartType::Unknown);
+    let description = query_description(service);
+    drop(CloseServiceHandle(service));
+    Some((start_type, description))
+}
+
+/// SAFETY: `service` must be a valid open service handle with `SERVICE_QUERY_CONFIG`.
+unsafe fn query_start_type(service: windows::Win32::System::Services::SC_HANDLE) -> Option<ServiceStartType> {
     let mut needed = 0u32;
     drop(QueryServiceConfigW(service, None, 0, &mut needed));
     if needed == 0 {
-        drop(CloseServiceHandle(service));
         return None;
     }
     let mut buf = vec![0u8; needed as usize];
     let ok = QueryServiceConfigW(service, Some(buf.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW), needed, &mut needed);
-    drop(CloseServiceHandle(service));
     if ok.is_err() {
         return None;
     }
     let cfg = &*(buf.as_ptr() as *const QUERY_SERVICE_CONFIGW);
     Some(map_start_type(cfg.dwStartType))
+}
+
+/// SAFETY: `service` must be a valid open service handle with `SERVICE_QUERY_CONFIG`.
+unsafe fn query_description(service: windows::Win32::System::Services::SC_HANDLE) -> String {
+    let mut needed = 0u32;
+    drop(QueryServiceConfig2W(service, SERVICE_CONFIG_DESCRIPTION, None, &mut needed));
+    if needed == 0 {
+        return String::new();
+    }
+    let mut buf = vec![0u8; needed as usize];
+    if QueryServiceConfig2W(service, SERVICE_CONFIG_DESCRIPTION, Some(buf.as_mut_slice()), &mut needed).is_err() {
+        return String::new();
+    }
+    let desc = &*(buf.as_ptr() as *const SERVICE_DESCRIPTIONW);
+    if desc.lpDescription.is_null() {
+        return String::new();
+    }
+    let base = buf.as_ptr() as usize;
+    let ptr = desc.lpDescription.as_ptr() as usize;
+    if ptr < base || ptr >= base + buf.len() {
+        return String::new();
+    }
+    parse_service_description_config(&buf, ptr - base)
 }
 
 fn map_status(state: SERVICE_STATUS_CURRENT_STATE) -> ServiceStatus {
