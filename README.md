@@ -27,8 +27,8 @@ On this machine prefer `C:\Users\lukas\.cargo\bin\rune.exe` if the Bun-global `r
 Push a `v*` tag (or run the Release workflow with that tag) to build `desktop` and attach `rektor-windows-x64.exe` to a GitHub Release:
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 ## Layout
