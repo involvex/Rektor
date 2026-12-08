@@ -9,7 +9,7 @@
 
 - [x] Provenance badges for estimated data: Measured / Estimated / Unavailable for per-process network (Estats vs connection share), GPU (PDH warm-up), startup impact (WDI XML)
 - [x] Fill live service descriptions via QueryServiceConfig2W(SERVICE_CONFIG_DESCRIPTION) with a pure parser helper + tests
-- [ ] Sortable Startup Apps and Services tables (pure sort helpers in telemetry, clickable headers, tests) using the Processes sort UX as the model
+- [x] Sortable Startup Apps and Services tables (pure sort helpers in telemetry, clickable headers, tests) using the Processes sort UX as the model
 - [ ] "Copy processes as TSV" in the Processes toolbar (header + visible filtered/sorted rows, normalized cmd) via Tx::copy
 - [ ] Cap very large process lists (first 200 after sort/filter) with a "Showing N of M" footer
 - [ ] Network socket table from the existing netstat2 dependency: PID, local/remote address, state; filter by process/IP/port

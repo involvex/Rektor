@@ -12,12 +12,13 @@ mod startup;
 mod sysinfo_source;
 
 pub use services::{
-    ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceStartType, ServiceStatus, collect_services, filter_services,
+    ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, collect_services, filter_services,
     map_scm_error_code, parse_service_description_config, seed_services, set_service_enabled, start_service, stop_service,
+    visible_services,
 };
 pub use startup::{
-    StartupApp, StartupFilter, StartupImpact, StartupMeasure, apply_startup_impact, classify_startup_impact, collect_startup_apps,
-    filter_startup, parse_startup_info_xml, seed_startup_apps,
+    StartupApp, StartupFilter, StartupImpact, StartupMeasure, StartupSortColumn, apply_startup_impact, classify_startup_impact,
+    collect_startup_apps, filter_startup, parse_startup_info_xml, seed_startup_apps, visible_startup,
 };
 pub use sysinfo_source::SysinfoSource;
 

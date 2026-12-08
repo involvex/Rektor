@@ -1,8 +1,8 @@
-//! Startup Apps workspace: summary cards + filterable table.
+//! Startup Apps workspace: summary cards + filterable / sortable table.
 
 use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{StartupApp, filter_startup};
+use telemetry::{StartupApp, StartupSortColumn, visible_startup};
 
 use crate::State;
 use crate::ui::provenance::provenance_badge;
@@ -27,6 +27,46 @@ fn summary_card(k: &Kit, key: &str, label: &str, value: String) -> El {
         .border(1.0, k.c.border_muted)
         .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
         .child(text(value).font(FONT_KPI).color(k.c.text_base))
+}
+
+fn sort_header(k: &Kit, label: &str, key: &str, col: StartupSortColumn, s: &State, width: f32) -> El {
+    let active = s.startup_sort == col;
+    let mark = if active {
+        match s.startup_sort_dir {
+            telemetry::SortDir::Asc => " ↑",
+            telemetry::SortDir::Desc => " ↓",
+        }
+    } else {
+        ""
+    };
+    let title = format!("{label}{mark}");
+    row()
+        .key(key)
+        .w(width)
+        .h(ROW_H)
+        .center_y()
+        .on_press(move |st: &mut State| st.set_startup_sort(col))
+        .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
+}
+
+fn sort_header_grow(k: &Kit, label: &str, key: &str, col: StartupSortColumn, s: &State) -> El {
+    let active = s.startup_sort == col;
+    let title = if active {
+        match s.startup_sort_dir {
+            telemetry::SortDir::Asc => format!("{label} ↑"),
+            telemetry::SortDir::Desc => format!("{label} ↓"),
+        }
+    } else {
+        label.to_string()
+    };
+    row()
+        .key(key)
+        .grow(1.0)
+        .h(ROW_H)
+        .min_w(0.0)
+        .center_y()
+        .on_press(move |st: &mut State| st.set_startup_sort(col))
+        .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
 fn startup_row(k: &Kit, app: &StartupApp, selected: bool) -> El {
@@ -84,7 +124,7 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .child(summary_card(k, "startup-card-disabled", "Disabled", format!("{disabled}")))
         .child(summary_card(k, "startup-card-high", "High impact", format!("{high}")));
 
-    let rows = filter_startup(apps, &s.startup_query.text, s.startup_filter);
+    let rows = visible_startup(apps, &s.startup_query.text, s.startup_filter, s.startup_sort, s.startup_sort_dir);
     let mut body = col().key("startup-body").w_full();
     if rows.is_empty() {
         body = body.child(
@@ -149,18 +189,19 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .border(1.0, k.c.border_muted)
         .child(
             row()
+                .key("startup-header")
                 .w_full()
                 .h(ROW_H)
                 .px(10.0)
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
-                .child(row().w(160.0).child(text("Name").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(72.0).child(text("State").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(72.0).child(text("Impact").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(110.0).child(text("Provenance").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(140.0).child(text("Location").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().grow(1.0).child(text("Command").font(FONT_LABEL).color(k.c.text_muted))),
+                .child(sort_header(k, "Name", "startup-sort-name", StartupSortColumn::Name, s, 160.0))
+                .child(sort_header(k, "State", "startup-sort-state", StartupSortColumn::State, s, 72.0))
+                .child(sort_header(k, "Impact", "startup-sort-impact", StartupSortColumn::Impact, s, 72.0))
+                .child(sort_header(k, "Provenance", "startup-sort-provenance", StartupSortColumn::Provenance, s, 110.0))
+                .child(sort_header(k, "Location", "startup-sort-location", StartupSortColumn::Location, s, 140.0))
+                .child(sort_header_grow(k, "Command", "startup-sort-command", StartupSortColumn::Command, s)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(col().key("startup-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body));

@@ -31,6 +31,15 @@ impl StartupImpact {
             Self::High | Self::Medium | Self::Low => Provenance::Measured,
         }
     }
+
+    fn sort_rank(self) -> u8 {
+        match self {
+            Self::High => 3,
+            Self::Medium => 2,
+            Self::Low => 1,
+            Self::NotMeasured => 0,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +66,25 @@ pub enum StartupFilter {
     All,
     Enabled,
     Disabled,
+}
+
+/// Sortable Startup Apps table columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartupSortColumn {
+    Name,
+    State,
+    Impact,
+    Provenance,
+    Location,
+    Command,
+}
+
+fn provenance_sort_rank(p: Provenance) -> u8 {
+    match p {
+        Provenance::Measured => 2,
+        Provenance::Estimated => 1,
+        Provenance::Unavailable => 0,
+    }
 }
 
 /// Microsoft Task Manager bands: CPU microseconds, disk bytes.
@@ -171,6 +199,33 @@ pub fn filter_startup<'a>(rows: &'a [StartupApp], query: &str, filter: StartupFi
         .collect()
 }
 
+/// Filter + sort for the Startup Apps table. Pure; does not mutate `rows`.
+pub fn visible_startup<'a>(
+    rows: &'a [StartupApp],
+    query: &str,
+    filter: StartupFilter,
+    sort: StartupSortColumn,
+    dir: crate::SortDir,
+) -> Vec<&'a StartupApp> {
+    let mut out = filter_startup(rows, query, filter);
+    out.sort_by(|a, b| {
+        let ord = match sort {
+            StartupSortColumn::Name => a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()),
+            StartupSortColumn::State => a.enabled.cmp(&b.enabled),
+            StartupSortColumn::Impact => a.impact.sort_rank().cmp(&b.impact.sort_rank()),
+            StartupSortColumn::Provenance => provenance_sort_rank(a.impact.provenance()).cmp(&provenance_sort_rank(b.impact.provenance())),
+            StartupSortColumn::Location => a.location.to_ascii_lowercase().cmp(&b.location.to_ascii_lowercase()),
+            StartupSortColumn::Command => a.command.to_ascii_lowercase().cmp(&b.command.to_ascii_lowercase()),
+        };
+        match dir {
+            crate::SortDir::Asc => ord,
+            crate::SortDir::Desc => ord.reverse(),
+        }
+        .then_with(|| a.id.cmp(&b.id))
+    });
+    out
+}
+
 pub fn collect_startup_apps() -> Vec<StartupApp> {
     #[cfg(windows)]
     {
@@ -243,6 +298,33 @@ mod tests {
         let hits = filter_startup(&rows, "docker", StartupFilter::All);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name, "Docker Desktop");
+    }
+
+    #[test]
+    fn sort_impact_desc_puts_docker_first() {
+        use crate::SortDir;
+        let rows = seed_startup_apps();
+        let sorted = visible_startup(&rows, "", StartupFilter::All, StartupSortColumn::Impact, SortDir::Desc);
+        assert_eq!(sorted[0].name, "Docker Desktop");
+        assert_eq!(sorted[0].impact, StartupImpact::High);
+    }
+
+    #[test]
+    fn sort_name_asc_is_alphabetical() {
+        use crate::SortDir;
+        let rows = seed_startup_apps();
+        let sorted = visible_startup(&rows, "", StartupFilter::All, StartupSortColumn::Name, SortDir::Asc);
+        let names: Vec<_> = sorted.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Docker Desktop", "Notion", "OneDrive", "Windows Security notification"]);
+    }
+
+    #[test]
+    fn sort_state_desc_puts_enabled_first() {
+        use crate::SortDir;
+        let rows = seed_startup_apps();
+        let sorted = visible_startup(&rows, "", StartupFilter::All, StartupSortColumn::State, SortDir::Desc);
+        assert!(sorted[0].enabled);
+        assert!(!sorted.last().unwrap().enabled);
     }
 
     #[test]

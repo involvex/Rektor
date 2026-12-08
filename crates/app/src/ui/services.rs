@@ -1,8 +1,8 @@
-//! Services workspace: summary cards + filterable SCM table.
+//! Services workspace: summary cards + filterable / sortable SCM table.
 
 use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
-use telemetry::{ServiceRow, ServiceStartType, ServiceStatus, filter_services};
+use telemetry::{ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, visible_services};
 
 use crate::State;
 
@@ -26,6 +26,26 @@ fn summary_card(k: &Kit, key: &str, label: &str, value: String) -> El {
         .border(1.0, k.c.border_muted)
         .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
         .child(text(value).font(FONT_KPI).color(k.c.text_base))
+}
+
+fn sort_header(k: &Kit, label: &str, key: &str, col: ServiceSortColumn, s: &State, width: f32) -> El {
+    let active = s.service_sort == col;
+    let mark = if active {
+        match s.service_sort_dir {
+            telemetry::SortDir::Asc => " ↑",
+            telemetry::SortDir::Desc => " ↓",
+        }
+    } else {
+        ""
+    };
+    let title = format!("{label}{mark}");
+    row()
+        .key(key)
+        .w(width)
+        .h(ROW_H)
+        .center_y()
+        .on_press(move |st: &mut State| st.set_service_sort(col))
+        .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
 fn service_row(k: &Kit, svc: &ServiceRow, selected: bool) -> El {
@@ -87,7 +107,7 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
         .child(summary_card(k, "services-card-stopped", "Stopped", format!("{stopped}")))
         .child(summary_card(k, "services-card-auto", "Automatic", format!("{automatic}")));
 
-    let rows = filter_services(services, &s.service_query.text, s.service_filter);
+    let rows = visible_services(services, &s.service_query.text, s.service_filter, s.service_sort, s.service_sort_dir);
     let mut body = col().key("services-body").w_full();
     if rows.is_empty() {
         body = body.child(
@@ -177,17 +197,18 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
         .border(1.0, k.c.border_muted)
         .child(
             row()
+                .key("services-header")
                 .w_full()
                 .h(ROW_H)
                 .px(10.0)
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
-                .child(row().w(180.0).child(text("Display name").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(120.0).child(text("Service").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(88.0).child(text("Status").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(96.0).child(text("Startup").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(72.0).child(text("PID").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(sort_header(k, "Display name", "service-sort-display", ServiceSortColumn::DisplayName, s, 180.0))
+                .child(sort_header(k, "Service", "service-sort-name", ServiceSortColumn::Name, s, 120.0))
+                .child(sort_header(k, "Status", "service-sort-status", ServiceSortColumn::Status, s, 88.0))
+                .child(sort_header(k, "Startup", "service-sort-start", ServiceSortColumn::StartType, s, 96.0))
+                .child(sort_header(k, "PID", "service-sort-pid", ServiceSortColumn::Pid, s, 72.0))
                 .child(el().grow(1.0)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
