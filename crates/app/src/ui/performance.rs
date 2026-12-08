@@ -125,7 +125,18 @@ fn focus_subtitle(sample: &HostSample, focus: PerfFocus) -> String {
             format_bytes(sample.memory_total),
             format_bytes(sample.swap_total)
         ),
-        PerfFocus::Gpu => "GPU counters pending platform backend".into(),
+        PerfFocus::Gpu => {
+            if sample.gpu_memory_total > 0 {
+                format!(
+                    "{} · {} / {} VRAM",
+                    sample.gpu_name,
+                    format_bytes(sample.gpu_memory_used),
+                    format_bytes(sample.gpu_memory_total)
+                )
+            } else {
+                sample.gpu_name.clone()
+            }
+        }
         PerfFocus::Network => format!(
             "{} · ↓ {}  ↑ {}",
             sample.hostname,
@@ -286,7 +297,16 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
             "perf-card-gpu",
             "GPU",
             format_pct(sample.gpu),
-            "mock / pending".into(),
+            if sample.gpu_memory_total > 0 {
+                format!(
+                    "{} · {} / {}",
+                    sample.gpu_name,
+                    format_bytes(sample.gpu_memory_used),
+                    format_bytes(sample.gpu_memory_total)
+                )
+            } else {
+                sample.gpu_name.clone()
+            },
             &sample.gpu_history,
             PerfFocus::Gpu,
             focus == PerfFocus::Gpu,

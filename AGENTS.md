@@ -31,12 +31,12 @@
 - Lib crate is `rektor` (`[lib] name = "rektor"`); desktop calls `rektor::desktop_spec()`.
 - Prefer `%USERPROFILE%\.cargo\bin\rune.exe` if the Bun-global `rune` fails (`core-js` missing).
 - `End Task` on `MockSource` only drops rows; on `SysinfoSource` it calls `process.kill()`.
-- GPU and per-process network stay zero/mock on `SysinfoSource` until a platform backend exists.
+- GPU comes from `sysinfo::Gpus`. Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 
 ## Current work
 
-- Processes + Performance + Network shell; live `SysinfoSource` on desktop per [Plan.md](Plan.md).
+- Live GPU + per-process network on desktop; shell covers Processes / Performance / Network per [Plan.md](Plan.md).
 
 ## Skills
 

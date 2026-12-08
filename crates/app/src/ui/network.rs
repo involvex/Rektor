@@ -358,7 +358,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .w_full()
                 .padding(8.0)
                 .child(
-                    text("Per-process rates stay mock / zero on SysinfoSource until a socket backend exists.")
+                    text("Rates: TCP Estats when available, else connection-weighted host share.")
                         .font(FONT_MONO_SM)
                         .color(k.c.text_muted),
                 ),

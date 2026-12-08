@@ -3,8 +3,9 @@
 //! No Rune dependency. Live UI talks to a [`TelemetrySource`]; desktop uses
 //! [`SysinfoSource`], while headless tests keep [`MockSource`].
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
+mod process_net;
 mod sysinfo_source;
 
 pub use sysinfo_source::SysinfoSource;
@@ -90,6 +91,9 @@ pub struct HostSample {
     pub interfaces: Vec<NetIface>,
     pub hostname: String,
     pub os_version: String,
+    pub gpu_name: String,
+    pub gpu_memory_used: u64,
+    pub gpu_memory_total: u64,
 }
 
 impl HostSample {
@@ -283,6 +287,9 @@ impl MockSource {
             interfaces: self.interfaces.clone(),
             hostname: "workstation-01".into(),
             os_version: "Mock OS".into(),
+            gpu_name: "Mock GPU".into(),
+            gpu_memory_used: 2_100_000_000,
+            gpu_memory_total: 16_000_000_000,
         }
     }
 

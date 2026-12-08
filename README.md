@@ -1,6 +1,6 @@
 # Rektor
 
-System process and telemetry monitor built with [Rune](https://github.com/anomalyco/rune) (`create-rune-app` scaffold + `rune-kit` / OpenCode theme). Desktop-first dark mode. Processes is the start screen; Performance and Network reuse the same shell chrome. Desktop sampling uses `sysinfo` (`SysinfoSource`); headless tests stay on `MockSource`.
+System process and telemetry monitor built with [Rune](https://github.com/anomalyco/rune) (`create-rune-app` scaffold + `rune-kit` / OpenCode theme). Desktop-first dark mode. Processes is the start screen; Performance and Network reuse the same shell chrome. Desktop sampling uses `sysinfo` (`SysinfoSource`) for CPU/RAM/cmd/GPU plus `netstat2` / TCP Estats for per-process network; headless tests stay on `MockSource`.
 
 ## Develop (desktop)
 

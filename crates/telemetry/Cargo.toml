@@ -6,4 +6,12 @@ license.workspace = true
 publish = false
 
 [dependencies]
+netstat2 = "0.11"
 sysinfo = "0.40"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+] }

@@ -6,21 +6,32 @@ use std::path::Path;
 use std::time::Instant;
 
 use sysinfo::{
-    CpuRefreshKind, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate,
+    CpuRefreshKind, Gpus, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate,
     RefreshKind, System, UpdateKind, Users,
 };
 
+use crate::process_net::ProcessNetTracker;
 use crate::{
     HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, shift_push,
 };
 
-/// Real OS sampler for CPU, RAM, cmd lines, and interface counters.
-///
-/// GPU and per-process network stay at zero until a platform backend fills them.
+#[derive(Clone, Debug, Default)]
+struct GpuSnapshot {
+    usage: f32,
+    name: String,
+    memory_used: u64,
+    memory_total: u64,
+}
+
+/// Real OS sampler for CPU, RAM, cmd lines, GPU, interfaces, and per-process network.
 pub struct SysinfoSource {
     system: System,
     networks: Networks,
     users: Users,
+    gpus: Gpus,
+    process_net: ProcessNetTracker,
+    last_net_rates: HashMap<u32, u64>,
+    last_gpu: GpuSnapshot,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
@@ -43,10 +54,17 @@ impl SysinfoSource {
         let users = Users::new_with_refreshed_list()
             .or_else(|_| Users::new())
             .expect("sysinfo Users");
+        let gpus = Gpus::new_with_refreshed_list()
+            .or_else(|_| Gpus::new())
+            .expect("sysinfo Gpus");
         let mut src = Self {
             system,
             networks,
             users,
+            gpus,
+            process_net: ProcessNetTracker::new(),
+            last_net_rates: HashMap::new(),
+            last_gpu: GpuSnapshot::default(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
@@ -75,6 +93,8 @@ impl SysinfoSource {
             .refresh_processes_specifics(ProcessesToUpdate::All, remove_dead, kind);
         self.networks.refresh(true);
         self.users.refresh();
+        self.gpus.refresh(true);
+        self.last_gpu = read_gpu(&self.gpus);
         self.last_refresh = Instant::now();
     }
 
@@ -184,16 +204,17 @@ impl SysinfoSource {
                     }
                     None => String::new(),
                 };
+                let pid_u = pid.as_u32();
                 let class = classify_process(&name, &user, &exe);
                 Some(ProcessRow {
-                    pid: pid.as_u32(),
+                    pid: pid_u,
                     name,
                     user,
                     class,
                     cpu: proc.cpu_usage().clamp(0.0, 400.0),
                     ram_bytes: proc.memory(),
                     gpu: 0.0,
-                    network_bps: 0,
+                    network_bps: self.last_net_rates.get(&pid_u).copied().unwrap_or(0),
                     cmd,
                     cwd,
                     parent_pid: proc.parent().map(|p| p.as_u32()).unwrap_or(0),
@@ -214,7 +235,7 @@ impl SysinfoSource {
             cpu,
             memory_used,
             memory_total,
-            gpu: 0.0,
+            gpu: self.last_gpu.usage,
             network_up_bps,
             network_down_bps,
             cpu_history: self.cpu_history,
@@ -234,6 +255,9 @@ impl SysinfoSource {
             os_version: System::long_os_version()
                 .or_else(|_| System::os_version())
                 .unwrap_or_else(|_| "unknown".into()),
+            gpu_name: self.last_gpu.name.clone(),
+            gpu_memory_used: self.last_gpu.memory_used,
+            gpu_memory_total: self.last_gpu.memory_total,
         }
     }
 
@@ -255,6 +279,11 @@ impl Default for SysinfoSource {
 impl TelemetrySource for SysinfoSource {
     fn sample(&mut self, _dt_secs: f32) -> HostSample {
         self.refresh_inner(true);
+        // Host interface rates first so process share can use them.
+        let provisional = self.build_sample();
+        self.last_net_rates = self
+            .process_net
+            .rates(provisional.network_total_bps());
         let sample = self.build_sample();
         self.push_histories(&sample);
         self.build_sample()
@@ -270,6 +299,28 @@ impl TelemetrySource for SysinfoSource {
             true,
             ProcessRefreshKind::nothing(),
         );
+    }
+}
+
+fn read_gpu(gpus: &Gpus) -> GpuSnapshot {
+    let Some(gpu) = gpus.iter().next() else {
+        return GpuSnapshot {
+            usage: 0.0,
+            name: "No GPU".into(),
+            memory_used: 0,
+            memory_total: 0,
+        };
+    };
+    let name = gpu
+        .model()
+        .or_else(|| gpu.vendor())
+        .unwrap_or("GPU")
+        .to_string();
+    GpuSnapshot {
+        usage: gpu.usage().unwrap_or(0.0).clamp(0.0, 100.0),
+        name,
+        memory_used: gpu.used_memory().unwrap_or(0),
+        memory_total: gpu.total_memory().unwrap_or(0),
     }
 }
 
@@ -340,6 +391,7 @@ mod tests {
         assert!(!sample.cpu_brand.is_empty());
         assert!(!sample.processes.is_empty());
         assert!(sample.cpu_cores >= 1);
+        assert!(!sample.gpu_name.is_empty());
     }
 
     #[test]
