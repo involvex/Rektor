@@ -6,7 +6,7 @@
 - `rune check` — verify pins and `cargo check`
 - `cargo test -p telemetry` — pure sample / filter / sort / SysinfoSource tests
 - `cargo test -p app` — headless Processes / Performance / Network / Startup / Services / Settings shell tests
-- CI (`.github/workflows/ci.yml`) — `cargo test -p telemetry` then `cargo test -p app` on `windows-latest`
+- CI (`.github/workflows/ci.yml`) — `cargo fmt --all -- --check`, `cargo test -p telemetry`, `cargo test -p app`, then `cargo clippy --workspace --all-targets -- -D warnings` on `windows-latest`
 - Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` on `v*` tag push or dispatch; asset `rektor-windows-x64.exe`
 
 ## Layout

@@ -78,14 +78,10 @@ fn search_field(
 }
 
 pub fn processes_toolbar(s: &State, k: &Kit) -> El {
-    let search = search_field(
-        &s.process_query,
-        k,
-        "search-processes",
-        "Filter by name, PID, or cmd",
-        "Search processes",
-        |s: &mut State| &mut s.process_query,
-    );
+    let search =
+        search_field(&s.process_query, k, "search-processes", "Filter by name, PID, or cmd", "Search processes", |s: &mut State| {
+            &mut s.process_query
+        });
 
     let chips = row()
         .key("filter-chips")
@@ -228,14 +224,10 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
 }
 
 pub fn services_toolbar(s: &State, k: &Kit) -> El {
-    let search = search_field(
-        &s.service_query,
-        k,
-        "search-services",
-        "Filter by name or description",
-        "Search services",
-        |s: &mut State| &mut s.service_query,
-    );
+    let search =
+        search_field(&s.service_query, k, "search-services", "Filter by name or description", "Search services", |s: &mut State| {
+            &mut s.service_query
+        });
 
     let chips = row()
         .key("service-filter-chips")

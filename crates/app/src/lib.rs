@@ -501,13 +501,8 @@ mod tests {
 
         let mut rt = runtime();
         rt.state.selected_pid = Some(48210);
-        let before = visible_rows(
-            &rt.state.sample.processes,
-            &rt.state.process_query.text,
-            rt.state.class_filter,
-            rt.state.sort,
-            rt.state.sort_dir,
-        );
+        let before =
+            visible_rows(&rt.state.sample.processes, &rt.state.process_query.text, rt.state.class_filter, rt.state.sort, rt.state.sort_dir);
         let expected_next = before
             .iter()
             .position(|p| p.pid == 48210)
@@ -586,11 +581,7 @@ mod tests {
         rt.state.section = 1;
         rt.frame(0.0);
         rt.update(|s, tx| {
-            assert!(on_key_capture(
-                s,
-                &KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } },
-                tx
-            ));
+            assert!(on_key_capture(s, &KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } }, tx));
         });
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.section, 0, "Cmd/Ctrl+K jumps to Processes when the section has no search");

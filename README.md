@@ -18,7 +18,7 @@ cargo test -p app
 rune check
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the same two `cargo test` commands on `windows-latest` for pull requests and pushes to `main`.
+GitHub Actions (`.github/workflows/ci.yml`) runs `cargo fmt --all -- --check`, the same two `cargo test` commands, then `cargo clippy --workspace --all-targets -- -D warnings` on `windows-latest` for pull requests and pushes to `main`.
 
 On this machine prefer `C:\Users\lukas\.cargo\bin\rune.exe` if the Bun-global `rune` fails to start.
 

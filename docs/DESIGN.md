@@ -230,12 +230,18 @@ motion:
 
 ## Components
 
-Component implementations live as individual HTML sticker sheet files in
-`components/`. Each file contains the canonical, styled HTML components with
-`<!-- COMPONENT: name -->` comment markers. Read each file before use.
+Canonical styled examples live as `<!-- COMPONENT: name -->` markers inside the
+HTML mocks under `Design/` (there is no separate `components/` sticker-sheet
+folder). Read the relevant mock before matching a control:
 
-- **Button** → `@components/button.html` — `button-primary`, `button-icon`, `button-with-icon`
-- **Card** → `@components/card.html` — `card-elevated`, `card-action`, `card-interactive`, `card-interactive-2`
-- **Chip** → `@components/chip.html` — `chip-action`, `chip-input`, `chip-with-icon`
-- **Input Field** → `@components/input-field.html` — `input-field-text`, `input-field-icon`
-- **Table** → `@components/table.html` — `table-standard`, `table-interactive`, `table-selectable`
+- **Processes** → [`Design/rune_task_manager_processes/code.html`](Design/rune_task_manager_processes/code.html) — search input, filter chips, process table, Pause / End Task
+- **Performance** → [`Design/rune_task_manager_performance_metrics/code.html`](Design/rune_task_manager_performance_metrics/code.html) — subsystem cards and toolbar controls
+- **Network** → [`Design/rune_task_manager_network_activity/code.html`](Design/rune_task_manager_network_activity/code.html) — interface cards and socket table
+
+Look for these markers when matching UI:
+
+- **Button** — `button-with-icon`, `button-icon`, `button-secondary`, `button-destructive`
+- **Card** — `card-interactive-2`
+- **Chip** — `chip-action`, `chip-with-icon`, `chip-filter-selected`
+- **Input Field** — `input-field-icon`
+- **Table** — `table-interactive`

@@ -115,10 +115,9 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(text("Low — under 300 ms CPU and under 300 KB disk").font(FONT_UI).color(k.c.text_muted))
         .child(text("Not measured (—) when StartupInfo is unread or the entry has not run yet.").font(FONT_UI).color(k.c.text_muted));
 
-    let mut shortcuts_body = col()
-        .w_full()
-        .gap(8.0)
-        .child(text("Window-wide shortcuts. Typing in a filter leaves digit, Space, /, and Delete alone.").font(FONT_UI).color(k.c.text_muted));
+    let mut shortcuts_body = col().w_full().gap(8.0).child(
+        text("Window-wide shortcuts. Typing in a filter leaves digit, Space, /, and Delete alone.").font(FONT_UI).color(k.c.text_muted),
+    );
     for (i, (action, keys)) in SHORTCUTS.iter().enumerate() {
         shortcuts_body = shortcuts_body.child(shortcut_row(k, action, keys, i));
     }
