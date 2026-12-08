@@ -5,7 +5,7 @@
 - `rune dev` — desktop hot reload / watch-and-restart
 - `rune check` — verify pins and `cargo check`
 - `cargo test -p telemetry` — pure sample / filter / sort / SysinfoSource tests
-- `cargo test -p app` — headless Processes / Performance / Network / Startup / Services shell tests
+- `cargo test -p app` — headless Processes / Performance / Network / Startup / Services / Settings shell tests
 
 ## Layout
 
@@ -36,11 +36,13 @@
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
 - Service Start/Stop/Enable call SCM (`StartServiceW` / `ControlService` / `ChangeServiceConfigW`); MockSource mutates seeded rows. Enable sets startup type to Automatic (may need elevation on live hosts).
+- Settings owns `sample_secs` (0.5 / 1.0 / 2.0) and pause; the live badge reads the same interval.
+- Live startup impact uses Microsoft bands from WDI `StartupInfo` XML when that folder is readable; otherwise `—` / NotMeasured. Mock seeds keep High/Medium/Low for tests.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 
 ## Current work
 
-- See [ROADMAP.md](ROADMAP.md). Settings remains a placeholder per [Plan.md](Plan.md).
+- See [ROADMAP.md](ROADMAP.md).
 
 ## Skills
 

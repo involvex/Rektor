@@ -38,9 +38,9 @@ pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Clas
 
 fn live_badge(s: &State, k: &Kit) -> El {
     let badge_label = if s.paused {
-        "Paused"
+        "Paused".to_string()
     } else {
-        "Live · 1.0s"
+        format!("Live · {:.1}s", s.sample_secs)
     };
     row()
         .key("live-badge")

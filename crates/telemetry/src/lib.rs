@@ -16,7 +16,8 @@ pub use services::{
     seed_services, set_service_enabled, start_service, stop_service,
 };
 pub use startup::{
-    StartupApp, StartupFilter, StartupImpact, collect_startup_apps, filter_startup,
+    StartupApp, StartupFilter, StartupImpact, StartupMeasure, apply_startup_impact,
+    classify_startup_impact, collect_startup_apps, filter_startup, parse_startup_info_xml,
     seed_startup_apps,
 };
 pub use sysinfo_source::SysinfoSource;
@@ -201,6 +202,14 @@ impl LiveSource {
         match self {
             Self::Mock(s) => s.peek(),
             Self::Sysinfo(s) => s.peek(),
+        }
+    }
+
+    /// Short label for the Settings backend row.
+    pub fn backend_label(&self) -> &'static str {
+        match self {
+            Self::Mock(_) => "Mock",
+            Self::Sysinfo(_) => "Sysinfo",
         }
     }
 }

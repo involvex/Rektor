@@ -7,7 +7,7 @@ use crate::State;
 use crate::ui::{
     gpu_workspace, inspector_panel, metric_strip, network_workspace, performance_workspace,
     process_table, processes_toolbar, section_toolbar, services_toolbar, services_workspace,
-    startup_toolbar, startup_workspace,
+    settings_workspace, startup_toolbar, startup_workspace,
 };
 
 const SIDEBAR_W: f32 = 200.0;
@@ -79,22 +79,6 @@ fn sidebar(s: &State, k: &Kit) -> El {
     side
 }
 
-fn placeholder_section(k: &Kit, title: &str) -> El {
-    col()
-        .key("content")
-        .w_full()
-        .h_full()
-        .padding(20.0)
-        .gap(8.0)
-        .fill(k.c.layer_01)
-        .child(text(title).font(FONT_UI_SEMIBOLD).color(k.c.text_base))
-        .child(
-            text("Coming in a later pass — Processes is the start screen.")
-                .font(FONT_UI)
-                .color(k.c.text_muted),
-        )
-}
-
 fn processes_workspace(s: &State, k: &Kit) -> El {
     let mut split = row()
         .key("workspace-split")
@@ -153,7 +137,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         3 => network_workspace(s, &k),
         4 => startup_workspace(s, &k),
         5 => services_workspace(s, &k),
-        _ => placeholder_section(&k, "Settings"),
+        _ => settings_workspace(s, &k),
     };
 
     let body = row()
