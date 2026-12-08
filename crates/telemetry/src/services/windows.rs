@@ -14,7 +14,7 @@ use windows::Win32::System::Services::{
 };
 use windows::core::PCWSTR;
 
-use super::{ServiceRow, ServiceStartType, ServiceStatus};
+use super::{ServiceActionOutcome, ServiceRow, ServiceStartType, ServiceStatus, map_scm_error_code};
 
 pub fn collect() -> Vec<ServiceRow> {
     // SAFETY: collect_inner only touches SCM handles it opens and closes itself.
@@ -134,28 +134,36 @@ fn to_wide(name: &str) -> Vec<u16> {
     name.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-pub fn start(name: &str) -> bool {
+pub fn start(name: &str) -> ServiceActionOutcome {
     // SAFETY: control_with opens and closes SCM handles; StartServiceW needs a valid service handle.
-    unsafe { control_with(name, SERVICE_START | SERVICE_QUERY_STATUS, |svc| StartServiceW(svc, None).is_ok()) }
+    unsafe {
+        control_with(name, SERVICE_START | SERVICE_QUERY_STATUS, |svc| match StartServiceW(svc, None) {
+            Ok(()) => ServiceActionOutcome::Ok,
+            Err(e) => map_win_error(e),
+        })
+    }
 }
 
-pub fn stop(name: &str) -> bool {
+pub fn stop(name: &str) -> ServiceActionOutcome {
     // SAFETY: control_with opens and closes SCM handles; ControlService needs a valid service handle.
     unsafe {
         control_with(name, SERVICE_STOP | SERVICE_QUERY_STATUS, |svc| {
             let mut status = SERVICE_STATUS::default();
-            ControlService(svc, SERVICE_CONTROL_STOP, &mut status).is_ok()
+            match ControlService(svc, SERVICE_CONTROL_STOP, &mut status) {
+                Ok(()) => ServiceActionOutcome::Ok,
+                Err(e) => map_win_error(e),
+            }
         })
     }
 }
 
 /// Sets startup type to Automatic (enable) or Disabled.
-pub fn set_enabled(name: &str, enabled: bool) -> bool {
+pub fn set_enabled(name: &str, enabled: bool) -> ServiceActionOutcome {
     let start_type = if enabled { SERVICE_AUTO_START } else { SERVICE_DISABLED };
     // SAFETY: control_with opens and closes SCM handles; ChangeServiceConfigW needs a valid service handle.
     unsafe {
         control_with(name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG, |svc| {
-            ChangeServiceConfigW(
+            match ChangeServiceConfigW(
                 svc,
                 ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
                 start_type,
@@ -167,28 +175,44 @@ pub fn set_enabled(name: &str, enabled: bool) -> bool {
                 PCWSTR::null(),
                 PCWSTR::null(),
                 PCWSTR::null(),
-            )
-            .is_ok()
+            ) {
+                Ok(()) => ServiceActionOutcome::Ok,
+                Err(e) => map_win_error(e),
+            }
         })
     }
 }
 
+fn win32_code(err: windows::core::Error) -> u32 {
+    let hr = err.code().0 as u32;
+    // HRESULT_FROM_WIN32 packs facility 7 into the high word.
+    if (hr & 0xFFFF_0000) == 0x8007_0000 { hr & 0xFFFF } else { hr }
+}
+
+fn map_win_error(err: windows::core::Error) -> ServiceActionOutcome {
+    map_scm_error_code(win32_code(err))
+}
+
 /// SAFETY: Opens SCM with `access`, runs `f` on the service handle, then closes both handles.
-unsafe fn control_with(name: &str, access: u32, f: impl FnOnce(windows::Win32::System::Services::SC_HANDLE) -> bool) -> bool {
+unsafe fn control_with(
+    name: &str,
+    access: u32,
+    f: impl FnOnce(windows::Win32::System::Services::SC_HANDLE) -> ServiceActionOutcome,
+) -> ServiceActionOutcome {
     let scm = match OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) {
         Ok(h) => h,
-        Err(_) => return false,
+        Err(e) => return map_win_error(e),
     };
     let wide = to_wide(name);
     let service = match OpenServiceW(scm, PCWSTR(wide.as_ptr()), access) {
         Ok(h) => h,
-        Err(_) => {
+        Err(e) => {
             drop(CloseServiceHandle(scm));
-            return false;
+            return map_win_error(e);
         }
     };
-    let ok = f(service);
+    let outcome = f(service);
     drop(CloseServiceHandle(service));
     drop(CloseServiceHandle(scm));
-    ok
+    outcome
 }

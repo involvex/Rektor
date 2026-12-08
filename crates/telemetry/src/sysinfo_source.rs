@@ -12,7 +12,7 @@ use sysinfo::{
 use crate::process_gpu::ProcessGpuTracker;
 use crate::process_net::ProcessNetTracker;
 use crate::services::{
-    ServiceRow, collect_services, set_service_enabled as scm_set_service_enabled, start_service as scm_start_service,
+    ServiceActionOutcome, ServiceRow, collect_services, set_service_enabled as scm_set_service_enabled, start_service as scm_start_service,
     stop_service as scm_stop_service,
 };
 use crate::startup::{StartupApp, collect_startup_apps};
@@ -279,19 +279,28 @@ impl TelemetrySource for SysinfoSource {
         self.system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
     }
 
-    fn start_service(&mut self, name: &str) {
-        let _ = scm_start_service(name);
-        self.refresh_lists(true);
+    fn start_service(&mut self, name: &str) -> ServiceActionOutcome {
+        let outcome = scm_start_service(name);
+        if outcome == ServiceActionOutcome::Ok {
+            self.refresh_lists(true);
+        }
+        outcome
     }
 
-    fn stop_service(&mut self, name: &str) {
-        let _ = scm_stop_service(name);
-        self.refresh_lists(true);
+    fn stop_service(&mut self, name: &str) -> ServiceActionOutcome {
+        let outcome = scm_stop_service(name);
+        if outcome == ServiceActionOutcome::Ok {
+            self.refresh_lists(true);
+        }
+        outcome
     }
 
-    fn enable_service(&mut self, name: &str, enabled: bool) {
-        let _ = scm_set_service_enabled(name, enabled);
-        self.refresh_lists(true);
+    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
+        let outcome = scm_set_service_enabled(name, enabled);
+        if outcome == ServiceActionOutcome::Ok {
+            self.refresh_lists(true);
+        }
+        outcome
     }
 }
 

@@ -93,6 +93,32 @@ pub fn filter_services<'a>(rows: &'a [ServiceRow], query: &str, filter: ServiceF
         .collect()
 }
 
+/// Result of a Start / Stop / Enable service action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceActionOutcome {
+    /// SCM (or mock) applied the change.
+    Ok,
+    /// Win32 access denied / privilege missing — re-run elevated.
+    ElevationRequired,
+    /// Service control is Windows-only.
+    Unsupported,
+    /// Open/control failed for another reason, or mock could not apply.
+    Failed,
+}
+
+/// Win32 `ERROR_ACCESS_DENIED`.
+pub const ERROR_ACCESS_DENIED: u32 = 5;
+/// Win32 `ERROR_PRIVILEGE_NOT_HELD`.
+pub const ERROR_PRIVILEGE_NOT_HELD: u32 = 1314;
+
+/// Maps a Win32 error code from SCM open/control failures.
+pub fn map_scm_error_code(code: u32) -> ServiceActionOutcome {
+    match code {
+        ERROR_ACCESS_DENIED | ERROR_PRIVILEGE_NOT_HELD => ServiceActionOutcome::ElevationRequired,
+        _ => ServiceActionOutcome::Failed,
+    }
+}
+
 pub fn collect_services() -> Vec<ServiceRow> {
     #[cfg(windows)]
     {
@@ -104,8 +130,8 @@ pub fn collect_services() -> Vec<ServiceRow> {
     }
 }
 
-/// Ask SCM to start a Win32 service. Returns false when the call fails or is unsupported.
-pub fn start_service(name: &str) -> bool {
+/// Ask SCM to start a Win32 service.
+pub fn start_service(name: &str) -> ServiceActionOutcome {
     #[cfg(windows)]
     {
         windows::start(name)
@@ -113,12 +139,12 @@ pub fn start_service(name: &str) -> bool {
     #[cfg(not(windows))]
     {
         let _ = name;
-        false
+        ServiceActionOutcome::Unsupported
     }
 }
 
-/// Ask SCM to stop a Win32 service. Returns false when the call fails or is unsupported.
-pub fn stop_service(name: &str) -> bool {
+/// Ask SCM to stop a Win32 service.
+pub fn stop_service(name: &str) -> ServiceActionOutcome {
     #[cfg(windows)]
     {
         windows::stop(name)
@@ -126,12 +152,12 @@ pub fn stop_service(name: &str) -> bool {
     #[cfg(not(windows))]
     {
         let _ = name;
-        false
+        ServiceActionOutcome::Unsupported
     }
 }
 
 /// Enable (Automatic) or disable a Win32 service startup type.
-pub fn set_service_enabled(name: &str, enabled: bool) -> bool {
+pub fn set_service_enabled(name: &str, enabled: bool) -> ServiceActionOutcome {
     #[cfg(windows)]
     {
         windows::set_enabled(name, enabled)
@@ -139,7 +165,7 @@ pub fn set_service_enabled(name: &str, enabled: bool) -> bool {
     #[cfg(not(windows))]
     {
         let _ = (name, enabled);
-        false
+        ServiceActionOutcome::Unsupported
     }
 }
 
@@ -208,5 +234,23 @@ mod tests {
         let hits = filter_services(&rows, "print", ServiceFilter::All);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name, "Spooler");
+    }
+
+    #[test]
+    fn map_scm_error_code_elevation_and_failed() {
+        assert_eq!(map_scm_error_code(ERROR_ACCESS_DENIED), ServiceActionOutcome::ElevationRequired);
+        assert_eq!(map_scm_error_code(ERROR_PRIVILEGE_NOT_HELD), ServiceActionOutcome::ElevationRequired);
+        assert_eq!(map_scm_error_code(2), ServiceActionOutcome::Failed);
+        assert_eq!(map_scm_error_code(0), ServiceActionOutcome::Failed);
+    }
+
+    #[test]
+    fn non_windows_service_actions_are_unsupported() {
+        #[cfg(not(windows))]
+        {
+            assert_eq!(start_service("Fax"), ServiceActionOutcome::Unsupported);
+            assert_eq!(stop_service("Fax"), ServiceActionOutcome::Unsupported);
+            assert_eq!(set_service_enabled("Fax", true), ServiceActionOutcome::Unsupported);
+        }
     }
 }
