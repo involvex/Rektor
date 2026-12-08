@@ -1,0 +1,171 @@
+//! Settings workspace: sample interval, pause, and read-only backend notes.
+
+use rune::{El, Spring, TextStyle, col, el, row, text};
+use rune_kit::{Button, Kit};
+
+use crate::State;
+
+const RADIUS: f32 = 6.0;
+const CHIP_SPRING: Spring = Spring::new(0.16, 0.0);
+
+const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
+const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
+const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
+const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
+
+fn settings_card(k: &Kit, key: &str, title: &str, body: El) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .padding(14.0)
+        .gap(10.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_deep)
+        .border(1.0, k.c.border_muted)
+        .child(text(title).font(FONT_UI_SEMI).color(k.c.text_base))
+        .child(body)
+}
+
+fn interval_chip(k: &Kit, label: &str, key: &str, secs: f64, selected: bool) -> El {
+    let bg = if selected {
+        k.c.bg_accent
+    } else {
+        k.c.bg_deep
+    };
+    let fg = if selected {
+        k.c.text_inverse
+    } else {
+        k.c.text_muted
+    };
+    row()
+        .key(key)
+        .h(28.0)
+        .px(14.0)
+        .center_y()
+        .radius(9999.0)
+        .fill(bg)
+        .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
+        .motion(CHIP_SPRING)
+        .on_press(move |s: &mut State| s.sample_secs = secs)
+        .child(text(label).font(FONT_LABEL).color(fg))
+}
+
+fn info_row(k: &Kit, label: &str, value: String) -> El {
+    row()
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(
+            text(label)
+                .font(FONT_UI)
+                .color(k.c.text_muted)
+                .w(120.0),
+        )
+        .child(text(value).font(FONT_MONO).color(k.c.text_base))
+}
+
+pub fn settings_workspace(s: &State, k: &Kit) -> El {
+    let interval = row()
+        .key("settings-intervals")
+        .gap(8.0)
+        .center_y()
+        .child(interval_chip(
+            k,
+            "0.5s",
+            "settings-interval-05",
+            0.5,
+            (s.sample_secs - 0.5).abs() < 0.01,
+        ))
+        .child(interval_chip(
+            k,
+            "1.0s",
+            "settings-interval-1",
+            1.0,
+            (s.sample_secs - 1.0).abs() < 0.01,
+        ))
+        .child(interval_chip(
+            k,
+            "2.0s",
+            "settings-interval-2",
+            2.0,
+            (s.sample_secs - 2.0).abs() < 0.01,
+        ));
+
+    let pause = Button::new(if s.paused {
+        "Resume Telemetry"
+    } else {
+        "Pause Telemetry"
+    })
+    .on_press(|s: &mut State| s.paused = !s.paused)
+    .build(k)
+    .key("settings-pause");
+
+    let sampling_body = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            text("How often Rektor polls the telemetry source.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(interval)
+        .child(pause);
+
+    let backend_body = col()
+        .w_full()
+        .gap(8.0)
+        .child(info_row(k, "Backend", s.source.backend_label().into()))
+        .child(info_row(
+            k,
+            "Sample interval",
+            format!("{:.1}s", s.sample_secs),
+        ))
+        .child(info_row(
+            k,
+            "Paused",
+            if s.paused { "Yes".into() } else { "No".into() },
+        ));
+
+    let impact_body = col()
+        .w_full()
+        .gap(6.0)
+        .child(
+            text("High — more than 1s CPU or more than 3 MB disk at startup")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(
+            text("Medium — 300 ms–1 s CPU or 300 KB–3 MB disk")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(
+            text("Low — under 300 ms CPU and under 300 KB disk")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(
+            text("Not measured (—) when StartupInfo is unread or the entry has not run yet.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
+
+    col()
+        .key("content")
+        .w_full()
+        .h_full()
+        .padding(16.0)
+        .gap(12.0)
+        .min_w(0.0)
+        .fill(k.c.layer_01)
+        .child(text("Settings").font(FONT_UI_SEMI).color(k.c.text_base))
+        .child(settings_card(k, "settings-sampling", "Sampling", sampling_body))
+        .child(settings_card(k, "settings-backend", "Telemetry", backend_body))
+        .child(settings_card(
+            k,
+            "settings-impact",
+            "Startup impact bands",
+            impact_body,
+        ))
+        .child(el().grow(1.0))
+}

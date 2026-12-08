@@ -34,6 +34,8 @@ pub struct State {
     pub sort_dir: SortDir,
     pub selected_pid: Option<u32>,
     pub paused: bool,
+    /// Live sample interval in seconds (Settings chips: 0.5 / 1.0 / 2.0).
+    pub sample_secs: f64,
     pub inspector_open: bool,
     pub sample: HostSample,
     pub source: LiveSource,
@@ -67,6 +69,7 @@ impl State {
             sort_dir: SortDir::Desc,
             selected_pid,
             paused: false,
+            sample_secs: 1.0,
             inspector_open: true,
             sample,
             source,
@@ -126,13 +129,14 @@ impl State {
     }
 }
 
-/// Live sampling poll: 1.0s interval, skipped while paused.
+/// Live sampling poll: interval from Settings (`sample_secs`), skipped while paused.
 pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
-    tx.wake_after_key(SAMPLE_WAKE, Duration::from_secs(1));
+    let secs = s.sample_secs.clamp(0.5, 2.0);
+    tx.wake_after_key(SAMPLE_WAKE, Duration::from_secs_f64(secs));
     if s.paused {
         return false;
     }
-    s.sample = s.source.sample(1.0);
+    s.sample = s.source.sample(secs as f32);
     if let Some(pid) = s.selected_pid {
         if s.sample.process(pid).is_none() {
             s.selected_pid = s.sample.processes.first().map(|p| p.pid);
@@ -432,5 +436,26 @@ mod tests {
             rt.state.sample.service("RemoteRegistry").map(|s| s.start_type),
             Some(ServiceStartType::Automatic)
         );
+    }
+
+    #[test]
+    fn settings_interval_chip_updates_sample_secs() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        let (x, y) = rt.find("nav-settings").expect("nav-settings");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.section, 6);
+        assert!(rt.find("settings-sampling").is_some());
+        assert!(rt.find("settings-interval-1").is_some());
+        assert_eq!(rt.state.sample_secs, 1.0);
+
+        let (x, y) = rt.find("settings-interval-2").expect("settings-interval-2");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.sample_secs, 2.0);
+        assert_eq!(rt.state.source.backend_label(), "Mock");
     }
 }
