@@ -15,6 +15,7 @@ use crate::services::{
     ServiceActionOutcome, ServiceRow, collect_services, set_service_enabled as scm_set_service_enabled, start_service as scm_start_service,
     stop_service as scm_stop_service,
 };
+use crate::sockets::{SocketRow, attach_socket_process_names, collect_sockets};
 use crate::startup::{StartupApp, collect_startup_apps};
 use crate::{HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, normalize_cmd, shift_push};
 
@@ -41,6 +42,7 @@ pub struct SysinfoSource {
     last_gpu: GpuSnapshot,
     startup_apps: Vec<StartupApp>,
     services: Vec<ServiceRow>,
+    sockets: Vec<SocketRow>,
     last_lists_refresh: Instant,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
@@ -85,6 +87,7 @@ impl SysinfoSource {
             last_gpu: GpuSnapshot::default(),
             startup_apps: Vec::new(),
             services: Vec::new(),
+            sockets: Vec::new(),
             last_lists_refresh: Instant::now(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
@@ -94,6 +97,7 @@ impl SysinfoSource {
         };
         src.refresh_inner(true);
         src.refresh_lists(true);
+        src.refresh_sockets();
         src
     }
 
@@ -127,6 +131,10 @@ impl SysinfoSource {
         self.startup_apps = collect_startup_apps();
         self.services = collect_services();
         self.last_lists_refresh = Instant::now();
+    }
+
+    fn refresh_sockets(&mut self) {
+        self.sockets = collect_sockets();
     }
 
     fn build_sample(&self) -> HostSample {
@@ -216,6 +224,9 @@ impl SysinfoSource {
             .collect();
         processes.sort_by(|a, b| b.cpu.partial_cmp(&a.cpu).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.pid.cmp(&b.pid)));
 
+        let mut sockets = self.sockets.clone();
+        attach_socket_process_names(&mut sockets, &processes);
+
         let load = System::load_average().unwrap_or_default();
         HostSample {
             cpu,
@@ -244,6 +255,7 @@ impl SysinfoSource {
             gpu_memory_total: self.last_gpu.memory_total,
             startup_apps: self.startup_apps.clone(),
             services: self.services.clone(),
+            sockets,
             process_network_provenance: self.last_net_provenance,
             process_gpu_provenance: self.last_gpu_provenance,
         }
@@ -268,6 +280,7 @@ impl TelemetrySource for SysinfoSource {
     fn sample(&mut self, _dt_secs: f32) -> HostSample {
         self.refresh_inner(true);
         self.refresh_lists(false);
+        self.refresh_sockets();
         // Host interface rates first so process share can use them.
         let provisional = self.build_sample();
         let net = self.process_net.rates(provisional.network_total_bps());

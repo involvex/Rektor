@@ -8,6 +8,7 @@
 mod process_gpu;
 mod process_net;
 mod services;
+mod sockets;
 mod startup;
 mod sysinfo_source;
 
@@ -16,6 +17,7 @@ pub use services::{
     map_scm_error_code, parse_service_description_config, seed_services, set_service_enabled, start_service, stop_service,
     visible_services,
 };
+pub use sockets::{SocketRow, attach_socket_process_names, collect_sockets, filter_sockets, seed_sockets};
 pub use startup::{
     StartupApp, StartupFilter, StartupImpact, StartupMeasure, StartupSortColumn, apply_startup_impact, classify_startup_impact,
     collect_startup_apps, filter_startup, parse_startup_info_xml, seed_startup_apps, visible_startup,
@@ -24,6 +26,9 @@ pub use sysinfo_source::SysinfoSource;
 
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;
+
+/// Max process rows rendered after filter/sort (footer shows the uncapped total).
+pub const PROCESS_TABLE_CAP: usize = 200;
 
 /// How a derived metric was obtained (badge copy for estimated / missing data).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,6 +152,8 @@ pub struct HostSample {
     pub gpu_memory_total: u64,
     pub startup_apps: Vec<StartupApp>,
     pub services: Vec<ServiceRow>,
+    /// Live TCP/UDP sockets (empty when collection fails).
+    pub sockets: Vec<SocketRow>,
     /// Provenance of per-process `ProcessRow::network_bps` for this sample.
     pub process_network_provenance: Provenance,
     /// Provenance of per-process `ProcessRow::gpu` for this sample.
@@ -296,6 +303,7 @@ pub struct MockSource {
     tick: u64,
     processes: Vec<ProcessRow>,
     services: Vec<ServiceRow>,
+    sockets: Vec<SocketRow>,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
@@ -317,6 +325,7 @@ impl MockSource {
             tick: 0,
             processes,
             services: seed_services(),
+            sockets: seed_sockets(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
@@ -377,6 +386,7 @@ impl MockSource {
             gpu_memory_total: 16_000_000_000,
             startup_apps: seed_startup_apps(),
             services: self.services.clone(),
+            sockets: self.sockets.clone(),
             process_network_provenance: Provenance::Measured,
             process_gpu_provenance: Provenance::Measured,
         }
@@ -688,6 +698,48 @@ pub fn visible_rows<'a>(rows: &'a [ProcessRow], query: &str, filter: ClassFilter
     out
 }
 
+/// Filter + sort, then keep at most [`PROCESS_TABLE_CAP`] rows.
+///
+/// Returns `(shown_rows, total_after_filter)` so the UI can render a "Showing N of M" footer.
+pub fn capped_visible_rows<'a>(
+    rows: &'a [ProcessRow],
+    query: &str,
+    filter: ClassFilter,
+    sort: SortColumn,
+    dir: SortDir,
+) -> (Vec<&'a ProcessRow>, usize) {
+    let all = visible_rows(rows, query, filter, sort, dir);
+    let total = all.len();
+    let shown = if total > PROCESS_TABLE_CAP { all.into_iter().take(PROCESS_TABLE_CAP).collect() } else { all };
+    (shown, total)
+}
+
+/// Tab-separated process table (header + rows) for clipboard export.
+///
+/// Uses the same columns as the Processes table. `cmd` is normalized and tabs/newlines stripped
+/// so each process stays on one TSV line.
+pub fn processes_tsv(rows: &[&ProcessRow]) -> String {
+    let mut out = String::from("Process\tPID\tCPU\tRAM\tGPU\tNetwork\tCommand\n");
+    for p in rows {
+        let cmd = tsv_cell(&normalize_cmd(&p.cmd));
+        out.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            tsv_cell(&p.name),
+            p.pid,
+            format_pct(p.cpu),
+            format_bytes(p.ram_bytes),
+            format_pct(p.gpu),
+            format_rate(p.network_bps),
+            cmd
+        ));
+    }
+    out
+}
+
+fn tsv_cell(value: &str) -> String {
+    value.replace(['\t', '\n', '\r'], " ")
+}
+
 /// Format bytes as a short human string (`3.84 GB`).
 pub fn format_bytes(bytes: u64) -> String {
     const KIB: f64 = 1024.0;
@@ -833,5 +885,56 @@ mod tests {
         assert_eq!(history_window_secs(2.0), 64);
         assert_eq!(history_ago_label(0.5), "16s ago");
         assert_eq!(history_ago_label(2.0), "64s ago");
+    }
+
+    #[test]
+    fn processes_tsv_includes_header_and_normalized_cmd() {
+        let rows = seed_processes();
+        let visible = visible_rows(&rows, "cursor", ClassFilter::All, SortColumn::Name, SortDir::Asc);
+        let tsv = processes_tsv(&visible);
+        assert!(tsv.starts_with("Process\tPID\tCPU\tRAM\tGPU\tNetwork\tCommand\n"));
+        assert!(tsv.contains("cursor\t48210\t"));
+        assert!(tsv.contains("/usr/lib/cursor/cursor --type=renderer --no-sandbox"));
+        assert_eq!(tsv.lines().count(), 2);
+    }
+
+    #[test]
+    fn capped_visible_rows_under_exact_and_over_cap() {
+        let base = seed_processes();
+        let (shown, total) = capped_visible_rows(&base, "", ClassFilter::All, SortColumn::Pid, SortDir::Asc);
+        assert_eq!(total, base.len());
+        assert_eq!(shown.len(), base.len());
+        assert!(total < PROCESS_TABLE_CAP);
+
+        let mut many = Vec::with_capacity(PROCESS_TABLE_CAP);
+        for i in 0..PROCESS_TABLE_CAP {
+            let mut row = base[0].clone();
+            row.pid = 10_000 + i as u32;
+            row.name = format!("proc-{i}");
+            many.push(row);
+        }
+        let (shown, total) = capped_visible_rows(&many, "", ClassFilter::All, SortColumn::Pid, SortDir::Asc);
+        assert_eq!(total, PROCESS_TABLE_CAP);
+        assert_eq!(shown.len(), PROCESS_TABLE_CAP);
+
+        let mut over = many;
+        for i in 0..25 {
+            let mut row = base[0].clone();
+            row.pid = 20_000 + i as u32;
+            row.name = format!("extra-{i}");
+            over.push(row);
+        }
+        let (shown, total) = capped_visible_rows(&over, "", ClassFilter::All, SortColumn::Pid, SortDir::Asc);
+        assert_eq!(total, PROCESS_TABLE_CAP + 25);
+        assert_eq!(shown.len(), PROCESS_TABLE_CAP);
+        assert_eq!(shown[0].pid, 10_000);
+        assert_eq!(shown.last().map(|p| p.pid), Some(10_000 + PROCESS_TABLE_CAP as u32 - 1));
+    }
+
+    #[test]
+    fn mock_exposes_seeded_sockets() {
+        let sample = MockSource::new().peek();
+        assert!(!sample.sockets.is_empty());
+        assert!(sample.sockets.iter().any(|s| s.pid == 48210));
     }
 }
