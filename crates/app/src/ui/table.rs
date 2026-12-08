@@ -1,0 +1,244 @@
+//! Sortable process table with 34px rows.
+
+use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
+use rune_kit::Kit;
+use telemetry::{
+    SortColumn, format_bytes, format_pct, format_rate, visible_rows,
+};
+
+use crate::State;
+
+const ROW_H: f32 = 34.0;
+const RADIUS: f32 = 6.0;
+const COL_PID: f32 = 72.0;
+const COL_CPU: f32 = 64.0;
+const COL_RAM: f32 = 80.0;
+const COL_GPU: f32 = 64.0;
+const COL_NET: f32 = 88.0;
+const COL_NAME: f32 = 140.0;
+
+const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
+const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
+const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
+const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono().features("'tnum' 1");
+
+fn sort_header(k: &Kit, label: &str, key: &str, col: SortColumn, s: &State, width: f32) -> El {
+    let active = s.sort == col;
+    let mark = if active {
+        match s.sort_dir {
+            telemetry::SortDir::Asc => " ↑",
+            telemetry::SortDir::Desc => " ↓",
+        }
+    } else {
+        ""
+    };
+    let title = format!("{label}{mark}");
+    row()
+        .key(key)
+        .w(width)
+        .h(ROW_H)
+        .px(8.0)
+        .center_y()
+        .on_press(move |st: &mut State| st.set_sort(col))
+        .child(
+            text(title)
+                .font(FONT_LABEL)
+                .color(if active {
+                    k.c.text_accent
+                } else {
+                    k.c.text_muted
+                }),
+        )
+}
+
+fn header_row(s: &State, k: &Kit) -> El {
+    col()
+        .key("table-header")
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .h(ROW_H)
+                .fill(k.c.bg_deep)
+                .child(sort_header(k, "Process", "sort-name", SortColumn::Name, s, COL_NAME))
+                .child(sort_header(k, "PID", "sort-pid", SortColumn::Pid, s, COL_PID))
+                .child(sort_header(k, "CPU", "sort-cpu", SortColumn::Cpu, s, COL_CPU))
+                .child(sort_header(k, "RAM", "sort-ram", SortColumn::Ram, s, COL_RAM))
+                .child(sort_header(k, "GPU", "sort-gpu", SortColumn::Gpu, s, COL_GPU))
+                .child(sort_header(
+                    k,
+                    "Network",
+                    "sort-network",
+                    SortColumn::Network,
+                    s,
+                    COL_NET,
+                ))
+                .child(
+                    row()
+                        .key("sort-cmd")
+                        .grow(1.0)
+                        .h(ROW_H)
+                        .px(8.0)
+                        .center_y()
+                        .min_w(0.0)
+                        .on_press(|st: &mut State| st.set_sort(SortColumn::Cmd))
+                        .child(
+                            text(if s.sort == SortColumn::Cmd {
+                                match s.sort_dir {
+                                    telemetry::SortDir::Asc => "Command ↑",
+                                    telemetry::SortDir::Desc => "Command ↓",
+                                }
+                            } else {
+                                "Command"
+                            })
+                            .font(FONT_LABEL)
+                            .color(if s.sort == SortColumn::Cmd {
+                                k.c.text_accent
+                            } else {
+                                k.c.text_muted
+                            }),
+                        ),
+                ),
+        )
+        .child(el().w_full().h(1.0).fill(k.c.border_muted))
+}
+
+fn process_row(k: &Kit, s: &State, pid: u32, name: &str, cpu: f32, ram: u64, gpu: f32, net: u64, cmd: &str) -> El {
+    let selected = s.selected_pid == Some(pid);
+    let bg = if selected {
+        k.c.layer_01
+    } else {
+        k.c.bg_deep.alpha(0.0)
+    };
+    col()
+        .key(format!("row-{pid}"))
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .h(ROW_H)
+                .fill(bg)
+                .on_press(move |st: &mut State| {
+                    st.selected_pid = Some(pid);
+                    st.inspector_open = true;
+                })
+                .child(
+                    row()
+                        .w(COL_NAME)
+                        .h_full()
+                        .px(8.0)
+                        .center_y()
+                        .child(text(name).font(FONT_UI).color(k.c.text_base).truncate()),
+                )
+                .child(
+                    row()
+                        .w(COL_PID)
+                        .h_full()
+                        .px(8.0)
+                        .center_y()
+                        .child(text(format!("{pid}")).font(FONT_MONO).color(k.c.text_muted)),
+                )
+                .child(
+                    row()
+                        .w(COL_CPU)
+                        .h_full()
+                        .px(8.0)
+                        .center_y()
+                        .child(text(format_pct(cpu)).font(FONT_MONO).color(k.c.text_base)),
+                )
+                .child(
+                    row()
+                        .w(COL_RAM)
+                        .h_full()
+                        .px(8.0)
+                        .center_y()
+                        .child(text(format_bytes(ram)).font(FONT_MONO).color(k.c.text_base)),
+                )
+                .child(
+                    row()
+                        .w(COL_GPU)
+                        .h_full()
+                        .px(8.0)
+                        .center_y()
+                        .child(text(format_pct(gpu)).font(FONT_MONO).color(k.c.text_base)),
+                )
+                .child(
+                    row()
+                        .w(COL_NET)
+                        .h_full()
+                        .px(8.0)
+                        .center_y()
+                        .child(text(format_rate(net)).font(FONT_MONO_SM).color(k.c.text_muted)),
+                )
+                .child(
+                    row()
+                        .grow(1.0)
+                        .h_full()
+                        .px(8.0)
+                        .center_y()
+                        .min_w(0.0)
+                        .child(
+                            text(cmd)
+                                .font(FONT_MONO_SM)
+                                .color(k.c.text_muted)
+                                .truncate(),
+                        ),
+                ),
+        )
+        .child(el().w_full().h(1.0).fill(k.c.border_muted))
+}
+
+pub fn process_table(s: &State, k: &Kit) -> El {
+    let rows = visible_rows(
+        &s.sample.processes,
+        &s.query.text,
+        s.class_filter,
+        s.sort,
+        s.sort_dir,
+    );
+
+    let mut body = col().key("table-body").w_full();
+    for p in rows {
+        body = body.child(process_row(
+            k,
+            s,
+            p.pid,
+            &p.name,
+            p.cpu,
+            p.ram_bytes,
+            p.gpu,
+            p.network_bps,
+            &p.cmd,
+        ));
+    }
+    if s.sample.processes.is_empty() {
+        body = body.child(
+            row()
+                .key("table-empty")
+                .w_full()
+                .h(48.0)
+                .px(12.0)
+                .center_y()
+                .child(text("No processes").font(FONT_UI).color(k.c.text_muted)),
+        );
+    }
+
+    col()
+        .key("process-table")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_deep)
+        .border(1.0, k.c.border_muted)
+        .child(header_row(s, k))
+        .child(
+            col()
+                .key("table-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(body),
+        )
+}

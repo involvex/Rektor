@@ -1,0 +1,530 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rune Task Manager — Performance Metrics</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#0D9488',
+        'success': '#15803D',
+        'warning': '#B45309',
+        'light-primary': '#0037B0',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1D4ED8',
+        'light-on-primary-container': '#CAD3FF',
+        'light-secondary': '#006A61',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#86F2E4',
+        'light-on-secondary-container': '#006F66',
+        'light-tertiary': '#7F2500',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#A73400',
+        'light-on-tertiary-container': '#FFC9B7',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#1A1B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D9D9E5',
+        'light-surface-bright': '#FAF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F2FE',
+        'light-surface-container': '#EDEDF9',
+        'light-surface-container-high': '#E8E7F3',
+        'light-surface-container-highest': '#E2E1ED',
+        'light-on-surface': '#1A1B23',
+        'light-surface-variant': '#E0E1F4',
+        'light-on-surface-variant': '#434655',
+        'light-outline': '#747686',
+        'light-outline-variant': '#C4C5D7',
+        'light-inverse-surface': '#2E3039',
+        'light-inverse-on-surface': '#F0F0FB',
+        'light-inverse-primary': '#B7C4FF',
+        'dark-primary': '#B7C4FF',
+        'dark-on-primary': '#002682',
+        'dark-primary-container': '#1D4ED8',
+        'dark-on-primary-container': '#CAD3FF',
+        'dark-secondary': '#6BD8CB',
+        'dark-on-secondary': '#003732',
+        'dark-secondary-container': '#29A195',
+        'dark-on-secondary-container': '#001D1A',
+        'dark-tertiary': '#FFB59C',
+        'dark-on-tertiary': '#5C1900',
+        'dark-tertiary-container': '#A73400',
+        'dark-on-tertiary-container': '#FFC9B7',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131B',
+        'dark-on-background': '#E2E1ED',
+        'dark-surface': '#11131B',
+        'dark-surface-dim': '#11131B',
+        'dark-surface-bright': '#373942',
+        'dark-surface-container-lowest': '#0C0E16',
+        'dark-surface-container-low': '#1A1B23',
+        'dark-surface-container': '#1E1F27',
+        'dark-surface-container-high': '#282932',
+        'dark-surface-container-highest': '#33343D',
+        'dark-on-surface': '#E2E1ED',
+        'dark-surface-variant': '#434655',
+        'dark-on-surface-variant': '#C4C5D7',
+        'dark-outline': '#8E90A0',
+        'dark-outline-variant': '#434655',
+        'dark-inverse-surface': '#E2E1ED',
+        'dark-inverse-on-surface': '#2E3039',
+        'dark-inverse-primary': '#2151DA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"IBM Plex Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] flex flex-col bg-dark-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- ~28px Window Title Strip (Rune OpenCode Shell) -->
+    <header class="h-7 px-gutter-md bg-dark-surface-container-low border-b border-dark-outline-variant flex items-center justify-between select-none shrink-0">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="flex items-center gap-1.5" aria-hidden="true">
+          <span class="w-2.5 h-2.5 rounded-full bg-dark-error opacity-80"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-warning opacity-80"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-success opacity-80"></span>
+        </div>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant ml-2">Rune Task Manager</span>
+      </div>
+      <div class="flex items-center gap-gutter-md">
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">workstation-01 · Linux 6.11 x86_64</span>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-secondary tabular-nums">120 Hz</span>
+      </div>
+    </header>
+
+    <!-- Main Body: ~200px Sidebar + Workspace -->
+    <div class="flex-1 flex min-w-0">
+
+      <!-- ~200px Left Sidebar (Verbatim Shell, Performance Active) -->
+      <aside class="w-52 shrink-0 bg-dark-surface-container-low border-r border-dark-outline-variant flex flex-col justify-between p-gutter-md">
+        <div class="flex flex-col gap-gutter-lg">
+          <div class="px-gutter-sm pt-gutter-xs flex items-center gap-gutter-sm">
+            <div class="w-6 h-6 rounded-sm bg-dark-primary text-dark-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">monitoring</span>
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface leading-none">Rune Monitor</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant">v0.4.2-dev</span>
+            </div>
+          </div>
+
+          <nav aria-label="Primary views" class="flex flex-col gap-gutter-xs">
+            <a href="#processes" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">view_list</span>
+                <span data-design-text-token="label-lg">Processes</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">10</span>
+            </a>
+            <a href="#performance" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-primary font-label text-label-lg">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">speed</span>
+              <span data-design-text-token="label-lg">Performance</span>
+            </a>
+            <a href="#gpu" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">memory</span>
+              <span data-design-text-token="label-lg">GPU &amp; NPU</span>
+            </a>
+            <a href="#network" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">lan</span>
+              <span data-design-text-token="label-lg">Network</span>
+            </a>
+            <a href="#startup" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">rocket_launch</span>
+              <span data-design-text-token="label-lg">Startup Apps</span>
+            </a>
+            <a href="#services" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">dns</span>
+              <span data-design-text-token="label-lg">Services</span>
+            </a>
+          </nav>
+        </div>
+
+        <div class="pt-gutter-md border-t border-dark-outline-variant flex flex-col gap-gutter-sm">
+          <div class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container flex flex-col gap-0.5">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">System Uptime</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">14d 06h 42m</span>
+          </div>
+          <a href="#settings" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Settings</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Right Main Content Column -->
+      <div class="flex-1 flex flex-col min-w-0">
+
+        <!-- ~50px Top Toolbar (Verbatim Shell Chrome) -->
+        <div class="h-12 px-gutter-lg bg-dark-surface-container-lowest border-b border-dark-outline-variant flex items-center justify-between gap-gutter-md shrink-0">
+          <div class="flex items-center gap-gutter-sm min-w-0">
+            <!-- COMPONENT: input-field-icon -->
+            <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="search" class="relative flex items-center w-72">
+              <span class="sr-only font-label text-label-lg" data-design-text-token="label-lg">Filter metrics</span>
+              <span aria-hidden="true" class="material-symbols-outlined text-[16px] text-dark-on-surface-variant absolute left-3 pointer-events-none">search</span>
+              <input type="search" placeholder="Filter by name, PID, or cmd..." class="w-full pl-9 pr-12 py-1.5 rounded-sm bg-dark-surface-container-low border border-dark-outline-variant font-body text-body-sm text-dark-on-surface placeholder:text-dark-on-surface-variant focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary transition-colors duration-state-change ease-state-change">
+              <kbd class="absolute right-2 px-1.5 py-0.5 rounded-sm bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-mono-sm text-dark-on-surface-variant">⌘K</kbd>
+            </label>
+
+            <div class="flex items-center gap-gutter-xs" role="group" aria-label="Sampling window">
+              <!-- COMPONENT: chip-filter-selected -->
+              <button data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" aria-pressed="true" type="button" class="window-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-sm transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-sm">60s</span>
+              </button>
+              <!-- COMPONENT: chip-action -->
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" aria-pressed="false" type="button" class="window-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-surface-container-lowest text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm hover:bg-dark-surface-container-low hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-sm">5m</span>
+              </button>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" aria-pressed="false" type="button" class="window-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-surface-container-lowest text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm hover:bg-dark-surface-container-low hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-sm">15m</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm shrink-0">
+            <!-- COMPONENT: chip-with-icon -->
+            <button id="live-badge" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-secondary-container text-dark-on-secondary-container font-label text-label-sm">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">sensors</span>
+              <span id="live-badge-text" data-design-text-token="label-sm">Live · 1.0s</span>
+            </button>
+
+            <!-- COMPONENT: button-with-icon -->
+            <button id="btn-pause" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-1.5 rounded-sm bg-dark-surface-container-lowest text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change">
+              <span id="pause-icon" class="material-symbols-outlined text-[15px] text-dark-on-surface-variant" aria-hidden="true">pause</span>
+              <span id="pause-label" data-design-text-token="label-lg">Pause</span>
+            </button>
+
+            <!-- COMPONENT: button-secondary -->
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-1.5 rounded-sm bg-dark-surface-container-lowest text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-lg">Export Trace</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Workspace Main Content -->
+        <main class="flex-1 p-gutter-lg flex flex-col gap-gutter-lg min-w-0">
+
+          <!-- 4 Interactive Subsystem Selector Cards -->
+          <section aria-label="Subsystem telemetry selectors" class="grid grid-cols-4 gap-gutter-md">
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" data-subsystem="cpu" class="subsys-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change">
+              <header class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-primary">CPU</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-primary">24.8%</span>
+              </header>
+              <div class="h-7 w-full flex items-end">
+                <svg viewBox="0 0 180 28" class="w-full h-7 overflow-visible" aria-hidden="true">
+                  <polyline fill="none" stroke="#B7C4FF" stroke-width="1.5" points="0,21 15,19 30,22 45,16 60,18 75,11 90,14 105,10 120,13 135,9 150,12 165,11 180,12"></polyline>
+                </svg>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">12 cores · 4.12 GHz</p>
+            </div>
+
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" data-subsystem="memory" class="subsys-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change">
+              <header class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface-variant">Memory</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-on-surface">18.4 / 32 GB</span>
+              </header>
+              <div class="h-7 w-full flex items-end">
+                <svg viewBox="0 0 180 28" class="w-full h-7 overflow-visible" aria-hidden="true">
+                  <polyline fill="none" stroke="#B7C4FF" stroke-width="1.5" points="0,14 15,14 30,13 45,13 60,12 75,12 90,11 105,12 120,11 135,11 150,10 165,11 180,11"></polyline>
+                </svg>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">57.5% used · DDR5-6000</p>
+            </div>
+
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" data-subsystem="gpu" class="subsys-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change">
+              <header class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface-variant">GPU</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-secondary">14.2%</span>
+              </header>
+              <div class="h-7 w-full flex items-end">
+                <svg viewBox="0 0 180 28" class="w-full h-7 overflow-visible" aria-hidden="true">
+                  <polyline fill="none" stroke="#6BD8CB" stroke-width="1.5" points="0,23 15,21 30,23 45,17 60,19 75,21 90,15 105,18 120,16 135,20 150,17 165,18 180,17"></polyline>
+                </svg>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">2.1 / 16 GB VRAM · 48°C</p>
+            </div>
+
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" data-subsystem="network" class="subsys-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change">
+              <header class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface-variant">Network</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-secondary">12.4 MB/s</span>
+              </header>
+              <div class="h-7 w-full flex items-end">
+                <svg viewBox="0 0 180 28" class="w-full h-7 overflow-visible" aria-hidden="true">
+                  <polyline fill="none" stroke="#6BD8CB" stroke-width="1.5" points="0,25 15,22 30,15 45,23 60,19 75,10 90,17 105,21 120,13 135,11 150,19 165,16 180,14"></polyline>
+                </svg>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">enp5s0 · 2.5 GbE link</p>
+            </div>
+          </section>
+
+          <!-- Main Telemetry Area: 60s Utilization Chart + Hardware Specs -->
+          <section class="grid grid-cols-12 gap-gutter-md items-stretch">
+
+            <!-- Primary Utilization Chart (8 cols) -->
+            <div class="col-span-8 p-gutter-lg rounded bg-dark-surface-container-lowest border border-dark-outline-variant flex flex-col gap-gutter-md">
+              <header class="flex items-center justify-between">
+                <div class="flex flex-col gap-0.5">
+                  <h1 id="detail-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">CPU Utilization</h1>
+                  <p id="detail-subtitle" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant">AMD Ryzen 9 7900X · 12 Physical Cores · 24 Logical Threads</p>
+                </div>
+                <div class="flex items-center gap-gutter-md">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-dark-primary"></span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">User 19.6%</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-dark-secondary"></span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Kernel 5.2%</span>
+                  </div>
+                </div>
+              </header>
+
+              <!-- 60s Chart Canvas -->
+              <div class="p-gutter-md rounded-sm bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+                <svg viewBox="0 0 640 180" class="w-full h-44 overflow-visible" aria-label="60 second utilization graph">
+                  <!-- Horizontal 1px hairlines -->
+                  <line x1="0" y1="0" x2="640" y2="0" stroke="#434655" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="0" y1="45" x2="640" y2="45" stroke="#434655" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="0" y1="90" x2="640" y2="90" stroke="#434655" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="0" y1="135" x2="640" y2="135" stroke="#434655" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="0" y1="180" x2="640" y2="180" stroke="#434655" stroke-width="1"></line>
+                  <!-- Kernel series -->
+                  <polyline fill="none" stroke="#6BD8CB" stroke-width="1.5" points="0,164 40,162 80,166 120,158 160,160 200,154 240,159 280,156 320,161 360,157 400,162 440,158 480,160 520,156 560,159 600,157 640,158"></polyline>
+                  <!-- Total utilization series -->
+                  <polyline id="main-chart-line" fill="none" stroke="#B7C4FF" stroke-width="2" points="0,136 40,128 80,140 120,112 160,118 200,86 240,98 280,74 320,92 360,68 400,84 440,78 480,94 520,82 560,88 600,80 640,86"></polyline>
+                </svg>
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">60s ago</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">30s</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Now</span>
+                </div>
+              </div>
+
+              <!-- Memory & Swap Composition Bar -->
+              <div class="flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Memory &amp; Page Cache Allocation (32.0 GB)</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">18.4 GB Active · 4.2 GB Cache · 9.4 GB Free</span>
+                </div>
+                <div class="h-2.5 w-full rounded-full bg-dark-surface-container-high overflow-hidden flex">
+                  <div class="h-full bg-dark-primary" style="width: 57.5%;"></div>
+                  <div class="h-full bg-dark-secondary" style="width: 13.1%;"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Hardware & Kernel Telemetry Specs (4 cols) -->
+            <aside aria-label="Hardware telemetry details" class="col-span-4 p-gutter-lg rounded bg-dark-surface-container-lowest border border-dark-outline-variant flex flex-col justify-between gap-gutter-md">
+              <div class="flex flex-col gap-gutter-md">
+                <header class="flex items-center justify-between pb-gutter-sm border-b border-dark-outline-variant">
+                  <h2 data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface">Hardware &amp; Kernel</h2>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-secondary tabular-nums">52°C</span>
+                </header>
+
+                <dl class="divide-y divide-dark-outline-variant">
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Clock Speed</dt>
+                    <dd data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-primary tabular-nums">4.12 GHz</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Base / Boost</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">4.70 / 5.60 GHz</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">L1 / L2 / L3 Cache</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">768K · 12M · 64M</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Load Average</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">2.14 · 1.98 · 1.72</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Context Switches</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">48,210 /s</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Interrupts</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">19,440 /s</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Processes / Threads</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">184 · 1,492</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div class="p-gutter-sm rounded-sm bg-dark-surface-container-low border border-dark-outline-variant flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Governor</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-secondary">amd-pstate-epp · balance</span>
+              </div>
+            </aside>
+          </section>
+
+          <!-- Per-Core Utilization Grid (12 Cores) -->
+          <section aria-label="Per-core CPU utilization" class="p-gutter-lg rounded bg-dark-surface-container-lowest border border-dark-outline-variant flex flex-col gap-gutter-md">
+            <header class="flex items-center justify-between">
+              <h2 data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface">Per-Core Utilization (12 Physical Cores)</h2>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Peak: Core 02 (64.2%) · Avg: 24.8%</span>
+            </header>
+            <div id="core-grid" class="grid grid-cols-6 gap-gutter-sm">
+              <!-- Populated cleanly via script -->
+            </div>
+          </section>
+
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const cores = [
+        { id: 'C00', pct: 32.4, pts: '0,20 12,16 24,18 36,12 48,14 60,11' },
+        { id: 'C01', pct: 18.2, pts: '0,22 12,20 24,21 36,18 48,19 60,18' },
+        { id: 'C02', pct: 64.2, pts: '0,14 12,10 24,12 36,6 48,8 60,5' },
+        { id: 'C03', pct: 28.9, pts: '0,18 12,19 24,15 36,16 48,14 60,15' },
+        { id: 'C04', pct: 21.5, pts: '0,21 12,18 24,20 36,17 48,18 60,17' },
+        { id: 'C05', pct: 14.8, pts: '0,23 12,22 24,20 36,21 48,20 60,19' },
+        { id: 'C06', pct: 41.0, pts: '0,16 12,14 24,15 36,11 48,12 60,10' },
+        { id: 'C07', pct: 12.6, pts: '0,23 12,24 24,22 36,21 48,22 60,21' },
+        { id: 'C08', pct: 19.4, pts: '0,20 12,19 24,21 36,18 48,19 60,18' },
+        { id: 'C09', pct: 22.1, pts: '0,19 12,21 24,18 36,17 48,18 60,16' },
+        { id: 'C10', pct: 15.3, pts: '0,22 12,21 24,22 36,20 48,21 60,20' },
+        { id: 'C11', pct: 7.4,  pts: '0,24 12,25 24,24 36,23 48,24 60,23' }
+      ];
+
+      const grid = document.getElementById('core-grid');
+      grid.innerHTML = cores.map(c => {
+        const valColor = c.pct >= 40 ? 'text-dark-primary' : 'text-dark-on-surface';
+        return `
+          <div class="p-gutter-sm rounded-sm bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-1">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant">${c.id}</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums ${valColor}">${c.pct.toFixed(1)}%</span>
+            </div>
+            <svg viewBox="0 0 60 26" class="w-full h-6 overflow-visible" aria-hidden="true">
+              <polyline fill="none" stroke="${c.pct >= 40 ? '#B7C4FF' : '#6BD8CB'}" stroke-width="1.5" points="${c.pts}"/>
+            </svg>
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.window-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.window-chip').forEach(c => {
+            const active = c === btn;
+            c.setAttribute('aria-pressed', active ? 'true' : 'false');
+            c.className = active
+              ? 'window-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-sm transition-colors duration-state-change ease-state-change'
+              : 'window-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-surface-container-lowest text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm hover:bg-dark-surface-container-low hover:text-dark-on-surface transition-colors duration-state-change ease-state-change';
+          });
+        });
+      });
+
+      const subsysTitles = {
+        cpu: ['CPU Utilization', 'AMD Ryzen 9 7900X · 12 Physical Cores · 24 Logical Threads'],
+        memory: ['Memory Utilization', '32.0 GB DDR5-6000 · Dual-Channel · 18.4 GB Active'],
+        gpu: ['GPU Compute & VRAM', 'NVIDIA RTX 4080 · 16.0 GB GDDR6X · Vulkan 1.3'],
+        network: ['Network Throughput', 'enp5s0 · 2.5 GbE Full-Duplex · 12.4 MB/s Combined']
+      };
+
+      document.querySelectorAll('.subsys-card').forEach(card => {
+        card.addEventListener('click', () => {
+          const key = card.getAttribute('data-subsystem');
+          document.querySelectorAll('.subsys-card').forEach(c => {
+            const active = c === card;
+            c.className = active
+              ? 'subsys-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change'
+              : 'subsys-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change';
+          });
+          if (subsysTitles[key]) {
+            document.getElementById('detail-title').textContent = subsysTitles[key][0];
+            document.getElementById('detail-subtitle').textContent = subsysTitles[key][1];
+          }
+        });
+      });
+
+      let paused = false;
+      document.getElementById('btn-pause').addEventListener('click', () => {
+        paused = !paused;
+        document.getElementById('pause-icon').textContent = paused ? 'play_arrow' : 'pause';
+        document.getElementById('pause-label').textContent = paused ? 'Resume' : 'Pause';
+        document.getElementById('live-badge-text').textContent = paused ? 'Paused' : 'Live · 1.0s';
+      });
+    })();
+  </script>
+
+
+</body></html>

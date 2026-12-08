@@ -1,0 +1,172 @@
+//! Right-hand process & command inspector.
+
+use rune::{El, Spring, TextStyle, col, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, Kit};
+use telemetry::{format_bytes, format_pct, format_rate};
+
+use crate::State;
+
+const RADIUS: f32 = 6.0;
+const INSPECTOR_W: f32 = 300.0;
+const SPRING: Spring = Spring::new(0.18, 0.0);
+
+const FONT_TITLE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
+const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
+const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
+const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
+const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono();
+
+fn meta_row(k: &Kit, label: &str, value: String) -> El {
+    row()
+        .w_full()
+        .gap(8.0)
+        .child(
+            text(label)
+                .font(FONT_LABEL)
+                .color(k.c.text_muted)
+                .w(88.0),
+        )
+        .child(
+            text(value)
+                .font(FONT_MONO_SM)
+                .color(k.c.text_base)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        )
+}
+
+fn breakdown(k: &Kit, label: &str, value: String, accent: bool) -> El {
+    col()
+        .grow(1.0)
+        .padding(8.0)
+        .gap(4.0)
+        .radius(RADIUS)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
+        .child(
+            text(value).font(FONT_MONO).color(if accent {
+                k.c.text_accent
+            } else {
+                k.c.text_base
+            }),
+        )
+}
+
+pub fn inspector_panel(s: &State, k: &Kit) -> El {
+    let Some(pid) = s.selected_pid else {
+        return col()
+            .key("inspector")
+            .w(INSPECTOR_W)
+            .h_full()
+            .padding(16.0)
+            .radius(RADIUS)
+            .fill(k.c.bg_deep)
+            .border(1.0, k.c.border_muted)
+            .motion(SPRING)
+            .child(text("Select a process").font(FONT_UI).color(k.c.text_muted));
+    };
+
+    let Some(proc) = s.sample.process(pid).cloned() else {
+        return col()
+            .key("inspector")
+            .w(INSPECTOR_W)
+            .h_full()
+            .padding(16.0)
+            .radius(RADIUS)
+            .fill(k.c.bg_deep)
+            .border(1.0, k.c.border_muted)
+            .child(text("Process ended").font(FONT_UI).color(k.c.text_muted));
+    };
+
+    let cmd = proc.cmd.clone();
+    let copy = Button::new("Copy Command")
+        .variant(ButtonVariant::Outline)
+        .on_press_tx(move |_s: &mut State, tx| {
+            tx.copy(cmd.clone());
+        })
+        .build(k)
+        .key("copy-command");
+
+    let end = Button::new("End Task")
+        .variant(ButtonVariant::Danger)
+        .on_press(|s: &mut State| s.end_selected_task())
+        .build(k)
+        .key("inspector-end-task");
+
+    col()
+        .key("inspector")
+        .w(INSPECTOR_W)
+        .h_full()
+        .padding(14.0)
+        .gap(12.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_deep)
+        .border(1.0, k.c.border_muted)
+        .motion(SPRING)
+        .child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(text(proc.name.clone()).font(FONT_TITLE).color(k.c.text_base))
+                .child(
+                    text(format!(
+                        "PID {pid} · user: {} · {}",
+                        proc.user,
+                        proc.class.as_str()
+                    ))
+                    .font(FONT_MONO_SM)
+                    .color(k.c.text_muted),
+                ),
+        )
+        .child(
+            col()
+                .key("inspector-cmd")
+                .w_full()
+                .padding(10.0)
+                .gap(8.0)
+                .radius(RADIUS)
+                .fill(k.c.layer_01)
+                .border(1.0, k.c.border_muted)
+                .child(text("Command").font(FONT_LABEL).color(k.c.text_muted))
+                .child(
+                    text(proc.cmd.clone())
+                        .font(FONT_MONO_SM)
+                        .color(k.c.text_base)
+                        .w_full(),
+                )
+                .child(copy),
+        )
+        .child(
+            row()
+                .key("inspector-metrics")
+                .w_full()
+                .gap(8.0)
+                .child(breakdown(k, "CPU", format_pct(proc.cpu), false))
+                .child(breakdown(k, "RAM", format_bytes(proc.ram_bytes), false)),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(breakdown(k, "GPU", format_pct(proc.gpu), true))
+                .child(breakdown(
+                    k,
+                    "Network",
+                    format_rate(proc.network_bps),
+                    true,
+                )),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(meta_row(k, "Working dir", proc.cwd.clone()))
+                .child(meta_row(k, "Parent PID", format!("{}", proc.parent_pid)))
+                .child(meta_row(k, "Threads", format!("{}", proc.threads)))
+                .child(meta_row(k, "FDs", format!("{}", proc.fds))),
+        )
+        .child(spacer())
+        .child(end)
+}

@@ -1,0 +1,191 @@
+#![forbid(unsafe_code)]
+
+mod ui;
+mod view;
+
+use std::time::Duration;
+
+use rune::{AppSpec, TextEdit, Tx, WakeKey};
+use telemetry::{
+    ClassFilter, HostSample, MockSource, SortColumn, SortDir, TelemetrySource,
+};
+
+pub use view::view;
+
+pub const TITLE: &str = "Rektor";
+const SAMPLE_WAKE: WakeKey = WakeKey::new(1);
+
+pub struct State {
+    /// Sidebar section index (0 = Processes).
+    pub section: usize,
+    pub query: TextEdit,
+    pub class_filter: ClassFilter,
+    pub sort: SortColumn,
+    pub sort_dir: SortDir,
+    pub selected_pid: Option<u32>,
+    pub paused: bool,
+    pub inspector_open: bool,
+    pub sample: HostSample,
+    pub source: MockSource,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        let source = MockSource::new();
+        let sample = source.peek();
+        let selected_pid = sample.processes.first().map(|p| p.pid);
+        Self {
+            section: 0,
+            query: TextEdit::default(),
+            class_filter: ClassFilter::All,
+            sort: SortColumn::Cpu,
+            sort_dir: SortDir::Desc,
+            selected_pid,
+            paused: false,
+            inspector_open: true,
+            sample,
+            source,
+        }
+    }
+}
+
+impl State {
+    pub fn end_selected_task(&mut self) {
+        let Some(pid) = self.selected_pid else {
+            return;
+        };
+        self.source.end_task(pid);
+        self.sample = self.source.peek();
+        self.selected_pid = self.sample.processes.first().map(|p| p.pid);
+    }
+
+    pub fn set_sort(&mut self, col: SortColumn) {
+        if self.sort == col {
+            self.sort_dir = self.sort_dir.toggle();
+        } else {
+            self.sort = col;
+            self.sort_dir = SortDir::Desc;
+        }
+    }
+}
+
+/// Live sampling poll: 1.0s interval, skipped while paused.
+pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
+    tx.wake_after_key(SAMPLE_WAKE, Duration::from_secs(1));
+    if s.paused {
+        return false;
+    }
+    s.sample = s.source.sample(1.0);
+    if let Some(pid) = s.selected_pid {
+        if s.sample.process(pid).is_none() {
+            s.selected_pid = s.sample.processes.first().map(|p| p.pid);
+        }
+    }
+    true
+}
+
+pub fn desktop_spec() -> AppSpec<State> {
+    AppSpec {
+        fonts: rune_theme_opencode::FONTS,
+        families: rune_theme_opencode::FAMILIES,
+        poll: Some(poll),
+        ..AppSpec::new(TITLE, (1280.0, 800.0), State::default, view::view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+    use telemetry::ProcessClass;
+
+    fn runtime() -> Runtime<State> {
+        Runtime::new(
+            State::default(),
+            view::view,
+            (1280.0, 800.0),
+            Env::new(true, 2.0),
+        )
+    }
+
+    #[test]
+    fn processes_shell_keys_exist() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        for key in [
+            "titlebar",
+            "toolbar",
+            "sidebar",
+            "nav-processes",
+            "search",
+            "chip-all",
+            "metric-cpu",
+            "process-table",
+            "row-48210",
+            "inspector",
+        ] {
+            assert!(rt.find(key).is_some(), "missing key {key}");
+        }
+    }
+
+    #[test]
+    fn chip_apps_hides_system_rows() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("row-1204").is_some());
+        let (x, y) = rt.find("chip-apps").expect("chip-apps");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.class_filter, ClassFilter::Only(ProcessClass::App));
+        assert!(rt.find("row-48210").is_some());
+        assert!(rt.find("row-1204").is_none());
+    }
+
+    #[test]
+    fn header_sort_toggles_direction() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert_eq!(rt.state.sort, SortColumn::Cpu);
+        assert_eq!(rt.state.sort_dir, SortDir::Desc);
+        let (x, y) = rt.find("sort-cpu").expect("sort-cpu");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.sort_dir, SortDir::Asc);
+    }
+
+    #[test]
+    fn pause_sets_paused_flag() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        let (x, y) = rt.find("pause").expect("pause");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.paused);
+    }
+
+    #[test]
+    fn end_task_drops_selected_pid() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        let (x, y) = rt.find("end-task").expect("end-task");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.sample.process(48210).is_none());
+    }
+
+    #[test]
+    fn poll_while_paused_does_not_change_sample() {
+        let mut rt = runtime();
+        rt.poll = Some(poll);
+        rt.state.paused = true;
+        let before = rt.state.sample.cpu;
+        let mut tx = Tx::default();
+        assert!(!poll(&mut rt.state, 1.0, &mut tx));
+        assert_eq!(rt.state.sample.cpu, before);
+    }
+}

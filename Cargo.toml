@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/app",
+    "crates/desktop",
+    "crates/telemetry",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+rune-theme-opencode = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+
+# Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
+[patch.crates-io]
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "80faa677952cd0439f07e6fbdd687af6b1027016" }
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[profile.rune-hot.package.png]
+opt-level = 3
+
+[profile.rune-hot.package.fdeflate]
+opt-level = 3

@@ -1,0 +1,526 @@
+//! Process and host telemetry models for Rektor.
+//!
+//! No Rune dependency. Live UI talks to a [`TelemetrySource`]; the first screen uses
+//! [`MockSource`] so desktop builds and headless tests stay OS-agnostic.
+
+#![forbid(unsafe_code)]
+
+/// Number of sparkline samples kept for each host metric card.
+pub const HISTORY_LEN: usize = 32;
+
+/// Process category used by the All / Apps / Background / System chips.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessClass {
+    App,
+    Background,
+    System,
+}
+
+impl ProcessClass {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::App => "app",
+            Self::Background => "background",
+            Self::System => "system",
+        }
+    }
+}
+
+/// One process row shown in the Processes table and inspector.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProcessRow {
+    pub pid: u32,
+    pub name: String,
+    pub user: String,
+    pub class: ProcessClass,
+    /// CPU percent of one logical core (0–100+).
+    pub cpu: f32,
+    pub ram_bytes: u64,
+    pub gpu: f32,
+    pub network_bps: u64,
+    pub cmd: String,
+    pub cwd: String,
+    pub parent_pid: u32,
+    pub threads: u32,
+    pub fds: u32,
+}
+
+/// Host-wide snapshot plus the current process list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HostSample {
+    pub cpu: f32,
+    pub memory_used: u64,
+    pub memory_total: u64,
+    pub gpu: f32,
+    pub network_up_bps: u64,
+    pub network_down_bps: u64,
+    pub cpu_history: [f32; HISTORY_LEN],
+    pub memory_history: [f32; HISTORY_LEN],
+    pub gpu_history: [f32; HISTORY_LEN],
+    pub network_history: [f32; HISTORY_LEN],
+    pub processes: Vec<ProcessRow>,
+}
+
+impl HostSample {
+    pub fn memory_ratio(&self) -> f32 {
+        if self.memory_total == 0 {
+            0.0
+        } else {
+            (self.memory_used as f32 / self.memory_total as f32) * 100.0
+        }
+    }
+
+    pub fn network_total_bps(&self) -> u64 {
+        self.network_up_bps.saturating_add(self.network_down_bps)
+    }
+
+    pub fn process(&self, pid: u32) -> Option<&ProcessRow> {
+        self.processes.iter().find(|p| p.pid == pid)
+    }
+}
+
+/// Filter chip state. `None` means All.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassFilter {
+    All,
+    Only(ProcessClass),
+}
+
+/// Sortable table columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortColumn {
+    Name,
+    Pid,
+    Cpu,
+    Ram,
+    Gpu,
+    Network,
+    Cmd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortDir {
+    Asc,
+    Desc,
+}
+
+impl SortDir {
+    pub fn toggle(self) -> Self {
+        match self {
+            Self::Asc => Self::Desc,
+            Self::Desc => Self::Asc,
+        }
+    }
+}
+
+/// Provider of host + process samples.
+pub trait TelemetrySource {
+    fn sample(&mut self, dt_secs: f32) -> HostSample;
+    fn end_task(&mut self, pid: u32);
+}
+
+/// Seeded mock provider with gentle drift. `end_task` only drops the row from the list.
+#[derive(Clone, Debug)]
+pub struct MockSource {
+    tick: u64,
+    processes: Vec<ProcessRow>,
+    cpu_history: [f32; HISTORY_LEN],
+    memory_history: [f32; HISTORY_LEN],
+    gpu_history: [f32; HISTORY_LEN],
+    network_history: [f32; HISTORY_LEN],
+    memory_total: u64,
+}
+
+impl Default for MockSource {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MockSource {
+    pub fn new() -> Self {
+        let processes = seed_processes();
+        let mut src = Self {
+            tick: 0,
+            processes,
+            cpu_history: [0.0; HISTORY_LEN],
+            memory_history: [0.0; HISTORY_LEN],
+            gpu_history: [0.0; HISTORY_LEN],
+            network_history: [0.0; HISTORY_LEN],
+            memory_total: 32 * 1024 * 1024 * 1024,
+        };
+        let first = src.build_sample();
+        src.push_histories(&first);
+        src
+    }
+
+    /// Snapshot without advancing drift (used for `State::default`).
+    pub fn peek(&self) -> HostSample {
+        self.build_sample()
+    }
+
+    fn build_sample(&self) -> HostSample {
+        let cpu = self
+            .processes
+            .iter()
+            .map(|p| p.cpu)
+            .sum::<f32>()
+            .clamp(0.0, 100.0);
+        let memory_used: u64 = self.processes.iter().map(|p| p.ram_bytes).sum();
+        let gpu = self
+            .processes
+            .iter()
+            .map(|p| p.gpu)
+            .sum::<f32>()
+            .clamp(0.0, 100.0);
+        let network_down_bps: u64 = self.processes.iter().map(|p| p.network_bps).sum();
+        let network_up_bps = network_down_bps / 4;
+        HostSample {
+            cpu,
+            memory_used: memory_used.min(self.memory_total),
+            memory_total: self.memory_total,
+            gpu,
+            network_up_bps,
+            network_down_bps,
+            cpu_history: self.cpu_history,
+            memory_history: self.memory_history,
+            gpu_history: self.gpu_history,
+            network_history: self.network_history,
+            processes: self.processes.clone(),
+        }
+    }
+
+    fn push_histories(&mut self, sample: &HostSample) {
+        shift_push(&mut self.cpu_history, sample.cpu);
+        shift_push(&mut self.memory_history, sample.memory_ratio());
+        shift_push(&mut self.gpu_history, sample.gpu);
+        let net_mbps = sample.network_total_bps() as f32 / (1024.0 * 1024.0);
+        shift_push(&mut self.network_history, net_mbps);
+    }
+
+    fn drift(&mut self) {
+        self.tick = self.tick.wrapping_add(1);
+        let t = self.tick as f32;
+        for (i, p) in self.processes.iter_mut().enumerate() {
+            let phase = (t * 0.17 + i as f32 * 0.9).sin();
+            p.cpu = (p.cpu + phase * 0.35).clamp(0.05, 98.0);
+            p.gpu = (p.gpu + phase * 0.2).clamp(0.0, 96.0);
+            let net_delta = ((phase + 1.0) * 40_000.0) as u64;
+            p.network_bps = p.network_bps.saturating_add(net_delta) / 2 + 12_000;
+        }
+    }
+}
+
+impl TelemetrySource for MockSource {
+    fn sample(&mut self, _dt_secs: f32) -> HostSample {
+        self.drift();
+        let sample = self.build_sample();
+        self.push_histories(&sample);
+        // Rebuild so histories on the returned sample match the push we just did.
+        self.build_sample()
+    }
+
+    fn end_task(&mut self, pid: u32) {
+        self.processes.retain(|p| p.pid != pid);
+    }
+}
+
+fn shift_push(buf: &mut [f32; HISTORY_LEN], value: f32) {
+    buf.copy_within(1.., 0);
+    buf[HISTORY_LEN - 1] = value;
+}
+
+fn seed_processes() -> Vec<ProcessRow> {
+    vec![
+        ProcessRow {
+            pid: 48210,
+            name: "cursor".into(),
+            user: "dev".into(),
+            class: ProcessClass::App,
+            cpu: 14.2,
+            ram_bytes: 1_845_000_000,
+            gpu: 8.4,
+            network_bps: 420_000,
+            cmd: "/usr/lib/cursor/cursor --type=renderer --no-sandbox".into(),
+            cwd: "/home/dev/repos/rektor".into(),
+            parent_pid: 48100,
+            threads: 42,
+            fds: 186,
+        },
+        ProcessRow {
+            pid: 1204,
+            name: "systemd".into(),
+            user: "root".into(),
+            class: ProcessClass::System,
+            cpu: 0.3,
+            ram_bytes: 28_000_000,
+            gpu: 0.0,
+            network_bps: 0,
+            cmd: "/sbin/init".into(),
+            cwd: "/".into(),
+            parent_pid: 0,
+            threads: 1,
+            fds: 64,
+        },
+        ProcessRow {
+            pid: 3340,
+            name: "firefox".into(),
+            user: "dev".into(),
+            class: ProcessClass::App,
+            cpu: 6.8,
+            ram_bytes: 980_000_000,
+            gpu: 12.1,
+            network_bps: 1_250_000,
+            cmd: "/usr/lib/firefox/firefox -P default".into(),
+            cwd: "/home/dev".into(),
+            parent_pid: 2100,
+            threads: 68,
+            fds: 240,
+        },
+        ProcessRow {
+            pid: 5512,
+            name: "code".into(),
+            user: "dev".into(),
+            class: ProcessClass::App,
+            cpu: 3.1,
+            ram_bytes: 640_000_000,
+            gpu: 2.0,
+            network_bps: 85_000,
+            cmd: "/usr/share/code/code --unity-launch".into(),
+            cwd: "/home/dev/work".into(),
+            parent_pid: 2100,
+            threads: 31,
+            fds: 120,
+        },
+        ProcessRow {
+            pid: 882,
+            name: "pipewire".into(),
+            user: "dev".into(),
+            class: ProcessClass::Background,
+            cpu: 0.4,
+            ram_bytes: 42_000_000,
+            gpu: 0.0,
+            network_bps: 0,
+            cmd: "/usr/bin/pipewire".into(),
+            cwd: "/run/user/1000".into(),
+            parent_pid: 810,
+            threads: 6,
+            fds: 48,
+        },
+        ProcessRow {
+            pid: 910,
+            name: "wireplumber".into(),
+            user: "dev".into(),
+            class: ProcessClass::Background,
+            cpu: 0.2,
+            ram_bytes: 18_000_000,
+            gpu: 0.0,
+            network_bps: 0,
+            cmd: "/usr/bin/wireplumber".into(),
+            cwd: "/run/user/1000".into(),
+            parent_pid: 810,
+            threads: 4,
+            fds: 32,
+        },
+        ProcessRow {
+            pid: 2048,
+            name: "dockerd".into(),
+            user: "root".into(),
+            class: ProcessClass::System,
+            cpu: 1.6,
+            ram_bytes: 210_000_000,
+            gpu: 0.0,
+            network_bps: 55_000,
+            cmd: "/usr/bin/dockerd -H fd://".into(),
+            cwd: "/".into(),
+            parent_pid: 1,
+            threads: 22,
+            fds: 96,
+        },
+        ProcessRow {
+            pid: 7781,
+            name: "node".into(),
+            user: "dev".into(),
+            class: ProcessClass::Background,
+            cpu: 2.4,
+            ram_bytes: 310_000_000,
+            gpu: 0.0,
+            network_bps: 210_000,
+            cmd: "node /home/dev/.local/share/pnpm/store/server.js".into(),
+            cwd: "/home/dev".into(),
+            parent_pid: 2100,
+            threads: 12,
+            fds: 78,
+        },
+        ProcessRow {
+            pid: 9901,
+            name: "cargo".into(),
+            user: "dev".into(),
+            class: ProcessClass::App,
+            cpu: 22.5,
+            ram_bytes: 520_000_000,
+            gpu: 0.0,
+            network_bps: 12_000,
+            cmd: "cargo test -p app".into(),
+            cwd: "/home/dev/repos/rektor".into(),
+            parent_pid: 48210,
+            threads: 16,
+            fds: 54,
+        },
+        ProcessRow {
+            pid: 441,
+            name: "NetworkManager".into(),
+            user: "root".into(),
+            class: ProcessClass::System,
+            cpu: 0.1,
+            ram_bytes: 22_000_000,
+            gpu: 0.0,
+            network_bps: 8_000,
+            cmd: "/usr/sbin/NetworkManager --no-daemon".into(),
+            cwd: "/".into(),
+            parent_pid: 1,
+            threads: 5,
+            fds: 40,
+        },
+    ]
+}
+
+/// Filter + sort for the Processes table. Pure; does not mutate `rows`.
+pub fn visible_rows<'a>(
+    rows: &'a [ProcessRow],
+    query: &str,
+    filter: ClassFilter,
+    sort: SortColumn,
+    dir: SortDir,
+) -> Vec<&'a ProcessRow> {
+    let q = query.trim().to_ascii_lowercase();
+    let mut out: Vec<&ProcessRow> = rows
+        .iter()
+        .filter(|p| match filter {
+            ClassFilter::All => true,
+            ClassFilter::Only(c) => p.class == c,
+        })
+        .filter(|p| {
+            if q.is_empty() {
+                return true;
+            }
+            p.name.to_ascii_lowercase().contains(&q)
+                || p.cmd.to_ascii_lowercase().contains(&q)
+                || p.pid.to_string().contains(&q)
+        })
+        .collect();
+
+    out.sort_by(|a, b| {
+        let ord = match sort {
+            SortColumn::Name => a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()),
+            SortColumn::Pid => a.pid.cmp(&b.pid),
+            SortColumn::Cpu => a.cpu.partial_cmp(&b.cpu).unwrap_or(std::cmp::Ordering::Equal),
+            SortColumn::Ram => a.ram_bytes.cmp(&b.ram_bytes),
+            SortColumn::Gpu => a.gpu.partial_cmp(&b.gpu).unwrap_or(std::cmp::Ordering::Equal),
+            SortColumn::Network => a.network_bps.cmp(&b.network_bps),
+            SortColumn::Cmd => a.cmd.to_ascii_lowercase().cmp(&b.cmd.to_ascii_lowercase()),
+        };
+        match dir {
+            SortDir::Asc => ord,
+            SortDir::Desc => ord.reverse(),
+        }
+    });
+    out
+}
+
+/// Format bytes as a short human string (`3.84 GB`).
+pub fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = KIB * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+    let n = bytes as f64;
+    if n >= GIB {
+        format!("{:.2} GB", n / GIB)
+    } else if n >= MIB {
+        format!("{:.1} MB", n / MIB)
+    } else if n >= KIB {
+        format!("{:.0} KB", n / KIB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Format a throughput rate (`12.4 MB/s`).
+pub fn format_rate(bps: u64) -> String {
+    format!("{}/s", format_bytes(bps))
+}
+
+/// Format a percent with one decimal (`14.2%`).
+pub fn format_pct(v: f32) -> String {
+    format!("{v:.1}%")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_by_class_and_query() {
+        let rows = seed_processes();
+        let apps = visible_rows(
+            &rows,
+            "",
+            ClassFilter::Only(ProcessClass::App),
+            SortColumn::Name,
+            SortDir::Asc,
+        );
+        assert!(apps.iter().all(|p| p.class == ProcessClass::App));
+        assert!(apps.iter().any(|p| p.pid == 48210));
+
+        let by_pid = visible_rows(
+            &rows,
+            "48210",
+            ClassFilter::All,
+            SortColumn::Pid,
+            SortDir::Asc,
+        );
+        assert_eq!(by_pid.len(), 1);
+        assert_eq!(by_pid[0].name, "cursor");
+
+        let by_cmd = visible_rows(
+            &rows,
+            "pipewire",
+            ClassFilter::All,
+            SortColumn::Name,
+            SortDir::Asc,
+        );
+        assert!(by_cmd.iter().any(|p| p.name == "pipewire"));
+    }
+
+    #[test]
+    fn sort_cpu_desc_puts_cargo_first() {
+        let rows = seed_processes();
+        let sorted = visible_rows(
+            &rows,
+            "",
+            ClassFilter::All,
+            SortColumn::Cpu,
+            SortDir::Desc,
+        );
+        assert_eq!(sorted[0].pid, 9901);
+    }
+
+    #[test]
+    fn end_task_removes_row() {
+        let mut src = MockSource::new();
+        assert!(src.peek().process(48210).is_some());
+        src.end_task(48210);
+        let sample = src.peek();
+        assert!(sample.process(48210).is_none());
+        assert!(!sample.processes.is_empty());
+    }
+
+    #[test]
+    fn sample_drifts_without_losing_pids() {
+        let mut src = MockSource::new();
+        let before = src.peek();
+        let after = src.sample(1.0);
+        assert_eq!(before.processes.len(), after.processes.len());
+        assert_ne!(before.cpu, after.cpu);
+    }
+}

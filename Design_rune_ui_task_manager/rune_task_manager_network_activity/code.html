@@ -1,0 +1,575 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rune Task Manager — Network Activity</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#0D9488',
+        'success': '#15803D',
+        'warning': '#B45309',
+        'light-primary': '#0037B0',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1D4ED8',
+        'light-on-primary-container': '#CAD3FF',
+        'light-secondary': '#006A61',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#86F2E4',
+        'light-on-secondary-container': '#006F66',
+        'light-tertiary': '#7F2500',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#A73400',
+        'light-on-tertiary-container': '#FFC9B7',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#1A1B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D9D9E5',
+        'light-surface-bright': '#FAF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F2FE',
+        'light-surface-container': '#EDEDF9',
+        'light-surface-container-high': '#E8E7F3',
+        'light-surface-container-highest': '#E2E1ED',
+        'light-on-surface': '#1A1B23',
+        'light-surface-variant': '#E0E1F4',
+        'light-on-surface-variant': '#434655',
+        'light-outline': '#747686',
+        'light-outline-variant': '#C4C5D7',
+        'light-inverse-surface': '#2E3039',
+        'light-inverse-on-surface': '#F0F0FB',
+        'light-inverse-primary': '#B7C4FF',
+        'dark-primary': '#B7C4FF',
+        'dark-on-primary': '#002682',
+        'dark-primary-container': '#1D4ED8',
+        'dark-on-primary-container': '#CAD3FF',
+        'dark-secondary': '#6BD8CB',
+        'dark-on-secondary': '#003732',
+        'dark-secondary-container': '#29A195',
+        'dark-on-secondary-container': '#001D1A',
+        'dark-tertiary': '#FFB59C',
+        'dark-on-tertiary': '#5C1900',
+        'dark-tertiary-container': '#A73400',
+        'dark-on-tertiary-container': '#FFC9B7',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131B',
+        'dark-on-background': '#E2E1ED',
+        'dark-surface': '#11131B',
+        'dark-surface-dim': '#11131B',
+        'dark-surface-bright': '#373942',
+        'dark-surface-container-lowest': '#0C0E16',
+        'dark-surface-container-low': '#1A1B23',
+        'dark-surface-container': '#1E1F27',
+        'dark-surface-container-high': '#282932',
+        'dark-surface-container-highest': '#33343D',
+        'dark-on-surface': '#E2E1ED',
+        'dark-surface-variant': '#434655',
+        'dark-on-surface-variant': '#C4C5D7',
+        'dark-outline': '#8E90A0',
+        'dark-outline-variant': '#434655',
+        'dark-inverse-surface': '#E2E1ED',
+        'dark-inverse-on-surface': '#2E3039',
+        'dark-inverse-primary': '#2151DA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '8px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '20px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"IBM Plex Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['20px', { lineHeight: '26px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '15px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '180ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] flex flex-col bg-dark-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- ~28px Window Title Strip (Rune OpenCode Shell) -->
+    <header class="h-7 px-gutter-md bg-dark-surface-container-low border-b border-dark-outline-variant flex items-center justify-between select-none shrink-0">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="flex items-center gap-1.5" aria-hidden="true">
+          <span class="w-2.5 h-2.5 rounded-full bg-dark-error opacity-80"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-warning opacity-80"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-success opacity-80"></span>
+        </div>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant ml-2">Rune Task Manager</span>
+      </div>
+      <div class="flex items-center gap-gutter-md">
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">workstation-01 · Linux 6.11 x86_64</span>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-secondary tabular-nums">120 Hz</span>
+      </div>
+    </header>
+
+    <!-- Main Body: ~200px Sidebar + Workspace -->
+    <div class="flex-1 flex min-w-0">
+
+      <!-- ~200px Left Sidebar (Verbatim Shell, Network Active) -->
+      <aside class="w-52 shrink-0 bg-dark-surface-container-low border-r border-dark-outline-variant flex flex-col justify-between p-gutter-md">
+        <div class="flex flex-col gap-gutter-lg">
+          <div class="px-gutter-sm pt-gutter-xs flex items-center gap-gutter-sm">
+            <div class="w-6 h-6 rounded-sm bg-dark-primary text-dark-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">monitoring</span>
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface leading-none">Rune Monitor</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant">v0.4.2-dev</span>
+            </div>
+          </div>
+
+          <nav aria-label="Primary views" class="flex flex-col gap-gutter-xs">
+            <a href="#processes" class="flex items-center justify-between px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">view_list</span>
+                <span data-design-text-token="label-lg">Processes</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">10</span>
+            </a>
+            <a href="#performance" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">speed</span>
+              <span data-design-text-token="label-lg">Performance</span>
+            </a>
+            <a href="#gpu" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">memory</span>
+              <span data-design-text-token="label-lg">GPU &amp; NPU</span>
+            </a>
+            <a href="#network" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-primary font-label text-label-lg">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">lan</span>
+              <span data-design-text-token="label-lg">Network</span>
+            </a>
+            <a href="#startup" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">rocket_launch</span>
+              <span data-design-text-token="label-lg">Startup Apps</span>
+            </a>
+            <a href="#services" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">dns</span>
+              <span data-design-text-token="label-lg">Services</span>
+            </a>
+          </nav>
+        </div>
+
+        <div class="pt-gutter-md border-t border-dark-outline-variant flex flex-col gap-gutter-sm">
+          <div class="px-gutter-sm py-gutter-xs rounded-sm bg-dark-surface-container flex flex-col gap-0.5">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">System Uptime</span>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface tabular-nums">14d 06h 42m</span>
+          </div>
+          <a href="#settings" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm text-dark-on-surface-variant hover:bg-dark-surface-container hover:text-dark-on-surface font-label text-label-lg transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Settings</span>
+          </a>
+        </div>
+      </aside>
+
+      <!-- Right Main Content Column -->
+      <div class="flex-1 flex flex-col min-w-0">
+
+        <!-- ~50px Top Toolbar (Verbatim Shell Chrome) -->
+        <div class="h-12 px-gutter-lg bg-dark-surface-container-lowest border-b border-dark-outline-variant flex items-center justify-between gap-gutter-md shrink-0">
+          <div class="flex items-center gap-gutter-sm min-w-0">
+            <!-- COMPONENT: input-field-icon -->
+            <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="search" class="relative flex items-center w-72">
+              <span class="sr-only font-label text-label-lg" data-design-text-token="label-lg">Filter sockets</span>
+              <span aria-hidden="true" class="material-symbols-outlined text-[16px] text-dark-on-surface-variant absolute left-3 pointer-events-none">search</span>
+              <input id="net-search" type="search" placeholder="Filter by process, IP, or port..." class="w-full pl-9 pr-12 py-1.5 rounded-sm bg-dark-surface-container-low border border-dark-outline-variant font-body text-body-sm text-dark-on-surface placeholder:text-dark-on-surface-variant focus:outline-none focus:border-dark-primary focus:ring-1 focus:ring-dark-primary transition-colors duration-state-change ease-state-change">
+              <kbd class="absolute right-2 px-1.5 py-0.5 rounded-sm bg-dark-surface-container-lowest border border-dark-outline-variant font-mono text-mono-sm text-dark-on-surface-variant">⌘K</kbd>
+            </label>
+
+            <div class="flex items-center gap-gutter-xs" role="group" aria-label="Protocol filters">
+              <!-- COMPONENT: chip-filter-selected -->
+              <button data-component-id="chip-filter-selected" data-component-type="chip" data-component-variant="filter" data-proto="all" aria-pressed="true" type="button" class="proto-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-sm transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-sm">All</span>
+              </button>
+              <!-- COMPONENT: chip-action -->
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" data-proto="TCP" aria-pressed="false" type="button" class="proto-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-surface-container-lowest text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm hover:bg-dark-surface-container-low hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-sm">TCP</span>
+              </button>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" data-proto="UDP" aria-pressed="false" type="button" class="proto-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-surface-container-lowest text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm hover:bg-dark-surface-container-low hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-sm">UDP</span>
+              </button>
+              <button data-component-id="chip-action" data-component-type="chip" data-component-variant="filter" data-proto="LISTEN" aria-pressed="false" type="button" class="proto-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-surface-container-lowest text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm hover:bg-dark-surface-container-low hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+                <span data-design-text-token="label-sm">Listening</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm shrink-0">
+            <!-- COMPONENT: chip-with-icon -->
+            <button id="live-badge" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-secondary-container text-dark-on-secondary-container font-label text-label-sm">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">sensors</span>
+              <span id="live-badge-text" data-design-text-token="label-sm">Live · 1.0s</span>
+            </button>
+
+            <!-- COMPONENT: button-with-icon -->
+            <button id="btn-pause" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-1.5 rounded-sm bg-dark-surface-container-lowest text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change">
+              <span id="pause-icon" class="material-symbols-outlined text-[15px] text-dark-on-surface-variant" aria-hidden="true">pause</span>
+              <span id="pause-label" data-design-text-token="label-lg">Pause</span>
+            </button>
+
+            <!-- COMPONENT: button-secondary -->
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-1.5 rounded-sm bg-dark-surface-container-lowest text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-lg">Export PCAP</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Workspace Main Content -->
+        <main class="flex-1 p-gutter-lg flex flex-col gap-gutter-lg min-w-0">
+
+          <!-- 4 Interactive Network Interface Cards -->
+          <section aria-label="Network interfaces" class="grid grid-cols-4 gap-gutter-md">
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" data-iface="enp5s0" class="iface-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change">
+              <header class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-primary">enp5s0 · 2.5 GbE</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-secondary">12.4 MB/s</span>
+              </header>
+              <div class="h-7 w-full flex items-end">
+                <svg viewBox="0 0 180 28" class="w-full h-7 overflow-visible" aria-hidden="true">
+                  <polyline fill="none" stroke="#6BD8CB" stroke-width="1.5" points="0,25 15,22 30,15 45,23 60,19 75,10 90,17 105,21 120,13 135,11 150,19 165,16 180,14"></polyline>
+                </svg>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">192.168.1.42 · Up</p>
+            </div>
+
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" data-iface="wlan0" class="iface-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change">
+              <header class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface-variant">wlan0 · Wi-Fi 6E</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-on-surface">0.4 MB/s</span>
+              </header>
+              <div class="h-7 w-full flex items-end">
+                <svg viewBox="0 0 180 28" class="w-full h-7 overflow-visible" aria-hidden="true">
+                  <polyline fill="none" stroke="#B7C4FF" stroke-width="1.5" points="0,24 15,24 30,22 45,23 60,24 75,21 90,23 105,22 120,24 135,23 150,22 165,23 180,23"></polyline>
+                </svg>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">10.0.4.18 · -54 dBm</p>
+            </div>
+
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" data-iface="docker0" class="iface-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change">
+              <header class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface-variant">docker0 · Bridge</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-on-surface">1.8 MB/s</span>
+              </header>
+              <div class="h-7 w-full flex items-end">
+                <svg viewBox="0 0 180 28" class="w-full h-7 overflow-visible" aria-hidden="true">
+                  <polyline fill="none" stroke="#B7C4FF" stroke-width="1.5" points="0,23 15,20 30,22 45,19 60,21 75,18 90,20 105,19 120,22 135,20 150,18 165,21 180,19"></polyline>
+                </svg>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">172.17.0.1/16 · 4 veth</p>
+            </div>
+
+            <div role="button" tabindex="0" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" data-iface="lo" class="iface-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change">
+              <header class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-dark-on-surface-variant">lo · Loopback</span>
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-on-surface">0.9 MB/s</span>
+              </header>
+              <div class="h-7 w-full flex items-end">
+                <svg viewBox="0 0 180 28" class="w-full h-7 overflow-visible" aria-hidden="true">
+                  <polyline fill="none" stroke="#6BD8CB" stroke-width="1.5" points="0,22 15,21 30,23 45,20 60,22 75,21 90,22 105,20 120,21 135,22 150,21 165,22 180,21"></polyline>
+                </svg>
+              </div>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">127.0.0.1 · MTU 65536</p>
+            </div>
+          </section>
+
+          <!-- Primary 60s Bandwidth Chart + Socket Summary -->
+          <section class="grid grid-cols-12 gap-gutter-md items-stretch">
+
+            <!-- 60s Throughput Graph (8 cols) -->
+            <div class="col-span-8 p-gutter-lg rounded bg-dark-surface-container-lowest border border-dark-outline-variant flex flex-col gap-gutter-md">
+              <header class="flex items-center justify-between">
+                <div class="flex flex-col gap-0.5">
+                  <h1 id="iface-title" data-design-text-token="headline-md" class="font-headline text-headline-md text-dark-on-surface">enp5s0 — Ethernet Throughput</h1>
+                  <p id="iface-subtitle" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant">Realtek RTL8125 2.5GbE · 192.168.1.42/24 · MTU 1500</p>
+                </div>
+                <div class="flex items-center gap-gutter-md">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-dark-secondary"></span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">↓ Rx 10.8 MB/s</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-dark-primary"></span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">↑ Tx 1.6 MB/s</span>
+                  </div>
+                </div>
+              </header>
+
+              <div class="p-gutter-md rounded-sm bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+                <svg viewBox="0 0 640 160" class="w-full h-40 overflow-visible" aria-label="60 second network throughput graph">
+                  <line x1="0" y1="0" x2="640" y2="0" stroke="#434655" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="0" y1="40" x2="640" y2="40" stroke="#434655" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="0" y1="80" x2="640" y2="80" stroke="#434655" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="0" y1="120" x2="640" y2="120" stroke="#434655" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="0" y1="160" x2="640" y2="160" stroke="#434655" stroke-width="1"></line>
+                  <!-- Upload Tx -->
+                  <polyline fill="none" stroke="#B7C4FF" stroke-width="1.5" points="0,144 40,142 80,146 120,138 160,140 200,132 240,142 280,140 320,136 360,138 400,142 440,139 480,141 520,138 560,140 600,137 640,139"></polyline>
+                  <!-- Download Rx -->
+                  <polyline fill="none" stroke="#6BD8CB" stroke-width="2" points="0,126 40,114 80,82 120,118 160,96 200,48 240,86 280,104 320,66 360,54 400,92 440,78 480,72 520,88 560,64 600,74 640,68"></polyline>
+                </svg>
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">60s ago</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">30s</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums">Now</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Socket & Link Summary (4 cols) -->
+            <aside aria-label="Interface and socket summary" class="col-span-4 p-gutter-lg rounded bg-dark-surface-container-lowest border border-dark-outline-variant flex flex-col justify-between gap-gutter-md">
+              <div class="flex flex-col gap-gutter-sm">
+                <header class="flex items-center justify-between pb-gutter-sm border-b border-dark-outline-variant">
+                  <h2 data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface">Sockets &amp; Link</h2>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-secondary tabular-nums">0 dropped</span>
+                </header>
+
+                <dl class="divide-y divide-dark-outline-variant">
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">TCP Established</dt>
+                    <dd data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-primary tabular-nums">98</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Listening Ports</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">18</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">UDP Sockets</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">24</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Session Rx / Tx</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">14.2 GB / 2.1 GB</dd>
+                  </div>
+                  <div class="py-gutter-sm flex items-center justify-between">
+                    <dt data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">DNS Latency</dt>
+                    <dd data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-secondary tabular-nums">4.2 ms</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div class="p-gutter-sm rounded-sm bg-dark-surface-container-low border border-dark-outline-variant flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-dark-on-surface-variant">Gateway</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface tabular-nums">192.168.1.1</span>
+              </div>
+            </aside>
+          </section>
+
+          <!-- Active Connections & Per-Process Socket Table -->
+          <section aria-label="Active network connections">
+            <!-- COMPONENT: table-interactive -->
+            <div data-component-id="table-interactive" data-component-type="table" data-component-variant="interactive" class="w-full rounded bg-dark-surface-container-lowest border border-dark-outline-variant overflow-hidden">
+              <table class="w-full border-collapse text-left table-fixed">
+                <thead class="bg-dark-surface-container-low border-b border-dark-outline-variant">
+                  <tr>
+                    <th scope="col" class="w-40 px-gutter-md py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      <span data-design-text-token="label-sm">Process</span>
+                    </th>
+                    <th scope="col" class="w-16 px-gutter-xs py-gutter-sm font-label text-label-sm text-dark-on-surface-variant text-right">
+                      <span data-design-text-token="label-sm">PID</span>
+                    </th>
+                    <th scope="col" class="w-16 px-gutter-sm py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      <span data-design-text-token="label-sm">Proto</span>
+                    </th>
+                    <th scope="col" class="w-44 px-gutter-sm py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      <span data-design-text-token="label-sm">Local Address</span>
+                    </th>
+                    <th scope="col" class="px-gutter-sm py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      <span data-design-text-token="label-sm">Remote Address</span>
+                    </th>
+                    <th scope="col" class="w-28 px-gutter-sm py-gutter-sm font-label text-label-sm text-dark-on-surface-variant">
+                      <span data-design-text-token="label-sm">State</span>
+                    </th>
+                    <th scope="col" aria-sort="descending" class="w-24 px-gutter-sm py-gutter-sm font-label text-label-sm text-dark-primary text-right">
+                      <span data-design-text-token="label-sm">Rx ↓</span>
+                    </th>
+                    <th scope="col" class="w-24 px-gutter-md py-gutter-sm font-label text-label-sm text-dark-on-surface-variant text-right">
+                      <span data-design-text-token="label-sm">Tx</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody id="socket-tbody" class="divide-y divide-dark-outline-variant">
+                  <!-- Populated via script -->
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const sockets = [
+        { proc: 'opencode-agent', pid: 48102, proto: 'TCP', local: '192.168.1.42:52418', remote: '104.18.32.7:443', state: 'ESTABLISHED', rx: '5.8 MB/s', tx: '0.9 MB/s' },
+        { proc: 'cargo-build', pid: 51044, proto: 'TCP', local: '192.168.1.42:51902', remote: '13.226.44.11:443', state: 'ESTABLISHED', rx: '4.1 MB/s', tx: '0.2 MB/s' },
+        { proc: 'chromium-gpu', pid: 31204, proto: 'UDP', local: '192.168.1.42:49210', remote: '142.250.189.14:443', state: 'ESTABLISHED', rx: '1.9 MB/s', tx: '0.3 MB/s' },
+        { proc: 'dockerd', pid: 2219, proto: 'TCP', local: '172.17.0.1:2375', remote: '172.17.0.3:48120', state: 'ESTABLISHED', rx: '0.4 MB/s', tx: '0.1 MB/s' },
+        { proc: 'rust-analyzer', pid: 48210, proto: 'TCP', local: '127.0.0.1:4096', remote: '127.0.0.1:53012', state: 'ESTABLISHED', rx: '0.2 MB/s', tx: '0.1 MB/s' },
+        { proc: 'opencode-agent', pid: 48102, proto: 'TCP', local: '127.0.0.1:4096', remote: '0.0.0.0:*', state: 'LISTEN', rx: '0.0 MB/s', tx: '0.0 MB/s' },
+        { proc: 'postgres', pid: 3490, proto: 'TCP', local: '127.0.0.1:5432', remote: '0.0.0.0:*', state: 'LISTEN', rx: '0.0 MB/s', tx: '0.0 MB/s' }
+      ];
+
+      let activeProto = 'all';
+      let query = '';
+      const tbody = document.getElementById('socket-tbody');
+
+      function renderSockets() {
+        const rows = sockets
+          .filter(s => {
+            if (activeProto === 'all') return true;
+            if (activeProto === 'LISTEN') return s.state === 'LISTEN';
+            return s.proto === activeProto;
+          })
+          .filter(s => {
+            if (!query) return true;
+            const q = query.toLowerCase();
+            return s.proc.toLowerCase().includes(q) || s.local.includes(q) || s.remote.includes(q) || String(s.pid).includes(q);
+          });
+
+        tbody.innerHTML = rows.map(s => `
+          <tr class="hover:bg-dark-surface-container-low transition-colors duration-state-change ease-state-change">
+            <td class="px-gutter-md py-2">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm font-medium text-dark-on-surface truncate block">${s.proc}</span>
+            </td>
+            <td class="px-gutter-xs py-2 text-right">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums text-dark-on-surface-variant">${s.pid}</span>
+            </td>
+            <td class="px-gutter-sm py-2">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-dark-on-surface">${s.proto}</span>
+            </td>
+            <td class="px-gutter-sm py-2">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums text-dark-on-surface-variant truncate block">${s.local}</span>
+            </td>
+            <td class="px-gutter-sm py-2">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums text-dark-on-surface truncate block">${s.remote}</span>
+            </td>
+            <td class="px-gutter-sm py-2">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm ${s.state === 'ESTABLISHED' ? 'text-dark-secondary' : 'text-dark-on-surface-variant'}">${s.state}</span>
+            </td>
+            <td class="px-gutter-sm py-2 text-right">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-secondary">${s.rx}</span>
+            </td>
+            <td class="px-gutter-md py-2 text-right">
+              <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums text-dark-primary">${s.tx}</span>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      document.querySelectorAll('.proto-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeProto = btn.getAttribute('data-proto');
+          document.querySelectorAll('.proto-chip').forEach(c => {
+            const active = c === btn;
+            c.setAttribute('aria-pressed', active ? 'true' : 'false');
+            c.className = active
+              ? 'proto-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-sm transition-colors duration-state-change ease-state-change'
+              : 'proto-chip inline-flex items-center gap-gutter-xs px-gutter-md py-1 rounded-full bg-dark-surface-container-lowest text-dark-on-surface-variant border border-dark-outline-variant font-label text-label-sm hover:bg-dark-surface-container-low hover:text-dark-on-surface transition-colors duration-state-change ease-state-change';
+          });
+          renderSockets();
+        });
+      });
+
+      document.getElementById('net-search').addEventListener('input', (e) => {
+        query = e.target.value;
+        renderSockets();
+      });
+
+      const ifaceInfo = {
+        enp5s0: ['enp5s0 — Ethernet Throughput', 'Realtek RTL8125 2.5GbE · 192.168.1.42/24 · MTU 1500'],
+        wlan0: ['wlan0 — Wi-Fi 6E Throughput', 'Intel AX210 160MHz · 10.0.4.18/24 · -54 dBm'],
+        docker0: ['docker0 — Container Bridge', 'Linux Bridge · 172.17.0.1/16 · 4 active veth pairs'],
+        lo: ['lo — Loopback Interface', 'Localhost · 127.0.0.1/8 · MTU 65536']
+      };
+
+      document.querySelectorAll('.iface-card').forEach(card => {
+        card.addEventListener('click', () => {
+          const key = card.getAttribute('data-iface');
+          document.querySelectorAll('.iface-card').forEach(c => {
+            const active = c === card;
+            c.className = active
+              ? 'iface-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change'
+              : 'iface-card p-gutter-md rounded bg-dark-surface-container-lowest border border-dark-outline-variant hover:border-dark-primary flex flex-col gap-gutter-sm cursor-pointer transition-colors duration-state-change ease-state-change';
+          });
+          if (ifaceInfo[key]) {
+            document.getElementById('iface-title').textContent = ifaceInfo[key][0];
+            document.getElementById('iface-subtitle').textContent = ifaceInfo[key][1];
+          }
+        });
+      });
+
+      let paused = false;
+      document.getElementById('btn-pause').addEventListener('click', () => {
+        paused = !paused;
+        document.getElementById('pause-icon').textContent = paused ? 'play_arrow' : 'pause';
+        document.getElementById('pause-label').textContent = paused ? 'Resume' : 'Pause';
+        document.getElementById('live-badge-text').textContent = paused ? 'Paused' : 'Live · 1.0s';
+      });
+
+      renderSockets();
+    })();
+  </script>
+
+
+</body></html>

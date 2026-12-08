@@ -1,0 +1,39 @@
+# Rektor
+
+System process and telemetry monitor built with [Rune](https://github.com/anomalyco/rune) (`create-rune-app` scaffold + `rune-kit` / OpenCode theme). Desktop-first dark mode; the Processes start screen is live on a mock telemetry provider.
+
+## Develop (desktop)
+
+```sh
+rune dev
+```
+
+Edit `crates/app/src/view.rs` and `crates/app/src/ui/**/*.rs` for hot patch. Struct / `State` or signature changes rebuild and relaunch.
+
+## Verify
+
+```sh
+cargo test -p telemetry
+cargo test -p app
+rune check
+```
+
+On this machine prefer `C:\Users\lukas\.cargo\bin\rune.exe` if the Bun-global `rune` fails to start.
+
+## Layout
+
+- `crates/app` — shell + Processes UI
+- `crates/telemetry` — `HostSample` / `MockSource` / filter+sort (no Rune)
+- `crates/desktop` — thin `desktop` binary (`rektor::desktop_spec()`)
+
+## Rune pin
+
+Pinned to Rune `dev` revision `80faa677952c`. Update `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry together, then run `rune check --pins-only`.
+
+## Agent skills
+
+Installed under `.agents/skills/`:
+
+- `rune-ui`
+- `rune-cli`
+- `rune-kit`

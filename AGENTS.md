@@ -1,0 +1,48 @@
+# AGENTS.md
+
+## Commands
+
+- `rune dev` — desktop hot reload / watch-and-restart
+- `rune check` — verify pins and `cargo check`
+- `cargo test -p telemetry` — pure sample / filter / sort tests
+- `cargo test -p app` — headless Processes shell tests
+
+## Layout
+
+- `crates/app` — shared UI (`view.rs` and `ui/**` are hot-patchable)
+- `crates/desktop` — thin native binary
+- `crates/telemetry` — process/host sample model + `MockSource` (no Rune)
+- `Design_rune_ui_task_manager/` — HTML design reference for Processes
+- `.agents/skills` — project agent skills (`rune-ui`, `rune-cli`, `rune-kit`)
+
+## Conventions
+
+- Keep `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry on one URL + rev.
+- Prefer `rune_theme_opencode::kit` semantic colors over raw hex; force dark with `kit(true)`.
+- Pad with `Cx::safe_area()` and `bottom.max(cx.keyboard_inset())`.
+- Springs stay critically damped (`Spring::new(duration, 0.0)`).
+- Keep `State` field shapes stable under `rune dev`; edit function bodies in `view.rs` / `ui/**`.
+
+## Gotchas
+
+- Stock `dx` 0.7.10 on Windows often falls back to watch-and-restart.
+- On Rune `80faa677`, use `.padding(n)` (not `.p(n)`) and `.grow(1.0)` (not `.grow()`); view takes `Cx<State>`.
+- Lib crate is `rektor` (`[lib] name = "rektor"`); desktop calls `rektor::desktop_spec()`.
+- Prefer `%USERPROFILE%\.cargo\bin\rune.exe` if the Bun-global `rune` fails (`core-js` missing).
+- `End Task` only removes rows from `MockSource`; it does not signal a real process.
+- GPU and per-process network stay mock until a platform backend exists.
+- Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
+
+## Current work
+
+- Processes start screen per [Plan.md](Plan.md).
+
+## Skills
+
+- `.agents/skills/rune-ui/SKILL.md`
+- `.agents/skills/rune-cli/SKILL.md`
+- `.agents/skills/rune-kit/SKILL.md`
+
+## Learned preferences
+
+## Learned workspace facts

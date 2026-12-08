@@ -1,0 +1,168 @@
+//! Hot-patchable shell. Prefer editing function bodies under `rune dev`.
+
+use rune::{Cx, El, Spring, TextStyle, col, el, row, text};
+use rune_kit::{Kit, WindowTitlebar};
+
+use crate::State;
+use crate::ui::{inspector_panel, metric_strip, process_table, processes_toolbar};
+
+const SIDEBAR_W: f32 = 200.0;
+const RADIUS: f32 = 6.0;
+const NAV_SPRING: Spring = Spring::new(0.16, 0.0);
+
+const FONT_UI: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
+const FONT_UI_SEMIBOLD: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
+
+const NAV: &[(&str, &str)] = &[
+    ("Processes", "nav-processes"),
+    ("Performance", "nav-performance"),
+    ("GPU & NPU", "nav-gpu"),
+    ("Network", "nav-network"),
+    ("Startup Apps", "nav-startup"),
+    ("Services", "nav-services"),
+    ("Settings", "nav-settings"),
+];
+
+fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
+    let bg = if selected {
+        k.c.layer_01
+    } else {
+        k.c.bg_base.alpha(0.0)
+    };
+    row()
+        .key(key)
+        .w_full()
+        .h(32.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(bg)
+        .motion(NAV_SPRING)
+        .on_press(move |s: &mut State| s.section = index)
+        .child(
+            el()
+                .size(8.0, 8.0)
+                .radius(4.0)
+                .fill(if selected {
+                    k.c.bg_accent
+                } else {
+                    k.c.border_base
+                }),
+        )
+        .child(
+            text(label)
+                .font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI })
+                .color(if selected {
+                    k.c.text_base
+                } else {
+                    k.c.text_muted
+                }),
+        )
+}
+
+fn sidebar(s: &State, k: &Kit) -> El {
+    let mut side = col()
+        .key("sidebar")
+        .w(SIDEBAR_W)
+        .h_full()
+        .padding(8.0)
+        .gap(4.0)
+        .fill(k.c.bg_base);
+    for (i, (label, key)) in NAV.iter().enumerate() {
+        side = side.child(nav_item(k, label, key, s.section == i, i));
+    }
+    side
+}
+
+fn placeholder_section(k: &Kit, title: &str) -> El {
+    col()
+        .key("content")
+        .w_full()
+        .h_full()
+        .padding(20.0)
+        .gap(8.0)
+        .fill(k.c.layer_01)
+        .child(text(title).font(FONT_UI_SEMIBOLD).color(k.c.text_base))
+        .child(
+            text("Coming in a later pass — Processes is the start screen.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+}
+
+fn processes_workspace(s: &State, k: &Kit) -> El {
+    let mut split = row()
+        .key("workspace-split")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(12.0)
+        .child(process_table(s, k));
+    if s.inspector_open {
+        split = split.child(inspector_panel(s, k));
+    }
+
+    col()
+        .key("content")
+        .w_full()
+        .h_full()
+        .padding(12.0)
+        .gap(12.0)
+        .min_w(0.0)
+        .fill(k.c.layer_01)
+        .child(metric_strip(s, k))
+        .child(split)
+}
+
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // Dark mode is the product default regardless of system appearance.
+    let k = rune_theme_opencode::kit(true);
+    let [top, right, bottom, left] = cx.safe_area();
+    let bottom_pad = bottom.max(cx.keyboard_inset());
+
+    let insets = cx.chrome_insets();
+    let mut titlebar = WindowTitlebar::from_insets(insets)
+        .title(crate::TITLE)
+        .fill(k.c.bg_deep);
+    if insets.height <= 0.0 {
+        titlebar = titlebar.height(28.0);
+    }
+    let title_strip = titlebar.build(&k);
+
+    let toolbar = processes_toolbar(s, &k);
+    let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
+    let side = sidebar(s, &k);
+
+    let content = match s.section {
+        0 => processes_workspace(s, &k),
+        1 => placeholder_section(&k, "Performance"),
+        2 => placeholder_section(&k, "GPU & NPU"),
+        3 => placeholder_section(&k, "Network"),
+        4 => placeholder_section(&k, "Startup Apps"),
+        5 => placeholder_section(&k, "Services"),
+        _ => placeholder_section(&k, "Settings"),
+    };
+
+    let body = row()
+        .key("body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(side)
+        .child(el().w(1.0).h_full().fill(k.c.border_muted))
+        .child(content);
+
+    col()
+        .w_full()
+        .h_full()
+        .pt(top)
+        .pr(right)
+        .pb(bottom_pad)
+        .pl(left)
+        .fill(k.c.bg_base)
+        .child(title_strip)
+        .child(toolbar)
+        .child(hairline)
+        .child(body)
+}
