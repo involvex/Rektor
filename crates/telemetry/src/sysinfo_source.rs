@@ -12,7 +12,11 @@ use sysinfo::{
 
 use crate::process_gpu::ProcessGpuTracker;
 use crate::process_net::ProcessNetTracker;
-use crate::services::{ServiceRow, collect_services};
+use crate::services::{
+    ServiceRow, collect_services,
+    set_service_enabled as scm_set_service_enabled, start_service as scm_start_service,
+    stop_service as scm_stop_service,
+};
 use crate::startup::{StartupApp, collect_startup_apps};
 use crate::{
     HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, normalize_cmd,
@@ -336,6 +340,21 @@ impl TelemetrySource for SysinfoSource {
             true,
             ProcessRefreshKind::nothing(),
         );
+    }
+
+    fn start_service(&mut self, name: &str) {
+        let _ = scm_start_service(name);
+        self.refresh_lists(true);
+    }
+
+    fn stop_service(&mut self, name: &str) {
+        let _ = scm_stop_service(name);
+        self.refresh_lists(true);
+    }
+
+    fn enable_service(&mut self, name: &str, enabled: bool) {
+        let _ = scm_set_service_enabled(name, enabled);
+        self.refresh_lists(true);
     }
 }
 

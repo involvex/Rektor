@@ -13,7 +13,7 @@ mod sysinfo_source;
 
 pub use services::{
     ServiceFilter, ServiceRow, ServiceStartType, ServiceStatus, collect_services, filter_services,
-    seed_services,
+    seed_services, set_service_enabled, start_service, stop_service,
 };
 pub use startup::{
     StartupApp, StartupFilter, StartupImpact, collect_startup_apps, filter_startup,
@@ -177,6 +177,9 @@ impl SortDir {
 pub trait TelemetrySource {
     fn sample(&mut self, dt_secs: f32) -> HostSample;
     fn end_task(&mut self, pid: u32);
+    fn start_service(&mut self, name: &str);
+    fn stop_service(&mut self, name: &str);
+    fn enable_service(&mut self, name: &str, enabled: bool);
 }
 
 /// Runtime switch between mock and live backends.
@@ -216,6 +219,27 @@ impl TelemetrySource for LiveSource {
             Self::Sysinfo(s) => s.end_task(pid),
         }
     }
+
+    fn start_service(&mut self, name: &str) {
+        match self {
+            Self::Mock(s) => s.start_service(name),
+            Self::Sysinfo(s) => s.start_service(name),
+        }
+    }
+
+    fn stop_service(&mut self, name: &str) {
+        match self {
+            Self::Mock(s) => s.stop_service(name),
+            Self::Sysinfo(s) => s.stop_service(name),
+        }
+    }
+
+    fn enable_service(&mut self, name: &str, enabled: bool) {
+        match self {
+            Self::Mock(s) => s.enable_service(name, enabled),
+            Self::Sysinfo(s) => s.enable_service(name, enabled),
+        }
+    }
 }
 
 /// Seeded mock provider with gentle drift. `end_task` only drops the row from the list.
@@ -223,6 +247,7 @@ impl TelemetrySource for LiveSource {
 pub struct MockSource {
     tick: u64,
     processes: Vec<ProcessRow>,
+    services: Vec<ServiceRow>,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
@@ -243,6 +268,7 @@ impl MockSource {
         let mut src = Self {
             tick: 0,
             processes,
+            services: seed_services(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
@@ -312,7 +338,7 @@ impl MockSource {
             gpu_memory_used: 2_100_000_000,
             gpu_memory_total: 16_000_000_000,
             startup_apps: seed_startup_apps(),
-            services: seed_services(),
+            services: self.services.clone(),
         }
     }
 
@@ -357,6 +383,34 @@ impl TelemetrySource for MockSource {
 
     fn end_task(&mut self, pid: u32) {
         self.processes.retain(|p| p.pid != pid);
+    }
+
+    fn start_service(&mut self, name: &str) {
+        if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
+            if svc.status == ServiceStatus::Stopped || svc.status == ServiceStatus::Paused {
+                svc.status = ServiceStatus::Running;
+                svc.pid = Some(9_000 + (self.tick as u32 % 1_000));
+            }
+        }
+    }
+
+    fn stop_service(&mut self, name: &str) {
+        if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
+            if svc.status == ServiceStatus::Running || svc.status == ServiceStatus::Paused {
+                svc.status = ServiceStatus::Stopped;
+                svc.pid = None;
+            }
+        }
+    }
+
+    fn enable_service(&mut self, name: &str, enabled: bool) {
+        if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
+            svc.start_type = if enabled {
+                ServiceStartType::Automatic
+            } else {
+                ServiceStartType::Disabled
+            };
+        }
     }
 }
 
@@ -709,6 +763,26 @@ mod tests {
         let sample = src.peek();
         assert!(sample.process(48210).is_none());
         assert!(!sample.processes.is_empty());
+    }
+
+    #[test]
+    fn mock_service_start_stop_enable() {
+        let mut src = MockSource::new();
+        src.start_service("Fax");
+        assert_eq!(
+            src.peek().service("Fax").map(|s| s.status),
+            Some(ServiceStatus::Running)
+        );
+        src.stop_service("Fax");
+        assert_eq!(
+            src.peek().service("Fax").map(|s| s.status),
+            Some(ServiceStatus::Stopped)
+        );
+        src.enable_service("RemoteRegistry", true);
+        assert_eq!(
+            src.peek().service("RemoteRegistry").map(|s| s.start_type),
+            Some(ServiceStartType::Automatic)
+        );
     }
 
     #[test]
