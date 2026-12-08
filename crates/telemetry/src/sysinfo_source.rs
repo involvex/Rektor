@@ -206,7 +206,7 @@ impl SysinfoSource {
                     cwd,
                     parent_pid: proc.parent().map(|p| p.as_u32()).unwrap_or(0),
                     threads: proc.tasks().map(|t| t.len() as u32).unwrap_or(0),
-                    fds: 0,
+                    fds: None,
                 })
             })
             .collect();

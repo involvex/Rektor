@@ -317,7 +317,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 2;
         rt.frame(0.0);
-        for key in ["nav-gpu", "gpu-card-util", "gpu-chart", "gpu-details", "gpu-consumers"] {
+        for key in ["nav-gpu", "gpu-card-util", "gpu-card-npu", "gpu-chart", "gpu-details", "gpu-consumers"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }

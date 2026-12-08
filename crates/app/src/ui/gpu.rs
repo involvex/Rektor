@@ -2,7 +2,7 @@
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, format_bytes, format_pct};
+use telemetry::{HISTORY_LEN, format_bytes, format_pct, history_ago_label};
 
 use crate::State;
 
@@ -113,8 +113,8 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
             k,
             "gpu-card-npu",
             "NPU",
-            "—".into(),
-            "No NPU counters on this host yet".into(),
+            "Not sampled".into(),
+            "No NPU counter on this host".into(),
             &[0.0; HISTORY_LEN],
             cobalt,
             false,
@@ -165,7 +165,7 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(text("32s ago").font(FONT_MONO_SM).color(k.c.text_muted))
+                        .child(text(history_ago_label(s.sample_secs)).font(FONT_MONO_SM).color(k.c.text_muted))
                         .child(el().grow(1.0))
                         .child(text("Now").font(FONT_MONO_SM).color(k.c.text_muted)),
                 ),
