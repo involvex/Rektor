@@ -7,8 +7,18 @@
 
 mod process_gpu;
 mod process_net;
+mod services;
+mod startup;
 mod sysinfo_source;
 
+pub use services::{
+    ServiceFilter, ServiceRow, ServiceStartType, ServiceStatus, collect_services, filter_services,
+    seed_services,
+};
+pub use startup::{
+    StartupApp, StartupFilter, StartupImpact, collect_startup_apps, filter_startup,
+    seed_startup_apps,
+};
 pub use sysinfo_source::SysinfoSource;
 
 /// Number of sparkline samples kept for each host metric card.
@@ -95,6 +105,8 @@ pub struct HostSample {
     pub gpu_name: String,
     pub gpu_memory_used: u64,
     pub gpu_memory_total: u64,
+    pub startup_apps: Vec<StartupApp>,
+    pub services: Vec<ServiceRow>,
 }
 
 impl HostSample {
@@ -116,6 +128,14 @@ impl HostSample {
 
     pub fn iface(&self, name: &str) -> Option<&NetIface> {
         self.interfaces.iter().find(|i| i.name == name)
+    }
+
+    pub fn startup(&self, id: &str) -> Option<&StartupApp> {
+        self.startup_apps.iter().find(|s| s.id == id)
+    }
+
+    pub fn service(&self, name: &str) -> Option<&ServiceRow> {
+        self.services.iter().find(|s| s.name == name)
     }
 }
 
@@ -291,6 +311,8 @@ impl MockSource {
             gpu_name: "Mock GPU".into(),
             gpu_memory_used: 2_100_000_000,
             gpu_memory_total: 16_000_000_000,
+            startup_apps: seed_startup_apps(),
+            services: seed_services(),
         }
     }
 

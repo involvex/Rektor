@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use rune::{AppSpec, TextEdit, Tx, WakeKey};
 use telemetry::{
-    ClassFilter, HostSample, LiveSource, SortColumn, SortDir, TelemetrySource,
+    ClassFilter, HostSample, LiveSource, ServiceFilter, SortColumn, SortDir, StartupFilter,
+    TelemetrySource,
 };
 
 pub use view::view;
@@ -25,7 +26,7 @@ pub enum PerfFocus {
 }
 
 pub struct State {
-    /// Sidebar section index (0 = Processes, 1 = Performance, 3 = Network).
+    /// Sidebar section index (0 Processes … 4 Startup Apps, 5 Services, 6 Settings).
     pub section: usize,
     pub query: TextEdit,
     pub class_filter: ClassFilter,
@@ -38,6 +39,10 @@ pub struct State {
     pub source: LiveSource,
     pub perf_focus: PerfFocus,
     pub selected_iface: Option<String>,
+    pub startup_filter: StartupFilter,
+    pub service_filter: ServiceFilter,
+    pub selected_startup: Option<String>,
+    pub selected_service: Option<String>,
 }
 
 impl Default for State {
@@ -52,6 +57,8 @@ impl State {
         let sample = source.peek();
         let selected_pid = sample.processes.first().map(|p| p.pid);
         let selected_iface = sample.interfaces.first().map(|i| i.name.clone());
+        let selected_startup = sample.startup_apps.first().map(|a| a.id.clone());
+        let selected_service = sample.services.first().map(|s| s.name.clone());
         Self {
             section: 0,
             query: TextEdit::default(),
@@ -65,6 +72,10 @@ impl State {
             source,
             perf_focus: PerfFocus::Cpu,
             selected_iface,
+            startup_filter: StartupFilter::All,
+            service_filter: ServiceFilter::All,
+            selected_startup,
+            selected_service,
         }
     }
 
@@ -109,6 +120,20 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         }
     } else if s.selected_iface.is_none() {
         s.selected_iface = s.sample.interfaces.first().map(|i| i.name.clone());
+    }
+    if let Some(id) = s.selected_startup.clone() {
+        if s.sample.startup(&id).is_none() {
+            s.selected_startup = s.sample.startup_apps.first().map(|a| a.id.clone());
+        }
+    } else if s.selected_startup.is_none() {
+        s.selected_startup = s.sample.startup_apps.first().map(|a| a.id.clone());
+    }
+    if let Some(name) = s.selected_service.clone() {
+        if s.sample.service(&name).is_none() {
+            s.selected_service = s.sample.services.first().map(|svc| svc.name.clone());
+        }
+    } else if s.selected_service.is_none() {
+        s.selected_service = s.sample.services.first().map(|svc| svc.name.clone());
     }
     true
 }
@@ -278,5 +303,67 @@ mod tests {
         ] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
+    }
+
+    #[test]
+    fn startup_section_keys_exist() {
+        let mut rt = runtime();
+        rt.state.section = 4;
+        rt.frame(0.0);
+        for key in [
+            "nav-startup",
+            "startup-cards",
+            "startup-table",
+            "startup-detail",
+            "chip-startup-all",
+            "search",
+        ] {
+            assert!(rt.find(key).is_some(), "missing key {key}");
+        }
+    }
+
+    #[test]
+    fn startup_enabled_chip_filters_rows() {
+        let mut rt = runtime();
+        rt.state.section = 4;
+        rt.frame(0.0);
+        let (x, y) = rt.find("chip-startup-enabled").expect("chip-startup-enabled");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.startup_filter, StartupFilter::Enabled);
+        assert!(rt.find("startup-hkcu-run:Docker Desktop").is_some());
+        assert!(rt.find("startup-startup-folder:Notion").is_none());
+    }
+
+    #[test]
+    fn services_section_keys_exist() {
+        let mut rt = runtime();
+        rt.state.section = 5;
+        rt.frame(0.0);
+        for key in [
+            "nav-services",
+            "services-cards",
+            "services-table",
+            "services-detail",
+            "chip-service-all",
+            "search",
+        ] {
+            assert!(rt.find(key).is_some(), "missing key {key}");
+        }
+    }
+
+    #[test]
+    fn services_stopped_chip_filters_rows() {
+        let mut rt = runtime();
+        rt.state.section = 5;
+        rt.frame(0.0);
+        let (x, y) = rt.find("chip-service-stopped").expect("chip-service-stopped");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.service_filter, ServiceFilter::Stopped);
+        assert!(rt.find("service-Fax").is_some());
+        assert!(rt.find("service-Spooler").is_none());
     }
 }

@@ -6,7 +6,8 @@ use rune_kit::{Kit, WindowTitlebar};
 use crate::State;
 use crate::ui::{
     gpu_workspace, inspector_panel, metric_strip, network_workspace, performance_workspace,
-    process_table, processes_toolbar, section_toolbar,
+    process_table, processes_toolbar, section_toolbar, services_toolbar, services_workspace,
+    startup_toolbar, startup_workspace,
 };
 
 const SIDEBAR_W: f32 = 200.0;
@@ -136,10 +137,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let toolbar = match s.section {
         0 => processes_toolbar(s, &k),
         1 => section_toolbar(s, &k, "Performance"),
-        3 => section_toolbar(s, &k, "Network"),
         2 => section_toolbar(s, &k, "GPU & NPU"),
-        4 => section_toolbar(s, &k, "Startup Apps"),
-        5 => section_toolbar(s, &k, "Services"),
+        3 => section_toolbar(s, &k, "Network"),
+        4 => startup_toolbar(s, &k),
+        5 => services_toolbar(s, &k),
         _ => section_toolbar(s, &k, "Settings"),
     };
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
@@ -150,8 +151,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         1 => performance_workspace(s, &k),
         2 => gpu_workspace(s, &k),
         3 => network_workspace(s, &k),
-        4 => placeholder_section(&k, "Startup Apps"),
-        5 => placeholder_section(&k, "Services"),
+        4 => startup_workspace(s, &k),
+        5 => services_workspace(s, &k),
         _ => placeholder_section(&k, "Settings"),
     };
 

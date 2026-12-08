@@ -1,0 +1,175 @@
+//! Host services / daemons.
+
+#[cfg(windows)]
+mod windows;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceStatus {
+    Running,
+    Stopped,
+    StartPending,
+    StopPending,
+    Paused,
+    ContinuePending,
+    PausePending,
+    Unknown,
+}
+
+impl ServiceStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "Running",
+            Self::Stopped => "Stopped",
+            Self::StartPending => "Starting",
+            Self::StopPending => "Stopping",
+            Self::Paused => "Paused",
+            Self::ContinuePending => "Continuing",
+            Self::PausePending => "Pausing",
+            Self::Unknown => "Unknown",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceStartType {
+    Automatic,
+    Manual,
+    Disabled,
+    Boot,
+    System,
+    Unknown,
+}
+
+impl ServiceStartType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Automatic => "Automatic",
+            Self::Manual => "Manual",
+            Self::Disabled => "Disabled",
+            Self::Boot => "Boot",
+            Self::System => "System",
+            Self::Unknown => "Unknown",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceRow {
+    pub name: String,
+    pub display_name: String,
+    pub status: ServiceStatus,
+    pub start_type: ServiceStartType,
+    pub pid: Option<u32>,
+    pub description: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceFilter {
+    All,
+    Running,
+    Stopped,
+    Automatic,
+    Manual,
+}
+
+pub fn filter_services<'a>(
+    rows: &'a [ServiceRow],
+    query: &str,
+    filter: ServiceFilter,
+) -> Vec<&'a ServiceRow> {
+    let q = query.trim().to_ascii_lowercase();
+    rows.iter()
+        .filter(|r| match filter {
+            ServiceFilter::All => true,
+            ServiceFilter::Running => r.status == ServiceStatus::Running,
+            ServiceFilter::Stopped => r.status == ServiceStatus::Stopped,
+            ServiceFilter::Automatic => r.start_type == ServiceStartType::Automatic,
+            ServiceFilter::Manual => r.start_type == ServiceStartType::Manual,
+        })
+        .filter(|r| {
+            if q.is_empty() {
+                return true;
+            }
+            r.name.to_ascii_lowercase().contains(&q)
+                || r.display_name.to_ascii_lowercase().contains(&q)
+                || r.description.to_ascii_lowercase().contains(&q)
+        })
+        .collect()
+}
+
+pub fn collect_services() -> Vec<ServiceRow> {
+    #[cfg(windows)]
+    {
+        windows::collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+pub fn seed_services() -> Vec<ServiceRow> {
+    vec![
+        ServiceRow {
+            name: "wuauserv".into(),
+            display_name: "Windows Update".into(),
+            status: ServiceStatus::Running,
+            start_type: ServiceStartType::Manual,
+            pid: Some(2104),
+            description: "Enables the detection, download, and installation of updates.".into(),
+        },
+        ServiceRow {
+            name: "Spooler".into(),
+            display_name: "Print Spooler".into(),
+            status: ServiceStatus::Running,
+            start_type: ServiceStartType::Automatic,
+            pid: Some(3188),
+            description: "Loads files to memory for later printing.".into(),
+        },
+        ServiceRow {
+            name: "SysMain".into(),
+            display_name: "SysMain".into(),
+            status: ServiceStatus::Running,
+            start_type: ServiceStartType::Automatic,
+            pid: Some(2456),
+            description: "Maintains and improves system performance over time.".into(),
+        },
+        ServiceRow {
+            name: "Fax".into(),
+            display_name: "Fax".into(),
+            status: ServiceStatus::Stopped,
+            start_type: ServiceStartType::Manual,
+            pid: None,
+            description: "Enables you to send and receive faxes.".into(),
+        },
+        ServiceRow {
+            name: "RemoteRegistry".into(),
+            display_name: "Remote Registry".into(),
+            status: ServiceStatus::Stopped,
+            start_type: ServiceStartType::Disabled,
+            pid: None,
+            description: "Enables remote users to modify registry settings.".into(),
+        },
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_running() {
+        let rows = seed_services();
+        let running = filter_services(&rows, "", ServiceFilter::Running);
+        assert!(running.iter().all(|r| r.status == ServiceStatus::Running));
+        assert_eq!(running.len(), 3);
+    }
+
+    #[test]
+    fn filter_query_display_name() {
+        let rows = seed_services();
+        let hits = filter_services(&rows, "print", ServiceFilter::All);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].name, "Spooler");
+    }
+}

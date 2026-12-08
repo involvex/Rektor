@@ -12,6 +12,8 @@ use sysinfo::{
 
 use crate::process_gpu::ProcessGpuTracker;
 use crate::process_net::ProcessNetTracker;
+use crate::services::{ServiceRow, collect_services};
+use crate::startup::{StartupApp, collect_startup_apps};
 use crate::{
     HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, normalize_cmd,
     shift_push,
@@ -36,6 +38,9 @@ pub struct SysinfoSource {
     last_net_rates: HashMap<u32, u64>,
     last_gpu_rates: HashMap<u32, f32>,
     last_gpu: GpuSnapshot,
+    startup_apps: Vec<StartupApp>,
+    services: Vec<ServiceRow>,
+    last_lists_refresh: Instant,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
@@ -71,6 +76,9 @@ impl SysinfoSource {
             last_net_rates: HashMap::new(),
             last_gpu_rates: HashMap::new(),
             last_gpu: GpuSnapshot::default(),
+            startup_apps: Vec::new(),
+            services: Vec::new(),
+            last_lists_refresh: Instant::now(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
@@ -78,6 +86,7 @@ impl SysinfoSource {
             last_refresh: Instant::now(),
         };
         src.refresh_inner(true);
+        src.refresh_lists(true);
         src
     }
 
@@ -102,6 +111,19 @@ impl SysinfoSource {
         self.gpus.refresh(true);
         self.last_gpu = read_gpu(&self.gpus);
         self.last_refresh = Instant::now();
+    }
+
+    fn refresh_lists(&mut self, force: bool) {
+        let due = self
+            .last_lists_refresh
+            .elapsed()
+            >= std::time::Duration::from_secs(5);
+        if !force && !due {
+            return;
+        }
+        self.startup_apps = collect_startup_apps();
+        self.services = collect_services();
+        self.last_lists_refresh = Instant::now();
     }
 
     fn build_sample(&self) -> HostSample {
@@ -269,6 +291,8 @@ impl SysinfoSource {
             gpu_name: self.last_gpu.name.clone(),
             gpu_memory_used: self.last_gpu.memory_used,
             gpu_memory_total: self.last_gpu.memory_total,
+            startup_apps: self.startup_apps.clone(),
+            services: self.services.clone(),
         }
     }
 
@@ -290,6 +314,7 @@ impl Default for SysinfoSource {
 impl TelemetrySource for SysinfoSource {
     fn sample(&mut self, _dt_secs: f32) -> HostSample {
         self.refresh_inner(true);
+        self.refresh_lists(false);
         // Host interface rates first so process share can use them.
         let provisional = self.build_sample();
         self.last_net_rates = self

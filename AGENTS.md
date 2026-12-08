@@ -5,7 +5,7 @@
 - `rune dev` — desktop hot reload / watch-and-restart
 - `rune check` — verify pins and `cargo check`
 - `cargo test -p telemetry` — pure sample / filter / sort / SysinfoSource tests
-- `cargo test -p app` — headless Processes / Performance / Network shell tests
+- `cargo test -p app` — headless Processes / Performance / Network / Startup / Services shell tests
 
 ## Layout
 
@@ -34,11 +34,12 @@
 - GPU comes from `sysinfo::Gpus`. Per-process GPU uses Windows PDH `\GPU Engine(*)\Utilization Percentage`.
 - Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
+- Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 
 ## Current work
 
-- Processes / Performance / GPU & NPU / Network live on desktop per [Plan.md](Plan.md).
+- Startup Apps + Services shell sections are live; Settings remains a placeholder per [Plan.md](Plan.md).
 
 ## Skills
 

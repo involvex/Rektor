@@ -2,7 +2,7 @@
 
 use rune::{El, Spring, TextStyle, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
-use telemetry::{ClassFilter, ProcessClass};
+use telemetry::{ClassFilter, ProcessClass, ServiceFilter, StartupFilter};
 
 use crate::State;
 
@@ -160,6 +160,172 @@ pub fn section_toolbar(s: &State, k: &Kit, title: &str) -> El {
         .center_y()
         .fill(k.c.bg_deep)
         .child(text(title).font(FONT_UI_SEMI).color(k.c.text_base))
+        .child(spacer())
+        .child(live_badge(s, k))
+        .child(pause_button(s, k))
+}
+
+fn startup_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: StartupFilter) -> El {
+    let bg = if selected {
+        k.c.bg_accent
+    } else {
+        k.c.bg_deep
+    };
+    let fg = if selected {
+        k.c.text_inverse
+    } else {
+        k.c.text_muted
+    };
+    row()
+        .key(key)
+        .h(26.0)
+        .px(12.0)
+        .center_y()
+        .radius(9999.0)
+        .fill(bg)
+        .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
+        .motion(CHIP_SPRING)
+        .on_press(move |s: &mut State| s.startup_filter = filter)
+        .child(text(label).font(FONT_LABEL).color(fg))
+}
+
+fn service_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: ServiceFilter) -> El {
+    let bg = if selected {
+        k.c.bg_accent
+    } else {
+        k.c.bg_deep
+    };
+    let fg = if selected {
+        k.c.text_inverse
+    } else {
+        k.c.text_muted
+    };
+    row()
+        .key(key)
+        .h(26.0)
+        .px(12.0)
+        .center_y()
+        .radius(9999.0)
+        .fill(bg)
+        .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
+        .motion(CHIP_SPRING)
+        .on_press(move |s: &mut State| s.service_filter = filter)
+        .child(text(label).font(FONT_LABEL).color(fg))
+}
+
+pub fn startup_toolbar(s: &State, k: &Kit) -> El {
+    let search = TextInput::new(&s.query)
+        .placeholder("Filter by name, command, or location")
+        .label("Search startup apps")
+        .leading_icon(k.glyph.search)
+        .width(Some(280.0))
+        .height(32.0)
+        .on_edit(|s: &mut State| &mut s.query)
+        .build(k)
+        .key("search");
+
+    let chips = row()
+        .key("startup-filter-chips")
+        .gap(6.0)
+        .center_y()
+        .child(startup_chip(
+            k,
+            "All",
+            "chip-startup-all",
+            s.startup_filter == StartupFilter::All,
+            StartupFilter::All,
+        ))
+        .child(startup_chip(
+            k,
+            "Enabled",
+            "chip-startup-enabled",
+            s.startup_filter == StartupFilter::Enabled,
+            StartupFilter::Enabled,
+        ))
+        .child(startup_chip(
+            k,
+            "Disabled",
+            "chip-startup-disabled",
+            s.startup_filter == StartupFilter::Disabled,
+            StartupFilter::Disabled,
+        ));
+
+    row()
+        .key("toolbar")
+        .w_full()
+        .h(TOOLBAR_H)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .fill(k.c.bg_deep)
+        .child(search)
+        .child(chips)
+        .child(spacer())
+        .child(live_badge(s, k))
+        .child(pause_button(s, k))
+}
+
+pub fn services_toolbar(s: &State, k: &Kit) -> El {
+    let search = TextInput::new(&s.query)
+        .placeholder("Filter by name or description")
+        .label("Search services")
+        .leading_icon(k.glyph.search)
+        .width(Some(280.0))
+        .height(32.0)
+        .on_edit(|s: &mut State| &mut s.query)
+        .build(k)
+        .key("search");
+
+    let chips = row()
+        .key("service-filter-chips")
+        .gap(6.0)
+        .center_y()
+        .child(service_chip(
+            k,
+            "All",
+            "chip-service-all",
+            s.service_filter == ServiceFilter::All,
+            ServiceFilter::All,
+        ))
+        .child(service_chip(
+            k,
+            "Running",
+            "chip-service-running",
+            s.service_filter == ServiceFilter::Running,
+            ServiceFilter::Running,
+        ))
+        .child(service_chip(
+            k,
+            "Stopped",
+            "chip-service-stopped",
+            s.service_filter == ServiceFilter::Stopped,
+            ServiceFilter::Stopped,
+        ))
+        .child(service_chip(
+            k,
+            "Automatic",
+            "chip-service-auto",
+            s.service_filter == ServiceFilter::Automatic,
+            ServiceFilter::Automatic,
+        ))
+        .child(service_chip(
+            k,
+            "Manual",
+            "chip-service-manual",
+            s.service_filter == ServiceFilter::Manual,
+            ServiceFilter::Manual,
+        ));
+
+    row()
+        .key("toolbar")
+        .w_full()
+        .h(TOOLBAR_H)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .fill(k.c.bg_deep)
+        .child(search)
+        .child(chips)
         .child(spacer())
         .child(live_badge(s, k))
         .child(pause_button(s, k))

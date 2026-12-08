@@ -5,6 +5,8 @@ mod inspector;
 mod metrics;
 mod network;
 mod performance;
+mod services;
+mod startup;
 mod table;
 mod toolbar;
 
@@ -13,5 +15,7 @@ pub use inspector::inspector_panel;
 pub use metrics::metric_strip;
 pub use network::network_workspace;
 pub use performance::performance_workspace;
+pub use services::services_workspace;
+pub use startup::startup_workspace;
 pub use table::process_table;
-pub use toolbar::{processes_toolbar, section_toolbar};
+pub use toolbar::{processes_toolbar, section_toolbar, services_toolbar, startup_toolbar};
