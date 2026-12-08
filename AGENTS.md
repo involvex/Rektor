@@ -7,14 +7,14 @@
 - `cargo test -p telemetry` — pure sample / filter / sort / SysinfoSource tests
 - `cargo test -p app` — headless Processes / Performance / Network / Startup / Services / Settings shell tests
 - CI (`.github/workflows/ci.yml`) — `cargo test -p telemetry` then `cargo test -p app` on `windows-latest`
-- Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop` on `v*` tag push or dispatch; asset `rektor-windows-x64.exe`
+- Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` on `v*` tag push or dispatch; asset `rektor-windows-x64.exe`
 
 ## Layout
 
 - `crates/app` — shared UI (`view.rs` and `ui/**` are hot-patchable)
-- `crates/desktop` — thin native binary
+- `crates/desktop` — thin package; binary name `rektor`
 - `crates/telemetry` — process/host sample model + `MockSource` / `SysinfoSource` (no Rune)
-- `Design_rune_ui_task_manager/` — HTML design reference for Processes / Performance / Network
+- `docs/DESIGN.md` and `docs/Design/` — design system and HTML mocks for Processes / Performance / Network
 - `.agents/skills` — project agent skills (`rune-ui`, `rune-cli`, `rune-kit`)
 - `rust-toolchain.toml` — stable channel (edition 2024)
 

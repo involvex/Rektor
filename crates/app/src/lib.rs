@@ -6,10 +6,7 @@ mod view;
 use std::time::Duration;
 
 use rune::{AppSpec, TextEdit, Tx, WakeKey};
-use telemetry::{
-    ClassFilter, HostSample, LiveSource, ServiceFilter, SortColumn, SortDir, StartupFilter,
-    TelemetrySource,
-};
+use telemetry::{ClassFilter, HostSample, LiveSource, ServiceFilter, SortColumn, SortDir, StartupFilter, TelemetrySource};
 
 pub use view::view;
 
@@ -137,10 +134,10 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         return false;
     }
     s.sample = s.source.sample(secs as f32);
-    if let Some(pid) = s.selected_pid {
-        if s.sample.process(pid).is_none() {
-            s.selected_pid = s.sample.processes.first().map(|p| p.pid);
-        }
+    if let Some(pid) = s.selected_pid
+        && s.sample.process(pid).is_none()
+    {
+        s.selected_pid = s.sample.processes.first().map(|p| p.pid);
     }
     if let Some(name) = s.selected_iface.clone() {
         if s.sample.iface(&name).is_none() {
@@ -177,17 +174,14 @@ pub fn desktop_spec() -> AppSpec<State> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use super::*;
     use rune::{Env, Runtime};
     use telemetry::ProcessClass;
 
     fn runtime() -> Runtime<State> {
-        Runtime::new(
-            State::default(),
-            view::view,
-            (1280.0, 800.0),
-            Env::new(true, 2.0),
-        )
+        Runtime::new(State::default(), view::view, (1280.0, 800.0), Env::new(true, 2.0))
     }
 
     #[test]
@@ -276,14 +270,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 1;
         rt.frame(0.0);
-        for key in [
-            "nav-performance",
-            "perf-card-cpu",
-            "perf-chart",
-            "perf-hardware",
-            "live-badge",
-            "pause",
-        ] {
+        for key in ["nav-performance", "perf-card-cpu", "perf-chart", "perf-hardware", "live-badge", "pause"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }
@@ -293,13 +280,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 3;
         rt.frame(0.0);
-        for key in [
-            "nav-network",
-            "iface-enp5s0",
-            "net-chart",
-            "net-summary",
-            "net-talkers",
-        ] {
+        for key in ["nav-network", "iface-enp5s0", "net-chart", "net-summary", "net-talkers"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }
@@ -322,13 +303,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 2;
         rt.frame(0.0);
-        for key in [
-            "nav-gpu",
-            "gpu-card-util",
-            "gpu-chart",
-            "gpu-details",
-            "gpu-consumers",
-        ] {
+        for key in ["nav-gpu", "gpu-card-util", "gpu-chart", "gpu-details", "gpu-consumers"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }
@@ -338,14 +313,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 4;
         rt.frame(0.0);
-        for key in [
-            "nav-startup",
-            "startup-cards",
-            "startup-table",
-            "startup-detail",
-            "chip-startup-all",
-            "search",
-        ] {
+        for key in ["nav-startup", "startup-cards", "startup-table", "startup-detail", "chip-startup-all", "search"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }
@@ -369,14 +337,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 5;
         rt.frame(0.0);
-        for key in [
-            "nav-services",
-            "services-cards",
-            "services-table",
-            "services-detail",
-            "chip-service-all",
-            "search",
-        ] {
+        for key in ["nav-services", "services-cards", "services-table", "services-detail", "chip-service-all", "search"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }
@@ -403,28 +364,19 @@ mod tests {
         rt.state.section = 5;
         rt.state.selected_service = Some("Fax".into());
         rt.frame(0.0);
-        assert_eq!(
-            rt.state.sample.service("Fax").map(|s| s.status),
-            Some(ServiceStatus::Stopped)
-        );
+        assert_eq!(rt.state.sample.service("Fax").map(|s| s.status), Some(ServiceStatus::Stopped));
 
         let (x, y) = rt.find("service-start").expect("service-start");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
-        assert_eq!(
-            rt.state.sample.service("Fax").map(|s| s.status),
-            Some(ServiceStatus::Running)
-        );
+        assert_eq!(rt.state.sample.service("Fax").map(|s| s.status), Some(ServiceStatus::Running));
 
         let (x, y) = rt.find("service-stop").expect("service-stop");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
-        assert_eq!(
-            rt.state.sample.service("Fax").map(|s| s.status),
-            Some(ServiceStatus::Stopped)
-        );
+        assert_eq!(rt.state.sample.service("Fax").map(|s| s.status), Some(ServiceStatus::Stopped));
 
         rt.state.selected_service = Some("RemoteRegistry".into());
         rt.frame(1.0 / 60.0);
@@ -432,10 +384,7 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
-        assert_eq!(
-            rt.state.sample.service("RemoteRegistry").map(|s| s.start_type),
-            Some(ServiceStartType::Automatic)
-        );
+        assert_eq!(rt.state.sample.service("RemoteRegistry").map(|s| s.start_type), Some(ServiceStartType::Automatic));
     }
 
     #[test]

@@ -21,35 +21,16 @@ fn history_bars(history: &[f32; HISTORY_LEN], fill: Color, track: Color, height:
     let mut bars = row().key("net-chart-bars").w_full().h(height).gap(3.0).center_y();
     for (i, v) in history.iter().enumerate() {
         let h = ((*v / max) * (height - 4.0)).clamp(2.0, height - 4.0);
-        bars = bars.child(
-            el()
-                .key(format!("nbar-{i}"))
-                .grow(1.0)
-                .h(h)
-                .radius(1.0)
-                .fill(if *v > 0.0 { fill } else { track }),
-        );
+        bars = bars.child(el().key(format!("nbar-{i}")).grow(1.0).h(h).radius(1.0).fill(if *v > 0.0 { fill } else { track }));
     }
     bars
 }
 
 fn iface_card(k: &Kit, iface: &NetIface, selected: bool, accent: Color) -> El {
     let name = iface.name.clone();
-    let border = if selected {
-        k.c.bg_accent
-    } else {
-        k.c.border_muted
-    };
-    let title_color = if selected {
-        k.c.bg_accent
-    } else {
-        k.c.text_muted
-    };
-    let ip = iface
-        .ips
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "no address".into());
+    let border = if selected { k.c.bg_accent } else { k.c.border_muted };
+    let title_color = if selected { k.c.bg_accent } else { k.c.text_muted };
+    let ip = iface.ips.first().cloned().unwrap_or_else(|| "no address".into());
     col()
         .key(format!("iface-{}", iface.name))
         .grow(1.0)
@@ -67,20 +48,12 @@ fn iface_card(k: &Kit, iface: &NetIface, selected: bool, accent: Color) -> El {
                 .center_y()
                 .child(text(iface.name.clone()).font(FONT_UI_SEMI).color(title_color))
                 .child(el().grow(1.0))
-                .child(
-                    text(format_rate(iface.total_bps()))
-                        .font(FONT_KPI)
-                        .color(if selected { accent } else { k.c.text_base }),
-                ),
+                .child(text(format_rate(iface.total_bps())).font(FONT_KPI).color(if selected { accent } else { k.c.text_base })),
         )
         .child(
-            text(format!(
-                "↓ {}  ↑ {}",
-                format_rate(iface.received_bps),
-                format_rate(iface.transmitted_bps)
-            ))
-            .font(FONT_MONO_SM)
-            .color(k.c.text_muted),
+            text(format!("↓ {}  ↑ {}", format_rate(iface.received_bps), format_rate(iface.transmitted_bps)))
+                .font(FONT_MONO_SM)
+                .color(k.c.text_muted),
         )
         .child(text(ip).font(FONT_MONO_SM).color(k.c.text_muted))
 }
@@ -92,19 +65,11 @@ fn detail_row(k: &Kit, label: &str, value: String, accent: bool) -> El {
         .center_y()
         .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
         .child(el().grow(1.0))
-        .child(text(value).font(FONT_MONO).color(if accent {
-            k.c.bg_accent
-        } else {
-            k.c.text_base
-        }))
+        .child(text(value).font(FONT_MONO).color(if accent { k.c.bg_accent } else { k.c.text_base }))
 }
 
 fn talker_row(k: &Kit, name: &str, pid: u32, rate: u64, selected: bool) -> El {
-    let bg = if selected {
-        k.c.layer_01
-    } else {
-        k.c.bg_deep.alpha(0.0)
-    };
+    let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     row()
         .key(format!("talker-{pid}"))
         .w_full()
@@ -114,16 +79,8 @@ fn talker_row(k: &Kit, name: &str, pid: u32, rate: u64, selected: bool) -> El {
         .center_y()
         .fill(bg)
         .on_press(move |s: &mut State| s.selected_pid = Some(pid))
-        .child(
-            row()
-                .w(140.0)
-                .child(text(name.to_string()).font(FONT_UI).color(k.c.text_base).truncate()),
-        )
-        .child(
-            row()
-                .w(72.0)
-                .child(text(format!("{pid}")).font(FONT_MONO).color(k.c.text_muted)),
-        )
+        .child(row().w(140.0).child(text(name.to_string()).font(FONT_UI).color(k.c.text_base).truncate()))
+        .child(row().w(72.0).child(text(format!("{pid}")).font(FONT_MONO).color(k.c.text_muted)))
         .child(el().grow(1.0))
         .child(text(format_rate(rate)).font(FONT_MONO).color(k.c.text_base))
 }
@@ -133,14 +90,8 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
     let mint = rune_theme_opencode::scale("mint", true, 8);
     let cobalt = rune_theme_opencode::scale("cobalt", true, 8);
 
-    let selected_name = s
-        .selected_iface
-        .clone()
-        .or_else(|| sample.interfaces.first().map(|i| i.name.clone()));
-    let selected = selected_name
-        .as_deref()
-        .and_then(|n| sample.iface(n))
-        .or_else(|| sample.interfaces.first());
+    let selected_name = s.selected_iface.clone().or_else(|| sample.interfaces.first().map(|i| i.name.clone()));
+    let selected = selected_name.as_deref().and_then(|n| sample.iface(n)).or_else(|| sample.interfaces.first());
 
     let mut cards = row().key("iface-cards").w_full().gap(10.0);
     if sample.interfaces.is_empty() {
@@ -153,11 +104,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .fill(k.c.bg_deep)
                 .border(1.0, k.c.border_muted)
                 .child(text("No interfaces").font(FONT_UI_SEMI).color(k.c.text_base))
-                .child(
-                    text("sysinfo returned an empty network list.")
-                        .font(FONT_UI)
-                        .color(k.c.text_muted),
-                ),
+                .child(text("sysinfo returned an empty network list.").font(FONT_UI).color(k.c.text_muted)),
         );
     } else {
         for iface in sample.interfaces.iter().take(4) {
@@ -166,18 +113,11 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         }
     }
 
-    let title = selected
-        .map(|i| format!("{} — Interface throughput", i.name))
-        .unwrap_or_else(|| "Network throughput".into());
+    let title = selected.map(|i| format!("{} — Interface throughput", i.name)).unwrap_or_else(|| "Network throughput".into());
     let subtitle = selected
         .map(|i| {
             let ip = i.ips.first().map(String::as_str).unwrap_or("—");
-            format!(
-                "{} · rx {} · tx {}",
-                ip,
-                format_bytes(i.total_received),
-                format_bytes(i.total_transmitted)
-            )
+            format!("{} · rx {} · tx {}", ip, format_bytes(i.total_received), format_bytes(i.total_transmitted))
         })
         .unwrap_or_else(|| sample.hostname.clone());
 
@@ -197,32 +137,18 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .w_full()
                 .gap(12.0)
                 .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .child(el().size(8.0, 8.0).radius(4.0).fill(mint))
-                        .child(
-                            text(format!(
-                                "↓ Rx {}",
-                                format_rate(selected.map(|i| i.received_bps).unwrap_or(sample.network_down_bps))
-                            ))
+                    row().gap(6.0).center_y().child(el().size(8.0, 8.0).radius(4.0).fill(mint)).child(
+                        text(format!("↓ Rx {}", format_rate(selected.map(|i| i.received_bps).unwrap_or(sample.network_down_bps))))
                             .font(FONT_MONO_SM)
                             .color(k.c.text_muted),
-                        ),
+                    ),
                 )
                 .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .child(el().size(8.0, 8.0).radius(4.0).fill(cobalt))
-                        .child(
-                            text(format!(
-                                "↑ Tx {}",
-                                format_rate(selected.map(|i| i.transmitted_bps).unwrap_or(sample.network_up_bps))
-                            ))
+                    row().gap(6.0).center_y().child(el().size(8.0, 8.0).radius(4.0).fill(cobalt)).child(
+                        text(format!("↑ Tx {}", format_rate(selected.map(|i| i.transmitted_bps).unwrap_or(sample.network_up_bps))))
                             .font(FONT_MONO_SM)
                             .color(k.c.text_muted),
-                        ),
+                    ),
                 ),
         )
         .child(
@@ -233,12 +159,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .radius(4.0)
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
-                .child(history_bars(
-                    &sample.network_history,
-                    mint,
-                    k.c.border_muted,
-                    120.0,
-                ))
+                .child(history_bars(&sample.network_history, mint, k.c.border_muted, 120.0))
                 .child(
                     row()
                         .w_full()
@@ -261,56 +182,22 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .w_full()
                 .child(text("Link summary").font(FONT_UI_SEMI).color(k.c.text_base))
                 .child(el().grow(1.0))
-                .child(
-                    text(format!("{} ifaces", sample.interfaces.len()))
-                        .font(FONT_MONO_SM)
-                        .color(mint),
-                ),
+                .child(text(format!("{} ifaces", sample.interfaces.len())).font(FONT_MONO_SM).color(mint)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(detail_row(
-            k,
-            "Host down",
-            format_rate(sample.network_down_bps),
-            true,
-        ))
-        .child(detail_row(
-            k,
-            "Host up",
-            format_rate(sample.network_up_bps),
-            false,
-        ))
-        .child(detail_row(
-            k,
-            "Selected rx total",
-            selected
-                .map(|i| format_bytes(i.total_received))
-                .unwrap_or_else(|| "—".into()),
-            false,
-        ))
-        .child(detail_row(
-            k,
-            "Selected tx total",
-            selected
-                .map(|i| format_bytes(i.total_transmitted))
-                .unwrap_or_else(|| "—".into()),
-            false,
-        ))
+        .child(detail_row(k, "Host down", format_rate(sample.network_down_bps), true))
+        .child(detail_row(k, "Host up", format_rate(sample.network_up_bps), false))
+        .child(detail_row(k, "Selected rx total", selected.map(|i| format_bytes(i.total_received)).unwrap_or_else(|| "—".into()), false))
+        .child(detail_row(k, "Selected tx total", selected.map(|i| format_bytes(i.total_transmitted)).unwrap_or_else(|| "—".into()), false))
         .child(detail_row(k, "Hostname", sample.hostname.clone(), false));
 
     let mut talkers: Vec<_> = sample.processes.iter().collect();
-    talkers.sort_by(|a, b| b.network_bps.cmp(&a.network_bps));
+    talkers.sort_by_key(|a| std::cmp::Reverse(a.network_bps));
     talkers.truncate(12);
 
     let mut talker_list = col().key("talker-list").w_full();
     for p in talkers {
-        talker_list = talker_list.child(talker_row(
-            k,
-            &p.name,
-            p.pid,
-            p.network_bps,
-            s.selected_pid == Some(p.pid),
-        ));
+        talker_list = talker_list.child(talker_row(k, &p.name, p.pid, p.network_bps, s.selected_pid == Some(p.pid)));
     }
 
     let table = col()
@@ -330,39 +217,16 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
-                .child(
-                    row()
-                        .w(140.0)
-                        .child(text("Process").font(FONT_LABEL).color(k.c.text_muted)),
-                )
-                .child(
-                    row()
-                        .w(72.0)
-                        .child(text("PID").font(FONT_LABEL).color(k.c.text_muted)),
-                )
+                .child(row().w(140.0).child(text("Process").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(72.0).child(text("PID").font(FONT_LABEL).color(k.c.text_muted)))
                 .child(el().grow(1.0))
                 .child(text("Network").font(FONT_LABEL).color(k.c.text_muted)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(
-            col()
-                .key("talker-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(talker_list),
-        )
-        .child(
-            row()
-                .w_full()
-                .padding(8.0)
-                .child(
-                    text("Rates: TCP Estats when available, else connection-weighted host share.")
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_muted),
-                ),
-        );
+        .child(col().key("talker-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(talker_list))
+        .child(row().w_full().padding(8.0).child(
+            text("Rates: TCP Estats when available, else connection-weighted host share.").font(FONT_MONO_SM).color(k.c.text_muted),
+        ));
 
     col()
         .key("content")

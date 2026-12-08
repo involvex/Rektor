@@ -88,11 +88,7 @@ pub fn parse_startup_info_xml(xml: &str) -> Vec<StartupMeasure> {
         };
         let cpu_us = xml_tag_u64(block, "CpuUsage").unwrap_or(0);
         let disk_bytes = xml_tag_u64(block, "DiskUsage").unwrap_or(0);
-        out.push(StartupMeasure {
-            command_line: normalize_cmd(&command_line),
-            cpu_us,
-            disk_bytes,
-        });
+        out.push(StartupMeasure { command_line: normalize_cmd(&command_line), cpu_us, disk_bytes });
     }
     out
 }
@@ -106,16 +102,8 @@ fn xml_tag_text(block: &str, tag: &str) -> Option<String> {
     let content = &after_open[gt + 1..];
     let end = content.find(&close)?;
     let raw = content[..end].trim();
-    let text = raw
-        .strip_prefix("<![CDATA[")
-        .and_then(|s| s.strip_suffix("]]>"))
-        .unwrap_or(raw)
-        .trim();
-    if text.is_empty() {
-        None
-    } else {
-        Some(text.to_string())
-    }
+    let text = raw.strip_prefix("<![CDATA[").and_then(|s| s.strip_suffix("]]>")).unwrap_or(raw).trim();
+    if text.is_empty() { None } else { Some(text.to_string()) }
 }
 
 fn xml_tag_u64(block: &str, tag: &str) -> Option<u64> {
@@ -135,10 +123,7 @@ pub fn apply_startup_impact(rows: &mut [StartupApp], measures: &[StartupMeasure]
 fn match_measure<'a>(command: &str, measures: &'a [StartupMeasure]) -> Option<&'a StartupMeasure> {
     let cmd = normalize_cmd(command);
     let cmd_lower = cmd.to_ascii_lowercase();
-    if let Some(m) = measures
-        .iter()
-        .find(|m| m.command_line.to_ascii_lowercase() == cmd_lower)
-    {
+    if let Some(m) = measures.iter().find(|m| m.command_line.to_ascii_lowercase() == cmd_lower) {
         return Some(m);
     }
     let exe = exe_basename(&cmd_lower);
@@ -155,17 +140,10 @@ fn exe_basename(command: &str) -> String {
     let trimmed = command.trim().trim_matches('"');
     let path = trimmed.split_whitespace().next().unwrap_or(trimmed);
     let path = path.trim_matches('"');
-    path.rsplit(['\\', '/'])
-        .next()
-        .unwrap_or(path)
-        .to_ascii_lowercase()
+    path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase()
 }
 
-pub fn filter_startup<'a>(
-    rows: &'a [StartupApp],
-    query: &str,
-    filter: StartupFilter,
-) -> Vec<&'a StartupApp> {
+pub fn filter_startup<'a>(rows: &'a [StartupApp], query: &str, filter: StartupFilter) -> Vec<&'a StartupApp> {
     let q = query.trim().to_ascii_lowercase();
     rows.iter()
         .filter(|r| match filter {
@@ -201,9 +179,7 @@ pub fn seed_startup_apps() -> Vec<StartupApp> {
         StartupApp {
             id: "hkcu-run:OneDrive".into(),
             name: "OneDrive".into(),
-            command: normalize_cmd(
-                r#""C:\Users\dev\AppData\Local\Microsoft\OneDrive\OneDrive.exe" /background"#,
-            ),
+            command: normalize_cmd(r#""C:\Users\dev\AppData\Local\Microsoft\OneDrive\OneDrive.exe" /background"#),
             location: r"HKCU\...\Run".into(),
             enabled: true,
             publisher: "Microsoft Corporation".into(),
@@ -221,9 +197,7 @@ pub fn seed_startup_apps() -> Vec<StartupApp> {
         StartupApp {
             id: "startup-folder:Notion".into(),
             name: "Notion".into(),
-            command: normalize_cmd(
-                r#"C:\Users\dev\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Notion.lnk"#,
-            ),
+            command: normalize_cmd(r#"C:\Users\dev\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\Notion.lnk"#),
             location: "Startup folder".into(),
             enabled: false,
             publisher: "Notion Labs".into(),
@@ -243,6 +217,8 @@ pub fn seed_startup_apps() -> Vec<StartupApp> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use super::*;
 
     #[test]
@@ -294,10 +270,7 @@ mod tests {
 
         let measures = parse_startup_info_xml(xml);
         assert_eq!(measures.len(), 2);
-        assert_eq!(
-            classify_startup_impact(measures[0].cpu_us, measures[0].disk_bytes),
-            StartupImpact::High
-        );
+        assert_eq!(classify_startup_impact(measures[0].cpu_us, measures[0].disk_bytes), StartupImpact::High);
 
         let mut rows = seed_startup_apps();
         for row in rows.iter_mut() {
@@ -306,10 +279,7 @@ mod tests {
         apply_startup_impact(&mut rows, &measures);
         let docker = rows.iter().find(|r| r.name == "Docker Desktop").unwrap();
         assert_eq!(docker.impact, StartupImpact::High);
-        let security = rows
-            .iter()
-            .find(|r| r.name == "Windows Security notification")
-            .unwrap();
+        let security = rows.iter().find(|r| r.name == "Windows Security notification").unwrap();
         assert_eq!(security.impact, StartupImpact::Low);
         let notion = rows.iter().find(|r| r.name == "Notion").unwrap();
         assert_eq!(notion.impact, StartupImpact::NotMeasured);

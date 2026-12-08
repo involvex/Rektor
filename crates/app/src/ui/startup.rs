@@ -30,11 +30,7 @@ fn summary_card(k: &Kit, key: &str, label: &str, value: String) -> El {
 
 fn startup_row(k: &Kit, app: &StartupApp, selected: bool) -> El {
     let id = app.id.clone();
-    let bg = if selected {
-        k.c.layer_01
-    } else {
-        k.c.bg_deep.alpha(0.0)
-    };
+    let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     row()
         .key(format!("startup-{}", app.id))
         .w_full()
@@ -48,63 +44,26 @@ fn startup_row(k: &Kit, app: &StartupApp, selected: bool) -> El {
             row()
                 .w(160.0)
                 .clip_rounded(0.0)
-                .child(
-                    text(app.name.clone())
-                        .font(FONT_UI)
-                        .color(k.c.text_base)
-                        .w_full()
-                        .max_lines(1)
-                        .truncate_fade(),
-                ),
+                .child(text(app.name.clone()).font(FONT_UI).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
         )
-        .child(
-            row()
-                .w(72.0)
-                .child(
-                    text(if app.enabled { "On" } else { "Off" })
-                        .font(FONT_MONO)
-                        .color(if app.enabled {
-                            rune_theme_opencode::scale("mint", true, 8)
-                        } else {
-                            k.c.text_muted
-                        }),
-                ),
-        )
-        .child(
-            row()
-                .w(88.0)
-                .child(
-                    text(app.impact.as_str())
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_muted),
-                ),
-        )
+        .child(row().w(72.0).child(text(if app.enabled { "On" } else { "Off" }).font(FONT_MONO).color(if app.enabled {
+            rune_theme_opencode::scale("mint", true, 8)
+        } else {
+            k.c.text_muted
+        })))
+        .child(row().w(88.0).child(text(app.impact.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
         .child(
             row()
                 .w(140.0)
                 .clip_rounded(0.0)
-                .child(
-                    text(app.location.clone())
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_muted)
-                        .w_full()
-                        .max_lines(1)
-                        .truncate_fade(),
-                ),
+                .child(text(app.location.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
         )
         .child(
             row()
                 .grow(1.0)
                 .min_w(0.0)
                 .clip_rounded(0.0)
-                .child(
-                    text(app.command.clone())
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_muted)
-                        .w_full()
-                        .max_lines(1)
-                        .truncate_fade(),
-                ),
+                .child(text(app.command.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
         )
 }
 
@@ -112,74 +71,34 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
     let apps = &s.sample.startup_apps;
     let enabled = apps.iter().filter(|a| a.enabled).count();
     let disabled = apps.len().saturating_sub(enabled);
-    let high = apps
-        .iter()
-        .filter(|a| a.impact == telemetry::StartupImpact::High)
-        .count();
+    let high = apps.iter().filter(|a| a.impact == telemetry::StartupImpact::High).count();
 
     let cards = row()
         .key("startup-cards")
         .w_full()
         .gap(10.0)
-        .child(summary_card(
-            k,
-            "startup-card-total",
-            "Entries",
-            format!("{}", apps.len()),
-        ))
-        .child(summary_card(
-            k,
-            "startup-card-enabled",
-            "Enabled",
-            format!("{enabled}"),
-        ))
-        .child(summary_card(
-            k,
-            "startup-card-disabled",
-            "Disabled",
-            format!("{disabled}"),
-        ))
-        .child(summary_card(
-            k,
-            "startup-card-high",
-            "High impact",
-            format!("{high}"),
-        ));
+        .child(summary_card(k, "startup-card-total", "Entries", format!("{}", apps.len())))
+        .child(summary_card(k, "startup-card-enabled", "Enabled", format!("{enabled}")))
+        .child(summary_card(k, "startup-card-disabled", "Disabled", format!("{disabled}")))
+        .child(summary_card(k, "startup-card-high", "High impact", format!("{high}")));
 
     let rows = filter_startup(apps, &s.query.text, s.startup_filter);
     let mut body = col().key("startup-body").w_full();
     if rows.is_empty() {
         body = body.child(
-            row()
-                .key("startup-empty")
-                .w_full()
-                .h(48.0)
-                .px(10.0)
-                .center_y()
-                .child(
-                    text(if apps.is_empty() {
-                        "No startup entries found on this host."
-                    } else {
-                        "No startup entries match this filter."
-                    })
+            row().key("startup-empty").w_full().h(48.0).px(10.0).center_y().child(
+                text(if apps.is_empty() { "No startup entries found on this host." } else { "No startup entries match this filter." })
                     .font(FONT_MONO_SM)
                     .color(k.c.text_muted),
-                ),
+            ),
         );
     } else {
         for app in rows {
-            body = body.child(startup_row(
-                k,
-                app,
-                s.selected_startup.as_deref() == Some(app.id.as_str()),
-            ));
+            body = body.child(startup_row(k, app, s.selected_startup.as_deref() == Some(app.id.as_str())));
         }
     }
 
-    let selected = s
-        .selected_startup
-        .as_deref()
-        .and_then(|id| s.sample.startup(id));
+    let selected = s.selected_startup.as_deref().and_then(|id| s.sample.startup(id));
 
     let detail = col()
         .key("startup-detail")
@@ -196,41 +115,19 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(text(app.name.clone()).font(FONT_UI_SEMI).color(k.c.text_base))
+                .child(text(app.command.clone()).font(FONT_MONO_SM).color(k.c.text_muted))
+                .child(text(format!("Location · {}", app.location)).font(FONT_MONO_SM).color(k.c.text_muted))
                 .child(
-                    text(app.command.clone())
+                    text(format!("{} · Impact {}", if app.enabled { "Enabled" } else { "Disabled" }, app.impact.as_str()))
                         .font(FONT_MONO_SM)
                         .color(k.c.text_muted),
                 )
                 .child(
-                    text(format!("Location · {}", app.location))
+                    text(if app.publisher.is_empty() { "Publisher unknown".into() } else { format!("Publisher · {}", app.publisher) })
                         .font(FONT_MONO_SM)
                         .color(k.c.text_muted),
-                )
-                .child(
-                    text(format!(
-                        "{} · Impact {}",
-                        if app.enabled { "Enabled" } else { "Disabled" },
-                        app.impact.as_str()
-                    ))
-                    .font(FONT_MONO_SM)
-                    .color(k.c.text_muted),
-                )
-                .child(
-                    text(if app.publisher.is_empty() {
-                        "Publisher unknown".into()
-                    } else {
-                        format!("Publisher · {}", app.publisher)
-                    })
-                    .font(FONT_MONO_SM)
-                    .color(k.c.text_muted),
                 ),
-            None => col()
-                .w_full()
-                .child(
-                    text("Select a startup entry.")
-                        .font(FONT_UI)
-                        .color(k.c.text_muted),
-                ),
+            None => col().w_full().child(text("Select a startup entry.").font(FONT_UI).color(k.c.text_muted)),
         });
 
     let table = col()
@@ -252,27 +149,11 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                 .child(row().w(160.0).child(text("Name").font(FONT_LABEL).color(k.c.text_muted)))
                 .child(row().w(72.0).child(text("State").font(FONT_LABEL).color(k.c.text_muted)))
                 .child(row().w(88.0).child(text("Impact").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(
-                    row()
-                        .w(140.0)
-                        .child(text("Location").font(FONT_LABEL).color(k.c.text_muted)),
-                )
-                .child(
-                    row()
-                        .grow(1.0)
-                        .child(text("Command").font(FONT_LABEL).color(k.c.text_muted)),
-                ),
+                .child(row().w(140.0).child(text("Location").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().grow(1.0).child(text("Command").font(FONT_LABEL).color(k.c.text_muted))),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(
-            col()
-                .key("startup-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(body),
-        );
+        .child(col().key("startup-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body));
 
     col()
         .key("content")
@@ -283,15 +164,5 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .min_w(0.0)
         .fill(k.c.layer_01)
         .child(cards)
-        .child(
-            row()
-                .key("startup-split")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(12.0)
-                .child(table)
-                .child(detail),
-        )
+        .child(row().key("startup-split").w_full().grow(1.0).min_h(0.0).gap(12.0).child(table).child(detail))
 }
-

@@ -12,13 +12,12 @@ mod startup;
 mod sysinfo_source;
 
 pub use services::{
-    ServiceFilter, ServiceRow, ServiceStartType, ServiceStatus, collect_services, filter_services,
-    seed_services, set_service_enabled, start_service, stop_service,
+    ServiceFilter, ServiceRow, ServiceStartType, ServiceStatus, collect_services, filter_services, seed_services, set_service_enabled,
+    start_service, stop_service,
 };
 pub use startup::{
-    StartupApp, StartupFilter, StartupImpact, StartupMeasure, apply_startup_impact,
-    classify_startup_impact, collect_startup_apps, filter_startup, parse_startup_info_xml,
-    seed_startup_apps,
+    StartupApp, StartupFilter, StartupImpact, StartupMeasure, apply_startup_impact, classify_startup_impact, collect_startup_apps,
+    filter_startup, parse_startup_info_xml, seed_startup_apps,
 };
 pub use sysinfo_source::SysinfoSource;
 
@@ -112,11 +111,7 @@ pub struct HostSample {
 
 impl HostSample {
     pub fn memory_ratio(&self) -> f32 {
-        if self.memory_total == 0 {
-            0.0
-        } else {
-            (self.memory_used as f32 / self.memory_total as f32) * 100.0
-        }
+        if self.memory_total == 0 { 0.0 } else { (self.memory_used as f32 / self.memory_total as f32) * 100.0 }
     }
 
     pub fn network_total_bps(&self) -> u64 {
@@ -185,17 +180,17 @@ pub trait TelemetrySource {
 
 /// Runtime switch between mock and live backends.
 pub enum LiveSource {
-    Mock(MockSource),
-    Sysinfo(SysinfoSource),
+    Mock(Box<MockSource>),
+    Sysinfo(Box<SysinfoSource>),
 }
 
 impl LiveSource {
     pub fn mock() -> Self {
-        Self::Mock(MockSource::new())
+        Self::Mock(Box::default())
     }
 
     pub fn sysinfo() -> Self {
-        Self::Sysinfo(SysinfoSource::new())
+        Self::Sysinfo(Box::default())
     }
 
     pub fn peek(&self) -> HostSample {
@@ -296,19 +291,9 @@ impl MockSource {
     }
 
     fn build_sample(&self) -> HostSample {
-        let cpu = self
-            .processes
-            .iter()
-            .map(|p| p.cpu)
-            .sum::<f32>()
-            .clamp(0.0, 100.0);
+        let cpu = self.processes.iter().map(|p| p.cpu).sum::<f32>().clamp(0.0, 100.0);
         let memory_used: u64 = self.processes.iter().map(|p| p.ram_bytes).sum();
-        let gpu = self
-            .processes
-            .iter()
-            .map(|p| p.gpu)
-            .sum::<f32>()
-            .clamp(0.0, 100.0);
+        let gpu = self.processes.iter().map(|p| p.gpu).sum::<f32>().clamp(0.0, 100.0);
         let network_down_bps: u64 = self.interfaces.iter().map(|i| i.received_bps).sum();
         let network_up_bps: u64 = self.interfaces.iter().map(|i| i.transmitted_bps).sum();
         let per_core = vec![
@@ -395,30 +380,26 @@ impl TelemetrySource for MockSource {
     }
 
     fn start_service(&mut self, name: &str) {
-        if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
-            if svc.status == ServiceStatus::Stopped || svc.status == ServiceStatus::Paused {
-                svc.status = ServiceStatus::Running;
-                svc.pid = Some(9_000 + (self.tick as u32 % 1_000));
-            }
+        if let Some(svc) = self.services.iter_mut().find(|s| s.name == name)
+            && (svc.status == ServiceStatus::Stopped || svc.status == ServiceStatus::Paused)
+        {
+            svc.status = ServiceStatus::Running;
+            svc.pid = Some(9_000 + (self.tick as u32 % 1_000));
         }
     }
 
     fn stop_service(&mut self, name: &str) {
-        if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
-            if svc.status == ServiceStatus::Running || svc.status == ServiceStatus::Paused {
-                svc.status = ServiceStatus::Stopped;
-                svc.pid = None;
-            }
+        if let Some(svc) = self.services.iter_mut().find(|s| s.name == name)
+            && (svc.status == ServiceStatus::Running || svc.status == ServiceStatus::Paused)
+        {
+            svc.status = ServiceStatus::Stopped;
+            svc.pid = None;
         }
     }
 
     fn enable_service(&mut self, name: &str, enabled: bool) {
         if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
-            svc.start_type = if enabled {
-                ServiceStartType::Automatic
-            } else {
-                ServiceStartType::Disabled
-            };
+            svc.start_type = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
         }
     }
 }
@@ -621,13 +602,7 @@ fn seed_processes() -> Vec<ProcessRow> {
 }
 
 /// Filter + sort for the Processes table. Pure; does not mutate `rows`.
-pub fn visible_rows<'a>(
-    rows: &'a [ProcessRow],
-    query: &str,
-    filter: ClassFilter,
-    sort: SortColumn,
-    dir: SortDir,
-) -> Vec<&'a ProcessRow> {
+pub fn visible_rows<'a>(rows: &'a [ProcessRow], query: &str, filter: ClassFilter, sort: SortColumn, dir: SortDir) -> Vec<&'a ProcessRow> {
     let q = query.trim().to_ascii_lowercase();
     let mut out: Vec<&ProcessRow> = rows
         .iter()
@@ -639,9 +614,7 @@ pub fn visible_rows<'a>(
             if q.is_empty() {
                 return true;
             }
-            p.name.to_ascii_lowercase().contains(&q)
-                || p.cmd.to_ascii_lowercase().contains(&q)
-                || p.pid.to_string().contains(&q)
+            p.name.to_ascii_lowercase().contains(&q) || p.cmd.to_ascii_lowercase().contains(&q) || p.pid.to_string().contains(&q)
         })
         .collect();
 
@@ -716,51 +689,29 @@ pub fn normalize_cmd(cmd: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use super::*;
 
     #[test]
     fn filter_by_class_and_query() {
         let rows = seed_processes();
-        let apps = visible_rows(
-            &rows,
-            "",
-            ClassFilter::Only(ProcessClass::App),
-            SortColumn::Name,
-            SortDir::Asc,
-        );
+        let apps = visible_rows(&rows, "", ClassFilter::Only(ProcessClass::App), SortColumn::Name, SortDir::Asc);
         assert!(apps.iter().all(|p| p.class == ProcessClass::App));
         assert!(apps.iter().any(|p| p.pid == 48210));
 
-        let by_pid = visible_rows(
-            &rows,
-            "48210",
-            ClassFilter::All,
-            SortColumn::Pid,
-            SortDir::Asc,
-        );
+        let by_pid = visible_rows(&rows, "48210", ClassFilter::All, SortColumn::Pid, SortDir::Asc);
         assert_eq!(by_pid.len(), 1);
         assert_eq!(by_pid[0].name, "cursor");
 
-        let by_cmd = visible_rows(
-            &rows,
-            "pipewire",
-            ClassFilter::All,
-            SortColumn::Name,
-            SortDir::Asc,
-        );
+        let by_cmd = visible_rows(&rows, "pipewire", ClassFilter::All, SortColumn::Name, SortDir::Asc);
         assert!(by_cmd.iter().any(|p| p.name == "pipewire"));
     }
 
     #[test]
     fn sort_cpu_desc_puts_cargo_first() {
         let rows = seed_processes();
-        let sorted = visible_rows(
-            &rows,
-            "",
-            ClassFilter::All,
-            SortColumn::Cpu,
-            SortDir::Desc,
-        );
+        let sorted = visible_rows(&rows, "", ClassFilter::All, SortColumn::Cpu, SortDir::Desc);
         assert_eq!(sorted[0].pid, 9901);
     }
 
@@ -778,20 +729,11 @@ mod tests {
     fn mock_service_start_stop_enable() {
         let mut src = MockSource::new();
         src.start_service("Fax");
-        assert_eq!(
-            src.peek().service("Fax").map(|s| s.status),
-            Some(ServiceStatus::Running)
-        );
+        assert_eq!(src.peek().service("Fax").map(|s| s.status), Some(ServiceStatus::Running));
         src.stop_service("Fax");
-        assert_eq!(
-            src.peek().service("Fax").map(|s| s.status),
-            Some(ServiceStatus::Stopped)
-        );
+        assert_eq!(src.peek().service("Fax").map(|s| s.status), Some(ServiceStatus::Stopped));
         src.enable_service("RemoteRegistry", true);
-        assert_eq!(
-            src.peek().service("RemoteRegistry").map(|s| s.start_type),
-            Some(ServiceStartType::Automatic)
-        );
+        assert_eq!(src.peek().service("RemoteRegistry").map(|s| s.start_type), Some(ServiceStartType::Automatic));
     }
 
     #[test]

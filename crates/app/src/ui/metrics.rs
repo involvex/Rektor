@@ -2,7 +2,7 @@
 
 use rune::{Color, El, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HostSample, HISTORY_LEN, format_bytes, format_pct, format_rate};
+use telemetry::{HISTORY_LEN, HostSample, format_bytes, format_pct, format_rate};
 
 use crate::State;
 
@@ -16,26 +16,12 @@ fn sparkline(history: &[f32; HISTORY_LEN], fill: Color, track: Color) -> El {
     let mut bars = row().key("spark").w_full().h(28.0).gap(2.0).center_y();
     for (i, v) in history.iter().enumerate() {
         let h = ((*v / max) * 26.0).clamp(2.0, 26.0);
-        bars = bars.child(
-            el()
-                .key(format!("bar-{i}"))
-                .w(4.0)
-                .h(h)
-                .radius(1.0)
-                .fill(if *v > 0.0 { fill } else { track }),
-        );
+        bars = bars.child(el().key(format!("bar-{i}")).w(4.0).h(h).radius(1.0).fill(if *v > 0.0 { fill } else { track }));
     }
     bars
 }
 
-fn metric_card(
-    k: &Kit,
-    key: &str,
-    label: &str,
-    value: String,
-    history: &[f32; HISTORY_LEN],
-    accent: Color,
-) -> El {
+fn metric_card(k: &Kit, key: &str, label: &str, value: String, history: &[f32; HISTORY_LEN], accent: Color) -> El {
     col()
         .key(key)
         .grow(1.0)
@@ -54,51 +40,15 @@ pub fn metric_strip(s: &State, k: &Kit) -> El {
     let sample: &HostSample = &s.sample;
     let cobalt = rune_theme_opencode::scale("cobalt", true, 8);
     let mint = rune_theme_opencode::scale("mint", true, 8);
-    let mem = format!(
-        "{} / {}",
-        format_bytes(sample.memory_used),
-        format_bytes(sample.memory_total)
-    );
-    let net = format!(
-        "↓ {}  ↑ {}",
-        format_rate(sample.network_down_bps),
-        format_rate(sample.network_up_bps)
-    );
+    let mem = format!("{} / {}", format_bytes(sample.memory_used), format_bytes(sample.memory_total));
+    let net = format!("↓ {}  ↑ {}", format_rate(sample.network_down_bps), format_rate(sample.network_up_bps));
 
     row()
         .key("metric-strip")
         .w_full()
         .gap(10.0)
-        .child(metric_card(
-            k,
-            "metric-cpu",
-            "CPU",
-            format_pct(sample.cpu),
-            &sample.cpu_history,
-            cobalt,
-        ))
-        .child(metric_card(
-            k,
-            "metric-memory",
-            "Memory",
-            mem,
-            &sample.memory_history,
-            cobalt,
-        ))
-        .child(metric_card(
-            k,
-            "metric-gpu",
-            "GPU",
-            format_pct(sample.gpu),
-            &sample.gpu_history,
-            mint,
-        ))
-        .child(metric_card(
-            k,
-            "metric-network",
-            "Network",
-            net,
-            &sample.network_history,
-            mint,
-        ))
+        .child(metric_card(k, "metric-cpu", "CPU", format_pct(sample.cpu), &sample.cpu_history, cobalt))
+        .child(metric_card(k, "metric-memory", "Memory", mem, &sample.memory_history, cobalt))
+        .child(metric_card(k, "metric-gpu", "GPU", format_pct(sample.gpu), &sample.gpu_history, mint))
+        .child(metric_card(k, "metric-network", "Network", net, &sample.network_history, mint))
 }

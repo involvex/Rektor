@@ -31,15 +31,13 @@ impl ProcessNetTracker {
 
         #[cfg(windows)]
         {
-            let estats = std::panic::catch_unwind(windows_estats::cumulative_bytes_by_pid)
-                .ok()
-                .flatten();
-            if let Some(totals) = estats {
-                if totals.values().any(|v| *v > 0) {
-                    let rates = self.delta_rates(&totals, now);
-                    if rates.values().any(|v| *v > 0) {
-                        return rates;
-                    }
+            let estats = std::panic::catch_unwind(windows_estats::cumulative_bytes_by_pid).ok().flatten();
+            if let Some(totals) = estats
+                && totals.values().any(|v| *v > 0)
+            {
+                let rates = self.delta_rates(&totals, now);
+                if rates.values().any(|v| *v > 0) {
+                    return rates;
                 }
             }
         }
@@ -49,11 +47,7 @@ impl ProcessNetTracker {
 
     fn delta_rates(&mut self, totals: &HashMap<u32, u64>, now: Instant) -> HashMap<u32, u64> {
         let mut out = HashMap::new();
-        let dt = self
-            .prev_at
-            .map(|t| now.saturating_duration_since(t).as_secs_f32())
-            .unwrap_or(0.0)
-            .max(0.001);
+        let dt = self.prev_at.map(|t| now.saturating_duration_since(t).as_secs_f32()).unwrap_or(0.0).max(0.001);
 
         if self.prev_at.is_some() {
             for (pid, bytes) in totals {
@@ -71,10 +65,7 @@ impl ProcessNetTracker {
 
 fn socket_weights() -> HashMap<u32, u64> {
     let mut weights = HashMap::new();
-    let Ok(sockets) = get_sockets_info(
-        AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6,
-        ProtocolFlags::TCP | ProtocolFlags::UDP,
-    ) else {
+    let Ok(sockets) = get_sockets_info(AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6, ProtocolFlags::TCP | ProtocolFlags::UDP) else {
         return weights;
     };
 
@@ -103,14 +94,13 @@ fn weighted_share(host_total_bps: u64, weights: &HashMap<u32, u64>) -> HashMap<u
     if host_total_bps == 0 || total_weight == 0 {
         return HashMap::new();
     }
-    weights
-        .iter()
-        .map(|(pid, w)| (*pid, host_total_bps.saturating_mul(*w) / total_weight))
-        .collect()
+    weights.iter().map(|(pid, w)| (*pid, host_total_bps.saturating_mul(*w) / total_weight)).collect()
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use super::*;
 
     #[test]

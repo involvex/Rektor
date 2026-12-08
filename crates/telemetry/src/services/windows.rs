@@ -4,33 +4,32 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use windows::Win32::System::Services::{
-    ChangeServiceConfigW, CloseServiceHandle, ControlService, ENUM_SERVICE_STATUS_PROCESSW,
-    ENUM_SERVICE_TYPE, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW,
-    QueryServiceConfigW, SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE,
-    SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_CHANGE_CONFIG, SERVICE_CONTINUE_PENDING,
-    SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_ERROR, SERVICE_NO_CHANGE,
-    SERVICE_PAUSED, SERVICE_PAUSE_PENDING, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS,
-    SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_START_TYPE, SERVICE_STATE_ALL,
-    SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOPPED,
-    SERVICE_STOP_PENDING, SERVICE_SYSTEM_START, SERVICE_WIN32, StartServiceW,
+    ChangeServiceConfigW, CloseServiceHandle, ControlService, ENUM_SERVICE_STATUS_PROCESSW, ENUM_SERVICE_TYPE, EnumServicesStatusExW,
+    OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfigW, SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT,
+    SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_CHANGE_CONFIG, SERVICE_CONTINUE_PENDING,
+    SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_ERROR, SERVICE_NO_CHANGE, SERVICE_PAUSE_PENDING, SERVICE_PAUSED,
+    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_START_TYPE,
+    SERVICE_STATE_ALL, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOP_PENDING, SERVICE_STOPPED,
+    SERVICE_SYSTEM_START, SERVICE_WIN32, StartServiceW,
 };
 use windows::core::PCWSTR;
 
 use super::{ServiceRow, ServiceStartType, ServiceStatus};
 
 pub fn collect() -> Vec<ServiceRow> {
+    // SAFETY: collect_inner only touches SCM handles it opens and closes itself.
     unsafe { collect_inner() }.unwrap_or_default()
 }
 
+/// SAFETY: Caller must ensure this runs on a thread that may call Win32 SCM APIs; all handles are closed before return.
 unsafe fn collect_inner() -> Option<Vec<ServiceRow>> {
-    let scm =
-        OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)
-            .ok()?;
+    let scm = OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE).ok()?;
 
     let mut bytes_needed = 0u32;
     let mut services_returned = 0u32;
     let mut resume = 0u32;
-    let _ = EnumServicesStatusExW(
+    // Size probe: first call fails with ERROR_MORE_DATA and fills bytes_needed.
+    drop(EnumServicesStatusExW(
         scm,
         SC_ENUM_PROCESS_INFO,
         SERVICE_WIN32,
@@ -40,9 +39,9 @@ unsafe fn collect_inner() -> Option<Vec<ServiceRow>> {
         &mut services_returned,
         Some(&mut resume as *mut u32),
         PCWSTR::null(),
-    );
+    ));
     if bytes_needed == 0 {
-        let _ = CloseServiceHandle(scm);
+        drop(CloseServiceHandle(scm));
         return Some(Vec::new());
     }
 
@@ -61,7 +60,7 @@ unsafe fn collect_inner() -> Option<Vec<ServiceRow>> {
     )
     .is_err()
     {
-        let _ = CloseServiceHandle(scm);
+        drop(CloseServiceHandle(scm));
         return None;
     }
 
@@ -76,52 +75,30 @@ unsafe fn collect_inner() -> Option<Vec<ServiceRow>> {
         }
         let st = entry.ServiceStatusProcess;
         let status = map_status(st.dwCurrentState);
-        let pid = if st.dwProcessId == 0 {
-            None
-        } else {
-            Some(st.dwProcessId)
-        };
+        let pid = if st.dwProcessId == 0 { None } else { Some(st.dwProcessId) };
         let start_type = query_start_type(scm, &name).unwrap_or(ServiceStartType::Unknown);
-        out.push(ServiceRow {
-            name,
-            display_name,
-            status,
-            start_type,
-            pid,
-            description: String::new(),
-        });
+        out.push(ServiceRow { name, display_name, status, start_type, pid, description: String::new() });
     }
 
-    let _ = CloseServiceHandle(scm);
-    out.sort_by(|a, b| {
-        a.display_name
-            .to_ascii_lowercase()
-            .cmp(&b.display_name.to_ascii_lowercase())
-    });
+    drop(CloseServiceHandle(scm));
+    out.sort_by_key(|a| a.display_name.to_ascii_lowercase());
     Some(out)
 }
 
-unsafe fn query_start_type(
-    scm: windows::Win32::System::Services::SC_HANDLE,
-    name: &str,
-) -> Option<ServiceStartType> {
+/// SAFETY: `scm` must be a valid open SCManager handle for the duration of this call.
+unsafe fn query_start_type(scm: windows::Win32::System::Services::SC_HANDLE, name: &str) -> Option<ServiceStartType> {
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let service = OpenServiceW(scm, PCWSTR(wide.as_ptr()), SERVICE_QUERY_CONFIG).ok()?;
 
     let mut needed = 0u32;
-    let _ = QueryServiceConfigW(service, None, 0, &mut needed);
+    drop(QueryServiceConfigW(service, None, 0, &mut needed));
     if needed == 0 {
-        let _ = CloseServiceHandle(service);
+        drop(CloseServiceHandle(service));
         return None;
     }
     let mut buf = vec![0u8; needed as usize];
-    let ok = QueryServiceConfigW(
-        service,
-        Some(buf.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW),
-        needed,
-        &mut needed,
-    );
-    let _ = CloseServiceHandle(service);
+    let ok = QueryServiceConfigW(service, Some(buf.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW), needed, &mut needed);
+    drop(CloseServiceHandle(service));
     if ok.is_err() {
         return None;
     }
@@ -158,10 +135,12 @@ fn to_wide(name: &str) -> Vec<u16> {
 }
 
 pub fn start(name: &str) -> bool {
+    // SAFETY: control_with opens and closes SCM handles; StartServiceW needs a valid service handle.
     unsafe { control_with(name, SERVICE_START | SERVICE_QUERY_STATUS, |svc| StartServiceW(svc, None).is_ok()) }
 }
 
 pub fn stop(name: &str) -> bool {
+    // SAFETY: control_with opens and closes SCM handles; ControlService needs a valid service handle.
     unsafe {
         control_with(name, SERVICE_STOP | SERVICE_QUERY_STATUS, |svc| {
             let mut status = SERVICE_STATUS::default();
@@ -172,11 +151,8 @@ pub fn stop(name: &str) -> bool {
 
 /// Sets startup type to Automatic (enable) or Disabled.
 pub fn set_enabled(name: &str, enabled: bool) -> bool {
-    let start_type = if enabled {
-        SERVICE_AUTO_START
-    } else {
-        SERVICE_DISABLED
-    };
+    let start_type = if enabled { SERVICE_AUTO_START } else { SERVICE_DISABLED };
+    // SAFETY: control_with opens and closes SCM handles; ChangeServiceConfigW needs a valid service handle.
     unsafe {
         control_with(name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG, |svc| {
             ChangeServiceConfigW(
@@ -197,11 +173,8 @@ pub fn set_enabled(name: &str, enabled: bool) -> bool {
     }
 }
 
-unsafe fn control_with(
-    name: &str,
-    access: u32,
-    f: impl FnOnce(windows::Win32::System::Services::SC_HANDLE) -> bool,
-) -> bool {
+/// SAFETY: Opens SCM with `access`, runs `f` on the service handle, then closes both handles.
+unsafe fn control_with(name: &str, access: u32, f: impl FnOnce(windows::Win32::System::Services::SC_HANDLE) -> bool) -> bool {
     let scm = match OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) {
         Ok(h) => h,
         Err(_) => return false,
@@ -210,12 +183,12 @@ unsafe fn control_with(
     let service = match OpenServiceW(scm, PCWSTR(wide.as_ptr()), access) {
         Ok(h) => h,
         Err(_) => {
-            let _ = CloseServiceHandle(scm);
+            drop(CloseServiceHandle(scm));
             return false;
         }
     };
     let ok = f(service);
-    let _ = CloseServiceHandle(service);
-    let _ = CloseServiceHandle(scm);
+    drop(CloseServiceHandle(service));
+    drop(CloseServiceHandle(scm));
     ok
 }

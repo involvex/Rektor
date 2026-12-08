@@ -3,7 +3,7 @@ name: "Rune Task Manager — Design System"
 description: "Clinical dark-mode-default desktop design system for a Rust Rune UI system process monitor with OpenCode shell chrome, 1px hairlines, and critically damped motion."
 ---
 
-## Overview
+# Overview
 
 A crisp, engineering-grade dark-mode-default design system built for a native Rust Rune UI system process and resource monitor. Designed for developers, systems engineers, and power users who need instant readability across dense telemetry tables, sparklines, and full command-line (`cmd`) strings without visual noise or neon-dark clichés.
 
@@ -165,6 +165,7 @@ typography:
 ## Layout & Spacing
 
 Built on a **Fluid Desktop Grid** tailored to Rune's OpenCode desktop shell:
+
 - **Title strip:** ~28px top window bar with window controls and app title.
 - **Toolbar:** 50px fixed-height action bar with search, filter chips, sampling rate, and primary task actions.
 - **Sidebar:** ~200px left navigation rail (`Processes`, `Performance`, `GPU & NPU`, `Network`, `Startup`, `Services`, `Settings`).

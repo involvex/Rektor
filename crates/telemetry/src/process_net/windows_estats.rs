@@ -6,10 +6,8 @@ use std::collections::HashMap;
 use std::mem::size_of;
 
 use windows::Win32::NetworkManagement::IpHelper::{
-    GetExtendedTcpTable, GetPerTcpConnectionEStats, MIB_TCPROW_LH, MIB_TCPROW_LH_0,
-    MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, SetPerTcpConnectionEStats,
-    TCP_ESTATS_DATA_ROD_v0, TCP_ESTATS_DATA_RW_v0, TCP_TABLE_OWNER_PID_ALL,
-    TcpConnectionEstatsData,
+    GetExtendedTcpTable, GetPerTcpConnectionEStats, MIB_TCPROW_LH, MIB_TCPROW_LH_0, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
+    SetPerTcpConnectionEStats, TCP_ESTATS_DATA_ROD_v0, TCP_ESTATS_DATA_RW_v0, TCP_TABLE_OWNER_PID_ALL, TcpConnectionEstatsData,
 };
 use windows::Win32::Networking::WinSock::AF_INET;
 
@@ -23,27 +21,23 @@ pub fn cumulative_bytes_by_pid() -> Option<HashMap<u32, u64>> {
             continue;
         }
         let lh = MIB_TCPROW_LH {
-            Anonymous: MIB_TCPROW_LH_0 {
-                dwState: row.dwState,
-            },
+            Anonymous: MIB_TCPROW_LH_0 { dwState: row.dwState },
             dwLocalAddr: row.dwLocalAddr,
             dwLocalPort: row.dwLocalPort,
             dwRemoteAddr: row.dwRemoteAddr,
             dwRemotePort: row.dwRemotePort,
         };
 
-        let rw = TCP_ESTATS_DATA_RW_v0 {
-            EnableCollection: true,
-        };
-        let rw_bytes = unsafe {
-            std::slice::from_raw_parts(
-                (&rw as *const TCP_ESTATS_DATA_RW_v0).cast::<u8>(),
-                size_of::<TCP_ESTATS_DATA_RW_v0>(),
-            )
-        };
-        let _ = unsafe { SetPerTcpConnectionEStats(&lh, TcpConnectionEstatsData, rw_bytes, 0, 0) };
+        let rw = TCP_ESTATS_DATA_RW_v0 { EnableCollection: true };
+        // SAFETY: slice covers the stack RW struct for the duration of the Win32 call.
+        let rw_bytes =
+            unsafe { std::slice::from_raw_parts((&rw as *const TCP_ESTATS_DATA_RW_v0).cast::<u8>(), size_of::<TCP_ESTATS_DATA_RW_v0>()) };
+        // SAFETY: lh mirrors a live TCP row; rw_bytes is a valid RW buffer for EstatsData.
+        let _enable_status =
+            unsafe { SetPerTcpConnectionEStats(&lh, TcpConnectionEstatsData, rw_bytes, 0, 0) };
 
         let mut rod = TCP_ESTATS_DATA_ROD_v0::default();
+        // SAFETY: rod out-buffer is sized for TCP_ESTATS_DATA_ROD_v0 and lives for the call.
         let status = unsafe {
             GetPerTcpConnectionEStats(
                 &lh,
@@ -72,36 +66,19 @@ pub fn cumulative_bytes_by_pid() -> Option<HashMap<u32, u64>> {
         *entry = entry.saturating_add(bytes);
     }
 
-    if any {
-        Some(totals)
-    } else {
-        None
-    }
+    if any { Some(totals) } else { None }
 }
 
 fn tcp_owner_rows() -> Option<Vec<MIB_TCPROW_OWNER_PID>> {
+    // SAFETY: size-query then fill buffer is the documented GetExtendedTcpTable pattern; table pointer stays in `buf`.
     unsafe {
         let mut size = 0u32;
-        let _ = GetExtendedTcpTable(
-            None,
-            &mut size,
-            false,
-            AF_INET.0 as u32,
-            TCP_TABLE_OWNER_PID_ALL,
-            0,
-        );
+        let _ = GetExtendedTcpTable(None, &mut size, false, AF_INET.0 as u32, TCP_TABLE_OWNER_PID_ALL, 0);
         if size == 0 {
             return None;
         }
         let mut buf = vec![0u8; size as usize];
-        let err = GetExtendedTcpTable(
-            Some(buf.as_mut_ptr().cast()),
-            &mut size,
-            false,
-            AF_INET.0 as u32,
-            TCP_TABLE_OWNER_PID_ALL,
-            0,
-        );
+        let err = GetExtendedTcpTable(Some(buf.as_mut_ptr().cast()), &mut size, false, AF_INET.0 as u32, TCP_TABLE_OWNER_PID_ALL, 0);
         if err != 0 || (size as usize) < size_of::<u32>() {
             return None;
         }

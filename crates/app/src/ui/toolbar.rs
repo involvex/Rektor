@@ -13,16 +13,8 @@ const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2)
 const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 
 pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: ClassFilter) -> El {
-    let bg = if selected {
-        k.c.bg_accent
-    } else {
-        k.c.bg_deep
-    };
-    let fg = if selected {
-        k.c.text_inverse
-    } else {
-        k.c.text_muted
-    };
+    let bg = if selected { k.c.bg_accent } else { k.c.bg_deep };
+    let fg = if selected { k.c.text_inverse } else { k.c.text_muted };
     row()
         .key(key)
         .h(26.0)
@@ -37,11 +29,7 @@ pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Clas
 }
 
 fn live_badge(s: &State, k: &Kit) -> El {
-    let badge_label = if s.paused {
-        "Paused".to_string()
-    } else {
-        format!("Live · {:.1}s", s.sample_secs)
-    };
+    let badge_label = if s.paused { "Paused".to_string() } else { format!("Live · {:.1}s", s.sample_secs) };
     row()
         .key("live-badge")
         .h(26.0)
@@ -51,24 +39,12 @@ fn live_badge(s: &State, k: &Kit) -> El {
         .radius(9999.0)
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
-        .child(
-            el()
-                .size(6.0, 6.0)
-                .radius(3.0)
-                .fill(if s.paused {
-                    k.c.text_muted
-                } else {
-                    rune_theme_opencode::scale("mint", true, 8)
-                }),
-        )
+        .child(el().size(6.0, 6.0).radius(3.0).fill(if s.paused { k.c.text_muted } else { rune_theme_opencode::scale("mint", true, 8) }))
         .child(text(badge_label).font(FONT_LABEL).color(k.c.text_muted))
 }
 
 fn pause_button(s: &State, k: &Kit) -> El {
-    Button::new(if s.paused { "Resume" } else { "Pause Telemetry" })
-        .on_press(|s: &mut State| s.paused = !s.paused)
-        .build(k)
-        .key("pause")
+    Button::new(if s.paused { "Resume" } else { "Pause Telemetry" }).on_press(|s: &mut State| s.paused = !s.paused).build(k).key("pause")
 }
 
 pub fn processes_toolbar(s: &State, k: &Kit) -> El {
@@ -86,13 +62,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .key("filter-chips")
         .gap(6.0)
         .center_y()
-        .child(filter_chip(
-            k,
-            "All",
-            "chip-all",
-            s.class_filter == ClassFilter::All,
-            ClassFilter::All,
-        ))
+        .child(filter_chip(k, "All", "chip-all", s.class_filter == ClassFilter::All, ClassFilter::All))
         .child(filter_chip(
             k,
             "Apps",
@@ -115,15 +85,11 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
             ClassFilter::Only(ProcessClass::System),
         ));
 
-    let inspector_toggle = Button::new(if s.inspector_open {
-        "Hide Inspector"
-    } else {
-        "Show Inspector"
-    })
-    .variant(ButtonVariant::Ghost)
-    .on_press(|s: &mut State| s.inspector_open = !s.inspector_open)
-    .build(k)
-    .key("toggle-inspector");
+    let inspector_toggle = Button::new(if s.inspector_open { "Hide Inspector" } else { "Show Inspector" })
+        .variant(ButtonVariant::Ghost)
+        .on_press(|s: &mut State| s.inspector_open = !s.inspector_open)
+        .build(k)
+        .key("toggle-inspector");
 
     let end = Button::new("End Task")
         .variant(ButtonVariant::Danger)
@@ -166,16 +132,8 @@ pub fn section_toolbar(s: &State, k: &Kit, title: &str) -> El {
 }
 
 fn startup_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: StartupFilter) -> El {
-    let bg = if selected {
-        k.c.bg_accent
-    } else {
-        k.c.bg_deep
-    };
-    let fg = if selected {
-        k.c.text_inverse
-    } else {
-        k.c.text_muted
-    };
+    let bg = if selected { k.c.bg_accent } else { k.c.bg_deep };
+    let fg = if selected { k.c.text_inverse } else { k.c.text_muted };
     row()
         .key(key)
         .h(26.0)
@@ -190,16 +148,8 @@ fn startup_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Startup
 }
 
 fn service_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: ServiceFilter) -> El {
-    let bg = if selected {
-        k.c.bg_accent
-    } else {
-        k.c.bg_deep
-    };
-    let fg = if selected {
-        k.c.text_inverse
-    } else {
-        k.c.text_muted
-    };
+    let bg = if selected { k.c.bg_accent } else { k.c.bg_deep };
+    let fg = if selected { k.c.text_inverse } else { k.c.text_muted };
     row()
         .key(key)
         .h(26.0)
@@ -228,27 +178,9 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
         .key("startup-filter-chips")
         .gap(6.0)
         .center_y()
-        .child(startup_chip(
-            k,
-            "All",
-            "chip-startup-all",
-            s.startup_filter == StartupFilter::All,
-            StartupFilter::All,
-        ))
-        .child(startup_chip(
-            k,
-            "Enabled",
-            "chip-startup-enabled",
-            s.startup_filter == StartupFilter::Enabled,
-            StartupFilter::Enabled,
-        ))
-        .child(startup_chip(
-            k,
-            "Disabled",
-            "chip-startup-disabled",
-            s.startup_filter == StartupFilter::Disabled,
-            StartupFilter::Disabled,
-        ));
+        .child(startup_chip(k, "All", "chip-startup-all", s.startup_filter == StartupFilter::All, StartupFilter::All))
+        .child(startup_chip(k, "Enabled", "chip-startup-enabled", s.startup_filter == StartupFilter::Enabled, StartupFilter::Enabled))
+        .child(startup_chip(k, "Disabled", "chip-startup-disabled", s.startup_filter == StartupFilter::Disabled, StartupFilter::Disabled));
 
     row()
         .key("toolbar")
@@ -280,41 +212,11 @@ pub fn services_toolbar(s: &State, k: &Kit) -> El {
         .key("service-filter-chips")
         .gap(6.0)
         .center_y()
-        .child(service_chip(
-            k,
-            "All",
-            "chip-service-all",
-            s.service_filter == ServiceFilter::All,
-            ServiceFilter::All,
-        ))
-        .child(service_chip(
-            k,
-            "Running",
-            "chip-service-running",
-            s.service_filter == ServiceFilter::Running,
-            ServiceFilter::Running,
-        ))
-        .child(service_chip(
-            k,
-            "Stopped",
-            "chip-service-stopped",
-            s.service_filter == ServiceFilter::Stopped,
-            ServiceFilter::Stopped,
-        ))
-        .child(service_chip(
-            k,
-            "Automatic",
-            "chip-service-auto",
-            s.service_filter == ServiceFilter::Automatic,
-            ServiceFilter::Automatic,
-        ))
-        .child(service_chip(
-            k,
-            "Manual",
-            "chip-service-manual",
-            s.service_filter == ServiceFilter::Manual,
-            ServiceFilter::Manual,
-        ));
+        .child(service_chip(k, "All", "chip-service-all", s.service_filter == ServiceFilter::All, ServiceFilter::All))
+        .child(service_chip(k, "Running", "chip-service-running", s.service_filter == ServiceFilter::Running, ServiceFilter::Running))
+        .child(service_chip(k, "Stopped", "chip-service-stopped", s.service_filter == ServiceFilter::Stopped, ServiceFilter::Stopped))
+        .child(service_chip(k, "Automatic", "chip-service-auto", s.service_filter == ServiceFilter::Automatic, ServiceFilter::Automatic))
+        .child(service_chip(k, "Manual", "chip-service-manual", s.service_filter == ServiceFilter::Manual, ServiceFilter::Manual));
 
     row()
         .key("toolbar")
