@@ -1,4 +1,5 @@
 /target
+/target-agent
 /.idea
 *.iml
 .DS_Store

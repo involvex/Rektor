@@ -1,4 +1,4 @@
-//! Processes toolbar: search, filter chips, sampling badge, Pause, End Task.
+//! Shell toolbars: Processes filters plus shared sampling controls.
 
 use rune::{El, Spring, TextStyle, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
@@ -10,6 +10,7 @@ const TOOLBAR_H: f32 = 50.0;
 const CHIP_SPRING: Spring = Spring::new(0.16, 0.0);
 
 const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
+const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 
 pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: ClassFilter) -> El {
     let bg = if selected {
@@ -33,6 +34,41 @@ pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Clas
         .motion(CHIP_SPRING)
         .on_press(move |s: &mut State| s.class_filter = filter)
         .child(text(label).font(FONT_LABEL).color(fg))
+}
+
+fn live_badge(s: &State, k: &Kit) -> El {
+    let badge_label = if s.paused {
+        "Paused"
+    } else {
+        "Live · 1.0s"
+    };
+    row()
+        .key("live-badge")
+        .h(26.0)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(9999.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .child(
+            el()
+                .size(6.0, 6.0)
+                .radius(3.0)
+                .fill(if s.paused {
+                    k.c.text_muted
+                } else {
+                    rune_theme_opencode::scale("mint", true, 8)
+                }),
+        )
+        .child(text(badge_label).font(FONT_LABEL).color(k.c.text_muted))
+}
+
+fn pause_button(s: &State, k: &Kit) -> El {
+    Button::new(if s.paused { "Resume" } else { "Pause Telemetry" })
+        .on_press(|s: &mut State| s.paused = !s.paused)
+        .build(k)
+        .key("pause")
 }
 
 pub fn processes_toolbar(s: &State, k: &Kit) -> El {
@@ -79,37 +115,6 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
             ClassFilter::Only(ProcessClass::System),
         ));
 
-    let badge_label = if s.paused {
-        "Paused"
-    } else {
-        "Live · 1.0s"
-    };
-    let badge = row()
-        .key("live-badge")
-        .h(26.0)
-        .px(10.0)
-        .gap(6.0)
-        .center_y()
-        .radius(9999.0)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_muted)
-        .child(
-            el()
-                .size(6.0, 6.0)
-                .radius(3.0)
-                .fill(if s.paused {
-                    k.c.text_muted
-                } else {
-                    rune_theme_opencode::scale("mint", true, 8)
-                }),
-        )
-        .child(text(badge_label).font(FONT_LABEL).color(k.c.text_muted));
-
-    let pause = Button::new(if s.paused { "Resume" } else { "Pause Telemetry" })
-        .on_press(|s: &mut State| s.paused = !s.paused)
-        .build(k)
-        .key("pause");
-
     let inspector_toggle = Button::new(if s.inspector_open {
         "Hide Inspector"
     } else {
@@ -138,8 +143,24 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .child(search)
         .child(chips)
         .child(spacer())
-        .child(badge)
-        .child(pause)
+        .child(live_badge(s, k))
+        .child(pause_button(s, k))
         .child(inspector_toggle)
         .child(end)
+}
+
+/// Shared sampling toolbar for Performance / Network (and later sections).
+pub fn section_toolbar(s: &State, k: &Kit, title: &str) -> El {
+    row()
+        .key("toolbar")
+        .w_full()
+        .h(TOOLBAR_H)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .fill(k.c.bg_deep)
+        .child(text(title).font(FONT_UI_SEMI).color(k.c.text_base))
+        .child(spacer())
+        .child(live_badge(s, k))
+        .child(pause_button(s, k))
 }

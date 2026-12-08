@@ -1,0 +1,352 @@
+//! Live desktop telemetry via [`sysinfo`].
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::path::Path;
+use std::time::Instant;
+
+use sysinfo::{
+    CpuRefreshKind, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate,
+    RefreshKind, System, UpdateKind, Users,
+};
+
+use crate::{
+    HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, shift_push,
+};
+
+/// Real OS sampler for CPU, RAM, cmd lines, and interface counters.
+///
+/// GPU and per-process network stay at zero until a platform backend fills them.
+pub struct SysinfoSource {
+    system: System,
+    networks: Networks,
+    users: Users,
+    cpu_history: [f32; HISTORY_LEN],
+    memory_history: [f32; HISTORY_LEN],
+    gpu_history: [f32; HISTORY_LEN],
+    network_history: [f32; HISTORY_LEN],
+    last_refresh: Instant,
+}
+
+impl SysinfoSource {
+    pub fn new() -> Self {
+        let refresh = RefreshKind::nothing()
+            .with_cpu(CpuRefreshKind::everything())
+            .with_memory(MemoryRefreshKind::everything())
+            .with_processes(ProcessRefreshKind::nothing());
+        let system = System::new_with_specifics(refresh)
+            .or_else(|_| System::new())
+            .expect("sysinfo System");
+        let networks = Networks::new_with_refreshed_list()
+            .or_else(|_| Networks::new())
+            .expect("sysinfo Networks");
+        let users = Users::new_with_refreshed_list()
+            .or_else(|_| Users::new())
+            .expect("sysinfo Users");
+        let mut src = Self {
+            system,
+            networks,
+            users,
+            cpu_history: [0.0; HISTORY_LEN],
+            memory_history: [0.0; HISTORY_LEN],
+            gpu_history: [0.0; HISTORY_LEN],
+            network_history: [0.0; HISTORY_LEN],
+            last_refresh: Instant::now(),
+        };
+        src.refresh_inner(true);
+        src
+    }
+
+    pub fn peek(&self) -> HostSample {
+        self.build_sample()
+    }
+
+    fn refresh_inner(&mut self, remove_dead: bool) {
+        self.system.refresh_cpu_all();
+        self.system.refresh_memory();
+        let kind = ProcessRefreshKind::nothing()
+            .with_cpu()
+            .with_memory()
+            .with_cmd(UpdateKind::OnlyIfNotSet)
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_cwd(UpdateKind::OnlyIfNotSet)
+            .with_user(UpdateKind::OnlyIfNotSet);
+        self.system
+            .refresh_processes_specifics(ProcessesToUpdate::All, remove_dead, kind);
+        self.networks.refresh(true);
+        self.users.refresh();
+        self.last_refresh = Instant::now();
+    }
+
+    fn build_sample(&self) -> HostSample {
+        let cpu = self.system.global_cpu_usage().clamp(0.0, 100.0);
+        let memory_used = self.system.used_memory();
+        let memory_total = self.system.total_memory().max(1);
+        let swap_used = self.system.used_swap();
+        let swap_total = self.system.total_swap();
+
+        let per_core: Vec<f32> = self
+            .system
+            .cpus()
+            .iter()
+            .map(|c| c.usage().clamp(0.0, 100.0))
+            .collect();
+        let cpu_cores = per_core.len();
+        let cpu_brand = self
+            .system
+            .cpus()
+            .first()
+            .map(|c| c.brand().trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "CPU".into());
+        let cpu_freq_mhz = self
+            .system
+            .cpus()
+            .first()
+            .map(|c| c.frequency())
+            .unwrap_or(0);
+
+        let mut network_down_bps = 0u64;
+        let mut network_up_bps = 0u64;
+        let mut interfaces = Vec::new();
+        for (name, data) in self.networks.iter() {
+            let name = name.to_string_lossy().into_owned();
+            if name.is_empty() {
+                continue;
+            }
+            let rx = data.received();
+            let tx = data.transmitted();
+            network_down_bps = network_down_bps.saturating_add(rx);
+            network_up_bps = network_up_bps.saturating_add(tx);
+            let ips: Vec<String> = data
+                .ip_networks()
+                .iter()
+                .map(|ip| ip.to_string())
+                .collect();
+            interfaces.push(NetIface {
+                name,
+                received_bps: rx,
+                transmitted_bps: tx,
+                total_received: data.total_received(),
+                total_transmitted: data.total_transmitted(),
+                ips,
+            });
+        }
+        interfaces.sort_by(|a, b| {
+            b.total_bps()
+                .cmp(&a.total_bps())
+                .then_with(|| a.name.cmp(&b.name))
+        });
+
+        let mut user_cache: HashMap<String, String> = HashMap::new();
+        let mut processes: Vec<ProcessRow> = self
+            .system
+            .processes()
+            .iter()
+            .filter_map(|(pid, proc)| {
+                let name = os_to_string(proc.name());
+                if name.is_empty() {
+                    return None;
+                }
+                let exe = proc
+                    .exe()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let cmd = if proc.cmd().is_empty() {
+                    if exe.is_empty() {
+                        name.clone()
+                    } else {
+                        exe.clone()
+                    }
+                } else {
+                    proc.cmd()
+                        .iter()
+                        .map(|s| s.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                };
+                let cwd = proc
+                    .cwd()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let user = match proc.user_id() {
+                    Some(uid) => {
+                        let key = format!("{uid:?}");
+                        user_cache
+                            .entry(key)
+                            .or_insert_with(|| {
+                                self.users
+                                    .get_user_by_id(uid)
+                                    .map(|u| u.name().to_string())
+                                    .unwrap_or_else(|| format!("{uid:?}"))
+                            })
+                            .clone()
+                    }
+                    None => String::new(),
+                };
+                let class = classify_process(&name, &user, &exe);
+                Some(ProcessRow {
+                    pid: pid.as_u32(),
+                    name,
+                    user,
+                    class,
+                    cpu: proc.cpu_usage().clamp(0.0, 400.0),
+                    ram_bytes: proc.memory(),
+                    gpu: 0.0,
+                    network_bps: 0,
+                    cmd,
+                    cwd,
+                    parent_pid: proc.parent().map(|p| p.as_u32()).unwrap_or(0),
+                    threads: proc.tasks().map(|t| t.len() as u32).unwrap_or(0),
+                    fds: 0,
+                })
+            })
+            .collect();
+        processes.sort_by(|a, b| {
+            b.cpu
+                .partial_cmp(&a.cpu)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.pid.cmp(&b.pid))
+        });
+
+        let load = System::load_average().unwrap_or_default();
+        HostSample {
+            cpu,
+            memory_used,
+            memory_total,
+            gpu: 0.0,
+            network_up_bps,
+            network_down_bps,
+            cpu_history: self.cpu_history,
+            memory_history: self.memory_history,
+            gpu_history: self.gpu_history,
+            network_history: self.network_history,
+            processes,
+            cpu_brand,
+            cpu_cores,
+            cpu_freq_mhz,
+            load_avg: [load.one as f32, load.five as f32, load.fifteen as f32],
+            swap_used,
+            swap_total,
+            per_core,
+            interfaces,
+            hostname: System::host_name().unwrap_or_else(|_| "localhost".into()),
+            os_version: System::long_os_version()
+                .or_else(|_| System::os_version())
+                .unwrap_or_else(|_| "unknown".into()),
+        }
+    }
+
+    fn push_histories(&mut self, sample: &HostSample) {
+        shift_push(&mut self.cpu_history, sample.cpu);
+        shift_push(&mut self.memory_history, sample.memory_ratio());
+        shift_push(&mut self.gpu_history, sample.gpu);
+        let net_mbps = sample.network_total_bps() as f32 / (1024.0 * 1024.0);
+        shift_push(&mut self.network_history, net_mbps);
+    }
+}
+
+impl Default for SysinfoSource {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TelemetrySource for SysinfoSource {
+    fn sample(&mut self, _dt_secs: f32) -> HostSample {
+        self.refresh_inner(true);
+        let sample = self.build_sample();
+        self.push_histories(&sample);
+        self.build_sample()
+    }
+
+    fn end_task(&mut self, pid: u32) {
+        let pid = Pid::from_u32(pid);
+        if let Some(proc) = self.system.process(pid) {
+            let _ = proc.kill();
+        }
+        self.system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+    }
+}
+
+fn os_to_string(name: &OsStr) -> String {
+    let raw = name.to_string_lossy();
+    Path::new(raw.as_ref())
+        .file_name()
+        .map(|f| f.to_string_lossy().into_owned())
+        .unwrap_or_else(|| raw.into_owned())
+}
+
+fn classify_process(name: &str, user: &str, exe: &str) -> ProcessClass {
+    let name_l = name.to_ascii_lowercase();
+    let user_l = user.to_ascii_lowercase();
+    let exe_l = exe.to_ascii_lowercase();
+
+    let system_user = user_l.is_empty()
+        || user_l == "root"
+        || user_l == "system"
+        || user_l == "local service"
+        || user_l == "network service"
+        || user_l.starts_with("nt ");
+    let system_path = exe_l.contains("\\windows\\system32")
+        || exe_l.contains("/usr/lib")
+        || exe_l.contains("/sbin")
+        || exe_l.contains("\\windows\\syswow64");
+    let system_name = matches!(
+        name_l.as_str(),
+        "system"
+            | "registry"
+            | "smss.exe"
+            | "csrss.exe"
+            | "wininit.exe"
+            | "services.exe"
+            | "lsass.exe"
+            | "svchost.exe"
+            | "systemd"
+            | "init"
+            | "kthreadd"
+            | "launchd"
+    );
+
+    if system_name || (system_user && system_path) || (system_user && exe.is_empty()) {
+        return ProcessClass::System;
+    }
+
+    let background = name_l.contains("service")
+        || name_l.contains("helper")
+        || name_l.contains("agent")
+        || name_l.ends_with('d')
+        || exe_l.contains("\\windows\\systemapps");
+    if background {
+        ProcessClass::Background
+    } else {
+        ProcessClass::App
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sysinfo_sample_returns_host_and_processes() {
+        let mut src = SysinfoSource::new();
+        let sample = src.sample(1.0);
+        assert!(sample.memory_total > 0);
+        assert!(!sample.cpu_brand.is_empty());
+        assert!(!sample.processes.is_empty());
+        assert!(sample.cpu_cores >= 1);
+    }
+
+    #[test]
+    fn end_task_unknown_pid_is_noop() {
+        let mut src = SysinfoSource::new();
+        let before = src.peek().processes.len();
+        src.end_task(u32::MAX);
+        assert_eq!(src.peek().processes.len(), before);
+    }
+}

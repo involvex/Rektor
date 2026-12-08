@@ -1,9 +1,13 @@
 //! Process and host telemetry models for Rektor.
 //!
-//! No Rune dependency. Live UI talks to a [`TelemetrySource`]; the first screen uses
-//! [`MockSource`] so desktop builds and headless tests stay OS-agnostic.
+//! No Rune dependency. Live UI talks to a [`TelemetrySource`]; desktop uses
+//! [`SysinfoSource`], while headless tests keep [`MockSource`].
 
 #![forbid(unsafe_code)]
+
+mod sysinfo_source;
+
+pub use sysinfo_source::SysinfoSource;
 
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;
@@ -45,6 +49,23 @@ pub struct ProcessRow {
     pub fds: u32,
 }
 
+/// One network interface snapshot (host counters; not per-socket).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetIface {
+    pub name: String,
+    pub received_bps: u64,
+    pub transmitted_bps: u64,
+    pub total_received: u64,
+    pub total_transmitted: u64,
+    pub ips: Vec<String>,
+}
+
+impl NetIface {
+    pub fn total_bps(&self) -> u64 {
+        self.received_bps.saturating_add(self.transmitted_bps)
+    }
+}
+
 /// Host-wide snapshot plus the current process list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostSample {
@@ -59,6 +80,16 @@ pub struct HostSample {
     pub gpu_history: [f32; HISTORY_LEN],
     pub network_history: [f32; HISTORY_LEN],
     pub processes: Vec<ProcessRow>,
+    pub cpu_brand: String,
+    pub cpu_cores: usize,
+    pub cpu_freq_mhz: u64,
+    pub load_avg: [f32; 3],
+    pub swap_used: u64,
+    pub swap_total: u64,
+    pub per_core: Vec<f32>,
+    pub interfaces: Vec<NetIface>,
+    pub hostname: String,
+    pub os_version: String,
 }
 
 impl HostSample {
@@ -76,6 +107,10 @@ impl HostSample {
 
     pub fn process(&self, pid: u32) -> Option<&ProcessRow> {
         self.processes.iter().find(|p| p.pid == pid)
+    }
+
+    pub fn iface(&self, name: &str) -> Option<&NetIface> {
+        self.interfaces.iter().find(|i| i.name == name)
     }
 }
 
@@ -119,6 +154,45 @@ pub trait TelemetrySource {
     fn end_task(&mut self, pid: u32);
 }
 
+/// Runtime switch between mock and live backends.
+pub enum LiveSource {
+    Mock(MockSource),
+    Sysinfo(SysinfoSource),
+}
+
+impl LiveSource {
+    pub fn mock() -> Self {
+        Self::Mock(MockSource::new())
+    }
+
+    pub fn sysinfo() -> Self {
+        Self::Sysinfo(SysinfoSource::new())
+    }
+
+    pub fn peek(&self) -> HostSample {
+        match self {
+            Self::Mock(s) => s.peek(),
+            Self::Sysinfo(s) => s.peek(),
+        }
+    }
+}
+
+impl TelemetrySource for LiveSource {
+    fn sample(&mut self, dt_secs: f32) -> HostSample {
+        match self {
+            Self::Mock(s) => s.sample(dt_secs),
+            Self::Sysinfo(s) => s.sample(dt_secs),
+        }
+    }
+
+    fn end_task(&mut self, pid: u32) {
+        match self {
+            Self::Mock(s) => s.end_task(pid),
+            Self::Sysinfo(s) => s.end_task(pid),
+        }
+    }
+}
+
 /// Seeded mock provider with gentle drift. `end_task` only drops the row from the list.
 #[derive(Clone, Debug)]
 pub struct MockSource {
@@ -129,6 +203,7 @@ pub struct MockSource {
     gpu_history: [f32; HISTORY_LEN],
     network_history: [f32; HISTORY_LEN],
     memory_total: u64,
+    interfaces: Vec<NetIface>,
 }
 
 impl Default for MockSource {
@@ -148,6 +223,7 @@ impl MockSource {
             gpu_history: [0.0; HISTORY_LEN],
             network_history: [0.0; HISTORY_LEN],
             memory_total: 32 * 1024 * 1024 * 1024,
+            interfaces: seed_interfaces(),
         };
         let first = src.build_sample();
         src.push_histories(&first);
@@ -173,8 +249,18 @@ impl MockSource {
             .map(|p| p.gpu)
             .sum::<f32>()
             .clamp(0.0, 100.0);
-        let network_down_bps: u64 = self.processes.iter().map(|p| p.network_bps).sum();
-        let network_up_bps = network_down_bps / 4;
+        let network_down_bps: u64 = self.interfaces.iter().map(|i| i.received_bps).sum();
+        let network_up_bps: u64 = self.interfaces.iter().map(|i| i.transmitted_bps).sum();
+        let per_core = vec![
+            (cpu * 0.9).clamp(0.0, 100.0),
+            (cpu * 1.1).clamp(0.0, 100.0),
+            (cpu * 0.7).clamp(0.0, 100.0),
+            (cpu * 1.05).clamp(0.0, 100.0),
+            (cpu * 0.85).clamp(0.0, 100.0),
+            (cpu * 0.95).clamp(0.0, 100.0),
+            (cpu * 0.6).clamp(0.0, 100.0),
+            (cpu * 1.2).clamp(0.0, 100.0),
+        ];
         HostSample {
             cpu,
             memory_used: memory_used.min(self.memory_total),
@@ -187,6 +273,16 @@ impl MockSource {
             gpu_history: self.gpu_history,
             network_history: self.network_history,
             processes: self.processes.clone(),
+            cpu_brand: "Mock Ryzen 9 7900X".into(),
+            cpu_cores: per_core.len(),
+            cpu_freq_mhz: 4_120,
+            load_avg: [2.14, 1.98, 1.72],
+            swap_used: 512 * 1024 * 1024,
+            swap_total: 8 * 1024 * 1024 * 1024,
+            per_core,
+            interfaces: self.interfaces.clone(),
+            hostname: "workstation-01".into(),
+            os_version: "Mock OS".into(),
         }
     }
 
@@ -208,6 +304,15 @@ impl MockSource {
             let net_delta = ((phase + 1.0) * 40_000.0) as u64;
             p.network_bps = p.network_bps.saturating_add(net_delta) / 2 + 12_000;
         }
+        for (i, iface) in self.interfaces.iter_mut().enumerate() {
+            let phase = (t * 0.21 + i as f32 * 1.3).sin();
+            let rx = ((phase + 1.2) * 1_200_000.0) as u64 / (i as u64 + 1);
+            let tx = rx / 6;
+            iface.received_bps = rx;
+            iface.transmitted_bps = tx;
+            iface.total_received = iface.total_received.saturating_add(rx);
+            iface.total_transmitted = iface.total_transmitted.saturating_add(tx);
+        }
     }
 }
 
@@ -225,9 +330,46 @@ impl TelemetrySource for MockSource {
     }
 }
 
-fn shift_push(buf: &mut [f32; HISTORY_LEN], value: f32) {
+pub(crate) fn shift_push(buf: &mut [f32; HISTORY_LEN], value: f32) {
     buf.copy_within(1.., 0);
     buf[HISTORY_LEN - 1] = value;
+}
+
+fn seed_interfaces() -> Vec<NetIface> {
+    vec![
+        NetIface {
+            name: "enp5s0".into(),
+            received_bps: 10_800_000,
+            transmitted_bps: 1_600_000,
+            total_received: 14_200_000_000,
+            total_transmitted: 2_100_000_000,
+            ips: vec!["192.168.1.42/24".into()],
+        },
+        NetIface {
+            name: "wlan0".into(),
+            received_bps: 320_000,
+            transmitted_bps: 80_000,
+            total_received: 840_000_000,
+            total_transmitted: 120_000_000,
+            ips: vec!["10.0.4.18/24".into()],
+        },
+        NetIface {
+            name: "docker0".into(),
+            received_bps: 1_400_000,
+            transmitted_bps: 400_000,
+            total_received: 2_400_000_000,
+            total_transmitted: 610_000_000,
+            ips: vec!["172.17.0.1/16".into()],
+        },
+        NetIface {
+            name: "lo".into(),
+            received_bps: 500_000,
+            transmitted_bps: 500_000,
+            total_received: 90_000_000,
+            total_transmitted: 90_000_000,
+            ips: vec!["127.0.0.1/8".into()],
+        },
+    ]
 }
 
 fn seed_processes() -> Vec<ProcessRow> {
@@ -522,5 +664,13 @@ mod tests {
         let after = src.sample(1.0);
         assert_eq!(before.processes.len(), after.processes.len());
         assert_ne!(before.cpu, after.cpu);
+    }
+
+    #[test]
+    fn mock_exposes_interfaces_and_cores() {
+        let sample = MockSource::new().peek();
+        assert!(!sample.interfaces.is_empty());
+        assert_eq!(sample.cpu_cores, sample.per_core.len());
+        assert!(sample.iface("enp5s0").is_some());
     }
 }

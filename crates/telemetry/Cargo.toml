@@ -6,3 +6,4 @@ license.workspace = true
 publish = false
 
 [dependencies]
+sysinfo = "0.40"

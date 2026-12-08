@@ -4,15 +4,15 @@
 
 - `rune dev` — desktop hot reload / watch-and-restart
 - `rune check` — verify pins and `cargo check`
-- `cargo test -p telemetry` — pure sample / filter / sort tests
-- `cargo test -p app` — headless Processes shell tests
+- `cargo test -p telemetry` — pure sample / filter / sort / SysinfoSource tests
+- `cargo test -p app` — headless Processes / Performance / Network shell tests
 
 ## Layout
 
 - `crates/app` — shared UI (`view.rs` and `ui/**` are hot-patchable)
 - `crates/desktop` — thin native binary
-- `crates/telemetry` — process/host sample model + `MockSource` (no Rune)
-- `Design_rune_ui_task_manager/` — HTML design reference for Processes
+- `crates/telemetry` — process/host sample model + `MockSource` / `SysinfoSource` (no Rune)
+- `Design_rune_ui_task_manager/` — HTML design reference for Processes / Performance / Network
 - `.agents/skills` — project agent skills (`rune-ui`, `rune-cli`, `rune-kit`)
 
 ## Conventions
@@ -22,6 +22,7 @@
 - Pad with `Cx::safe_area()` and `bottom.max(cx.keyboard_inset())`.
 - Springs stay critically damped (`Spring::new(duration, 0.0)`).
 - Keep `State` field shapes stable under `rune dev`; edit function bodies in `view.rs` / `ui/**`.
+- Desktop uses `State::with_sysinfo()`; headless tests keep `State::default()` → `MockSource`.
 
 ## Gotchas
 
@@ -29,13 +30,13 @@
 - On Rune `80faa677`, use `.padding(n)` (not `.p(n)`) and `.grow(1.0)` (not `.grow()`); view takes `Cx<State>`.
 - Lib crate is `rektor` (`[lib] name = "rektor"`); desktop calls `rektor::desktop_spec()`.
 - Prefer `%USERPROFILE%\.cargo\bin\rune.exe` if the Bun-global `rune` fails (`core-js` missing).
-- `End Task` only removes rows from `MockSource`; it does not signal a real process.
-- GPU and per-process network stay mock until a platform backend exists.
+- `End Task` on `MockSource` only drops rows; on `SysinfoSource` it calls `process.kill()`.
+- GPU and per-process network stay zero/mock on `SysinfoSource` until a platform backend exists.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 
 ## Current work
 
-- Processes start screen per [Plan.md](Plan.md).
+- Processes + Performance + Network shell; live `SysinfoSource` on desktop per [Plan.md](Plan.md).
 
 ## Skills
 

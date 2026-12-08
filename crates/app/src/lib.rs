@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use rune::{AppSpec, TextEdit, Tx, WakeKey};
 use telemetry::{
-    ClassFilter, HostSample, MockSource, SortColumn, SortDir, TelemetrySource,
+    ClassFilter, HostSample, LiveSource, SortColumn, SortDir, TelemetrySource,
 };
 
 pub use view::view;
@@ -15,8 +15,17 @@ pub use view::view;
 pub const TITLE: &str = "Rektor";
 const SAMPLE_WAKE: WakeKey = WakeKey::new(1);
 
+/// Selected Performance subsystem card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PerfFocus {
+    Cpu,
+    Memory,
+    Gpu,
+    Network,
+}
+
 pub struct State {
-    /// Sidebar section index (0 = Processes).
+    /// Sidebar section index (0 = Processes, 1 = Performance, 3 = Network).
     pub section: usize,
     pub query: TextEdit,
     pub class_filter: ClassFilter,
@@ -26,14 +35,23 @@ pub struct State {
     pub paused: bool,
     pub inspector_open: bool,
     pub sample: HostSample,
-    pub source: MockSource,
+    pub source: LiveSource,
+    pub perf_focus: PerfFocus,
+    pub selected_iface: Option<String>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        let source = MockSource::new();
+        // Headless tests keep deterministic mock rows (e.g. pid 48210).
+        Self::with_source(LiveSource::mock())
+    }
+}
+
+impl State {
+    pub fn with_source(source: LiveSource) -> Self {
         let sample = source.peek();
         let selected_pid = sample.processes.first().map(|p| p.pid);
+        let selected_iface = sample.interfaces.first().map(|i| i.name.clone());
         Self {
             section: 0,
             query: TextEdit::default(),
@@ -45,11 +63,15 @@ impl Default for State {
             inspector_open: true,
             sample,
             source,
+            perf_focus: PerfFocus::Cpu,
+            selected_iface,
         }
     }
-}
 
-impl State {
+    pub fn with_sysinfo() -> Self {
+        Self::with_source(LiveSource::sysinfo())
+    }
+
     pub fn end_selected_task(&mut self) {
         let Some(pid) = self.selected_pid else {
             return;
@@ -81,6 +103,13 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
             s.selected_pid = s.sample.processes.first().map(|p| p.pid);
         }
     }
+    if let Some(name) = s.selected_iface.clone() {
+        if s.sample.iface(&name).is_none() {
+            s.selected_iface = s.sample.interfaces.first().map(|i| i.name.clone());
+        }
+    } else if s.selected_iface.is_none() {
+        s.selected_iface = s.sample.interfaces.first().map(|i| i.name.clone());
+    }
     true
 }
 
@@ -89,7 +118,7 @@ pub fn desktop_spec() -> AppSpec<State> {
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
         poll: Some(poll),
-        ..AppSpec::new(TITLE, (1280.0, 800.0), State::default, view::view)
+        ..AppSpec::new(TITLE, (1280.0, 800.0), State::with_sysinfo, view::view)
     }
 }
 
@@ -187,5 +216,51 @@ mod tests {
         let mut tx = Tx::default();
         assert!(!poll(&mut rt.state, 1.0, &mut tx));
         assert_eq!(rt.state.sample.cpu, before);
+    }
+
+    #[test]
+    fn performance_section_keys_exist() {
+        let mut rt = runtime();
+        rt.state.section = 1;
+        rt.frame(0.0);
+        for key in [
+            "nav-performance",
+            "perf-card-cpu",
+            "perf-chart",
+            "perf-hardware",
+            "live-badge",
+            "pause",
+        ] {
+            assert!(rt.find(key).is_some(), "missing key {key}");
+        }
+    }
+
+    #[test]
+    fn network_section_keys_exist() {
+        let mut rt = runtime();
+        rt.state.section = 3;
+        rt.frame(0.0);
+        for key in [
+            "nav-network",
+            "iface-enp5s0",
+            "net-chart",
+            "net-summary",
+            "net-talkers",
+        ] {
+            assert!(rt.find(key).is_some(), "missing key {key}");
+        }
+    }
+
+    #[test]
+    fn perf_card_switches_focus() {
+        let mut rt = runtime();
+        rt.state.section = 1;
+        rt.frame(0.0);
+        assert_eq!(rt.state.perf_focus, PerfFocus::Cpu);
+        let (x, y) = rt.find("perf-card-memory").expect("perf-card-memory");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.perf_focus, PerfFocus::Memory);
     }
 }
