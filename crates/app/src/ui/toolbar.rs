@@ -1,6 +1,6 @@
 //! Shell toolbars: Processes filters plus shared sampling controls.
 
-use rune::{El, Spring, TextStyle, el, row, spacer, text};
+use rune::{El, HelpKey, Spring, TextStyle, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 use telemetry::{ClassFilter, ProcessClass, ServiceFilter, StartupFilter};
 
@@ -44,19 +44,32 @@ fn live_badge(s: &State, k: &Kit) -> El {
 }
 
 fn pause_button(s: &State, k: &Kit) -> El {
-    Button::new(if s.paused { "Resume" } else { "Pause Telemetry" }).on_press(|s: &mut State| s.paused = !s.paused).build(k).key("pause")
+    Button::new(if s.paused { "Resume" } else { "Pause Telemetry" })
+        .on_press(|s: &mut State| s.paused = !s.paused)
+        .build(k)
+        .key("pause")
+        .help(if s.paused { "Resume telemetry" } else { "Pause telemetry" })
+        .help_keys(["Space"])
 }
 
-pub fn processes_toolbar(s: &State, k: &Kit) -> El {
-    let search = TextInput::new(&s.query)
-        .placeholder("Filter by name, PID, or cmd")
-        .label("Search processes")
+fn search_field(s: &State, k: &Kit, placeholder: &str, label: &str) -> El {
+    TextInput::new(&s.query)
+        .placeholder(placeholder)
+        .label(label)
         .leading_icon(k.glyph.search)
         .width(Some(280.0))
         .height(32.0)
         .on_edit(|s: &mut State| &mut s.query)
         .build(k)
-        .key("search");
+        .key("search")
+        .help("Focus filter")
+        .help_keys(["/"])
+        .help_row("Focus filter")
+        .help_keys([HelpKey::cmd(), HelpKey::text("K")])
+}
+
+pub fn processes_toolbar(s: &State, k: &Kit) -> El {
+    let search = search_field(s, k, "Filter by name, PID, or cmd", "Search processes");
 
     let chips = row()
         .key("filter-chips")
@@ -96,7 +109,9 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .disabled(s.selected_pid.is_none())
         .on_press(|s: &mut State| s.request_end_selected_task())
         .build(k)
-        .key("end-task");
+        .key("end-task")
+        .help("End the selected process")
+        .help_keys(["Delete"]);
 
     row()
         .key("toolbar")
@@ -164,15 +179,7 @@ fn service_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Service
 }
 
 pub fn startup_toolbar(s: &State, k: &Kit) -> El {
-    let search = TextInput::new(&s.query)
-        .placeholder("Filter by name, command, or location")
-        .label("Search startup apps")
-        .leading_icon(k.glyph.search)
-        .width(Some(280.0))
-        .height(32.0)
-        .on_edit(|s: &mut State| &mut s.query)
-        .build(k)
-        .key("search");
+    let search = search_field(s, k, "Filter by name, command, or location", "Search startup apps");
 
     let chips = row()
         .key("startup-filter-chips")
@@ -198,15 +205,7 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
 }
 
 pub fn services_toolbar(s: &State, k: &Kit) -> El {
-    let search = TextInput::new(&s.query)
-        .placeholder("Filter by name or description")
-        .label("Search services")
-        .leading_icon(k.glyph.search)
-        .width(Some(280.0))
-        .height(32.0)
-        .on_edit(|s: &mut State| &mut s.query)
-        .build(k)
-        .key("search");
+    let search = search_field(s, k, "Filter by name or description", "Search services");
 
     let chips = row()
         .key("service-filter-chips")

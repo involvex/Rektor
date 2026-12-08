@@ -5,7 +5,7 @@ mod view;
 
 use std::time::Duration;
 
-use rune::{AppSpec, TextEdit, Tx, WakeKey};
+use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey};
 use telemetry::{
     ClassFilter, HostSample, LiveSource, ServiceActionOutcome, ServiceFilter, SortColumn, SortDir, StartupFilter, TelemetrySource,
     visible_rows,
@@ -14,8 +14,15 @@ use telemetry::{
 pub use view::view;
 
 pub const TITLE: &str = "Rektor";
+/// Sidebar sections: 0 Processes … 6 Settings (digits 1–7).
+pub const SECTION_COUNT: usize = 7;
 const SAMPLE_WAKE: WakeKey = WakeKey::new(1);
 const SERVICE_TOAST_SECS: f64 = 4.0;
+
+/// Sections that show a toolbar search field (Processes, Startup Apps, Services).
+pub fn section_has_search(section: usize) -> bool {
+    matches!(section, 0 | 4 | 5)
+}
 
 /// Selected Performance subsystem card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,6 +184,78 @@ impl State {
             self.sort_dir = SortDir::Desc;
         }
     }
+
+    pub fn clear_filter(&mut self) {
+        self.query.clear();
+    }
+}
+
+/// Window-wide keymap (`App::on_key_capture`): hears keys before focus.
+///
+/// - `1`–`7` — jump to sidebar sections (skipped while a text field has focus)
+/// - `/` — focus search when the section has one (skipped while typing)
+/// - Ctrl/Cmd+K — focus search (always; switches to Processes when needed)
+/// - Space — pause / resume (skipped while typing)
+/// - Escape — close End Task dialog, else clear the filter when non-empty
+/// - Delete — open End Task confirm on Processes (skipped while typing)
+pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.is_command('k') {
+        focus_search(s, tx);
+        return true;
+    }
+
+    match &ev.key {
+        Key::Escape => {
+            if s.end_task_confirm {
+                s.cancel_end_task();
+                return true;
+            }
+            if !s.query.text.is_empty() {
+                s.clear_filter();
+                return true;
+            }
+            false
+        }
+        Key::Delete if !tx.text_focused() => {
+            if s.section == 0 {
+                s.request_end_selected_task();
+                return s.end_task_confirm;
+            }
+            false
+        }
+        Key::Text(t) if !tx.text_focused() => match t.as_str() {
+            " " => {
+                s.paused = !s.paused;
+                true
+            }
+            "/" => {
+                if section_has_search(s.section) {
+                    tx.focus("search", true);
+                    true
+                } else {
+                    false
+                }
+            }
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" => {
+                let index = t.as_bytes()[0].wrapping_sub(b'1') as usize;
+                if index < SECTION_COUNT {
+                    s.section = index;
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn focus_search(s: &mut State, tx: &mut Tx) {
+    if !section_has_search(s.section) {
+        s.section = 0;
+    }
+    tx.focus("search", true);
 }
 
 fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) -> ServiceToast {
@@ -276,6 +355,8 @@ pub fn desktop_spec() -> AppSpec<State> {
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
         poll: Some(poll),
+        // Headless / tooling without App::on_key_capture still get unfocused shortcuts.
+        on_key: Some(on_key_capture),
         ..AppSpec::new(TITLE, (1280.0, 800.0), State::with_sysinfo, view::view)
     }
 }
@@ -285,11 +366,19 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-    use rune::{Env, Runtime};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
     use telemetry::ProcessClass;
 
     fn runtime() -> Runtime<State> {
-        Runtime::new(State::default(), view::view, (1280.0, 800.0), Env::new(true, 2.0))
+        let mut rt = Runtime::new(State::default(), view::view, (1280.0, 800.0), Env::new(true, 2.0));
+        // Mirror AppSpec::on_key so unfocused rt.key shortcuts work in headless tests.
+        rt.on_key = Some(on_key_capture);
+        rt
+    }
+
+    fn press(rt: &mut Runtime<State>, key: Key) {
+        rt.key(KeyEvent { key, mods: Mods::default() });
+        rt.frame(1.0 / 60.0);
     }
 
     #[test]
@@ -407,8 +496,6 @@ mod tests {
 
     #[test]
     fn end_task_escape_cancels() {
-        use rune::{Key, KeyEvent, Mods};
-
         let mut rt = runtime();
         rt.state.selected_pid = Some(48210);
         rt.frame(0.0);
@@ -417,10 +504,105 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert!(rt.state.end_task_confirm);
-        rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+        // Capture-path Escape (same as App::on_key_capture on desktop).
+        rt.update(|s, tx| {
+            assert!(on_key_capture(s, &KeyEvent { key: Key::Escape, mods: Mods::default() }, tx));
+        });
         rt.frame(1.0 / 60.0);
         assert!(!rt.state.end_task_confirm);
         assert!(rt.state.sample.process(48210).is_some());
+    }
+
+    #[test]
+    fn digit_keys_switch_sections() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        press(&mut rt, Key::Text("5".into()));
+        assert_eq!(rt.state.section, 4);
+        press(&mut rt, Key::Text("7".into()));
+        assert_eq!(rt.state.section, 6);
+        assert!(rt.find("settings-shortcuts").is_some());
+        press(&mut rt, Key::Text("1".into()));
+        assert_eq!(rt.state.section, 0);
+    }
+
+    #[test]
+    fn space_toggles_pause_when_unfocused() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(!rt.state.paused);
+        press(&mut rt, Key::Text(" ".into()));
+        assert!(rt.state.paused);
+        press(&mut rt, Key::Text(" ".into()));
+        assert!(!rt.state.paused);
+    }
+
+    fn focused_key(rt: &Runtime<State>) -> Option<String> {
+        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
+    }
+
+    #[test]
+    fn slash_and_cmd_k_focus_search() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        press(&mut rt, Key::Text("/".into()));
+        // TextInput's focusable child is keyed "input" under the "search" wrapper.
+        assert_eq!(focused_key(&rt).as_deref(), Some("input"));
+        rt.update(|_, tx| assert!(tx.focus_within("search") || tx.focused() == Some("input")));
+
+        rt.state.section = 1;
+        rt.frame(0.0);
+        rt.update(|s, tx| {
+            assert!(on_key_capture(
+                s,
+                &KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } },
+                tx
+            ));
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.section, 0, "Cmd/Ctrl+K jumps to Processes when the section has no search");
+        assert_eq!(focused_key(&rt).as_deref(), Some("input"));
+    }
+
+    #[test]
+    fn escape_clears_filter() {
+        let mut rt = runtime();
+        rt.state.query.replace_text("chrome");
+        rt.frame(0.0);
+        rt.update(|s, tx| {
+            assert!(on_key_capture(s, &KeyEvent { key: Key::Escape, mods: Mods::default() }, tx));
+        });
+        assert!(rt.state.query.text.is_empty());
+    }
+
+    #[test]
+    fn delete_opens_end_task_confirm() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        press(&mut rt, Key::Delete);
+        assert!(rt.state.end_task_confirm);
+        assert!(rt.find("end-task-confirm").is_some());
+    }
+
+    #[test]
+    fn shortcuts_skipped_while_text_focused() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        let (x, y) = rt.find("search").expect("search");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.update(|s, tx| {
+            assert!(tx.text_focused(), "search field should be focused");
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Text("2".into()), mods: Mods::default() }, tx));
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() }, tx));
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Delete, mods: Mods::default() }, tx));
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Text("/".into()), mods: Mods::default() }, tx));
+        });
+        assert_eq!(rt.state.section, 0);
+        assert!(!rt.state.paused);
+        assert!(!rt.state.end_task_confirm);
     }
 
     #[test]
@@ -624,6 +806,8 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.section, 6);
         assert!(rt.find("settings-sampling").is_some());
+        assert!(rt.find("settings-shortcuts").is_some());
+        assert!(rt.find("settings-shortcut-0").is_some());
         assert!(rt.find("settings-interval-1").is_some());
         assert_eq!(rt.state.sample_secs, 1.0);
 

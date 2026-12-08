@@ -1,7 +1,7 @@
-//! Settings workspace: sample interval, pause, and read-only backend notes.
+//! Settings workspace: sample interval, pause, shortcuts, and read-only backend notes.
 
 use rune::{El, Spring, TextStyle, col, el, row, text};
-use rune_kit::{Button, Kit};
+use rune_kit::{Button, Keybind, Kit};
 
 use crate::State;
 
@@ -12,6 +12,22 @@ const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2)
 const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
+
+/// Keyboard shortcut rows shown in Settings (action, keycap labels).
+const SHORTCUTS: &[(&str, &[&str])] = &[
+    ("Processes", &["1"]),
+    ("Performance", &["2"]),
+    ("GPU & NPU", &["3"]),
+    ("Network", &["4"]),
+    ("Startup Apps", &["5"]),
+    ("Services", &["6"]),
+    ("Settings", &["7"]),
+    ("Focus search", &["/"]),
+    ("Focus search", &["Ctrl", "K"]),
+    ("Pause / Resume", &["Space"]),
+    ("Clear filter / close dialog", &["Esc"]),
+    ("End Task confirm", &["Delete"]),
+];
 
 fn settings_card(k: &Kit, key: &str, title: &str, body: El) -> El {
     col()
@@ -51,6 +67,16 @@ fn info_row(k: &Kit, label: &str, value: String) -> El {
         .child(text(value).font(FONT_MONO).color(k.c.text_base))
 }
 
+fn shortcut_row(k: &Kit, action: &str, keys: &[&str], index: usize) -> El {
+    row()
+        .key(format!("settings-shortcut-{index}"))
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(text(action).font(FONT_UI).color(k.c.text_muted).grow(1.0))
+        .child(Keybind::new(keys).build(k))
+}
+
 pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let interval = row()
         .key("settings-intervals")
@@ -63,7 +89,9 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let pause = Button::new(if s.paused { "Resume Telemetry" } else { "Pause Telemetry" })
         .on_press(|s: &mut State| s.paused = !s.paused)
         .build(k)
-        .key("settings-pause");
+        .key("settings-pause")
+        .help(if s.paused { "Resume telemetry" } else { "Pause telemetry" })
+        .help_keys(["Space"]);
 
     let sampling_body = col()
         .w_full()
@@ -87,6 +115,14 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(text("Low — under 300 ms CPU and under 300 KB disk").font(FONT_UI).color(k.c.text_muted))
         .child(text("Not measured (—) when StartupInfo is unread or the entry has not run yet.").font(FONT_UI).color(k.c.text_muted));
 
+    let mut shortcuts_body = col()
+        .w_full()
+        .gap(8.0)
+        .child(text("Window-wide shortcuts. Typing in a filter leaves digit, Space, /, and Delete alone.").font(FONT_UI).color(k.c.text_muted));
+    for (i, (action, keys)) in SHORTCUTS.iter().enumerate() {
+        shortcuts_body = shortcuts_body.child(shortcut_row(k, action, keys, i));
+    }
+
     col()
         .key("content")
         .grow(1.0)
@@ -97,6 +133,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .fill(k.c.layer_01)
         .child(text("Settings").font(FONT_UI_SEMI).color(k.c.text_base))
         .child(settings_card(k, "settings-sampling", "Sampling", sampling_body))
+        .child(settings_card(k, "settings-shortcuts", "Keyboard shortcuts", shortcuts_body))
         .child(settings_card(k, "settings-backend", "Telemetry", backend_body))
         .child(settings_card(k, "settings-impact", "Startup impact bands", impact_body))
         .child(el().grow(1.0))

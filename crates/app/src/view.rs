@@ -28,6 +28,7 @@ const NAV: &[(&str, &str)] = &[
 
 fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_base.alpha(0.0) };
+    let digit = char::from_digit((index as u32) + 1, 10).unwrap_or('?');
     row()
         .key(key)
         .w_full()
@@ -39,6 +40,8 @@ fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El
         .fill(bg)
         .motion(NAV_SPRING)
         .on_press(move |s: &mut State| s.section = index)
+        .help(label)
+        .help_keys([digit.to_string()])
         .child(el().size(8.0, 8.0).radius(4.0).fill(if selected { k.c.bg_accent } else { k.c.border_base }))
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(if selected {
             k.c.text_base
