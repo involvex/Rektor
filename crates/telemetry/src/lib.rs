@@ -12,8 +12,8 @@ mod startup;
 mod sysinfo_source;
 
 pub use services::{
-    ServiceFilter, ServiceRow, ServiceStartType, ServiceStatus, collect_services, filter_services, seed_services, set_service_enabled,
-    start_service, stop_service,
+    ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceStartType, ServiceStatus, collect_services, filter_services,
+    map_scm_error_code, seed_services, set_service_enabled, start_service, stop_service,
 };
 pub use startup::{
     StartupApp, StartupFilter, StartupImpact, StartupMeasure, apply_startup_impact, classify_startup_impact, collect_startup_apps,
@@ -174,9 +174,9 @@ impl SortDir {
 pub trait TelemetrySource {
     fn sample(&mut self, dt_secs: f32) -> HostSample;
     fn end_task(&mut self, pid: u32);
-    fn start_service(&mut self, name: &str);
-    fn stop_service(&mut self, name: &str);
-    fn enable_service(&mut self, name: &str, enabled: bool);
+    fn start_service(&mut self, name: &str) -> ServiceActionOutcome;
+    fn stop_service(&mut self, name: &str) -> ServiceActionOutcome;
+    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome;
 }
 
 /// Runtime switch between mock and live backends.
@@ -225,21 +225,21 @@ impl TelemetrySource for LiveSource {
         }
     }
 
-    fn start_service(&mut self, name: &str) {
+    fn start_service(&mut self, name: &str) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) => s.start_service(name),
             Self::Sysinfo(s) => s.start_service(name),
         }
     }
 
-    fn stop_service(&mut self, name: &str) {
+    fn stop_service(&mut self, name: &str) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) => s.stop_service(name),
             Self::Sysinfo(s) => s.stop_service(name),
         }
     }
 
-    fn enable_service(&mut self, name: &str, enabled: bool) {
+    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) => s.enable_service(name, enabled),
             Self::Sysinfo(s) => s.enable_service(name, enabled),
@@ -380,28 +380,34 @@ impl TelemetrySource for MockSource {
         self.processes.retain(|p| p.pid != pid);
     }
 
-    fn start_service(&mut self, name: &str) {
+    fn start_service(&mut self, name: &str) -> ServiceActionOutcome {
         if let Some(svc) = self.services.iter_mut().find(|s| s.name == name)
             && (svc.status == ServiceStatus::Stopped || svc.status == ServiceStatus::Paused)
         {
             svc.status = ServiceStatus::Running;
             svc.pid = Some(9_000 + (self.tick as u32 % 1_000));
+            return ServiceActionOutcome::Ok;
         }
+        ServiceActionOutcome::Failed
     }
 
-    fn stop_service(&mut self, name: &str) {
+    fn stop_service(&mut self, name: &str) -> ServiceActionOutcome {
         if let Some(svc) = self.services.iter_mut().find(|s| s.name == name)
             && (svc.status == ServiceStatus::Running || svc.status == ServiceStatus::Paused)
         {
             svc.status = ServiceStatus::Stopped;
             svc.pid = None;
+            return ServiceActionOutcome::Ok;
         }
+        ServiceActionOutcome::Failed
     }
 
-    fn enable_service(&mut self, name: &str, enabled: bool) {
+    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
         if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
             svc.start_type = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
+            return ServiceActionOutcome::Ok;
         }
+        ServiceActionOutcome::Failed
     }
 }
 
@@ -741,12 +747,15 @@ mod tests {
     #[test]
     fn mock_service_start_stop_enable() {
         let mut src = MockSource::new();
-        src.start_service("Fax");
+        assert_eq!(src.start_service("Fax"), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().service("Fax").map(|s| s.status), Some(ServiceStatus::Running));
-        src.stop_service("Fax");
+        assert_eq!(src.start_service("Fax"), ServiceActionOutcome::Failed);
+        assert_eq!(src.stop_service("Fax"), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().service("Fax").map(|s| s.status), Some(ServiceStatus::Stopped));
-        src.enable_service("RemoteRegistry", true);
+        assert_eq!(src.stop_service("Fax"), ServiceActionOutcome::Failed);
+        assert_eq!(src.enable_service("RemoteRegistry", true), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().service("RemoteRegistry").map(|s| s.start_type), Some(ServiceStartType::Automatic));
+        assert_eq!(src.enable_service("missing-svc", true), ServiceActionOutcome::Failed);
     }
 
     #[test]

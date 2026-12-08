@@ -38,7 +38,7 @@
 - Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
-- Service Start/Stop/Enable call SCM (`StartServiceW` / `ControlService` / `ChangeServiceConfigW`); MockSource mutates seeded rows. Enable sets startup type to Automatic (may need elevation on live hosts).
+- Service Start/Stop/Enable call SCM (`StartServiceW` / `ControlService` / `ChangeServiceConfigW`) and return `ServiceActionOutcome`; MockSource mutates seeded rows. UI shows a rune-kit Toast (success / elevation / unsupported / failed) and refreshes lists only on `Ok`. Enable sets startup type to Automatic (may need elevation on live hosts).
 - Settings owns `sample_secs` (0.5 / 1.0 / 2.0) and pause; the live badge reads the same interval.
 - Sparkline axis labels use `history_ago_label(sample_secs)` (`HISTORY_LEN` × interval → 16s/32s/64s). Network charts are host throughput. Live `ProcessRow::fds` is `None` (UI shows `—`); NPU stays "Not sampled".
 - Live startup impact uses Microsoft bands from WDI `StartupInfo` XML when that folder is readable; otherwise `—` / NotMeasured. Mock seeds keep High/Medium/Low for tests.

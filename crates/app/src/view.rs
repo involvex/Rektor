@@ -1,7 +1,7 @@
 //! Hot-patchable shell. Prefer editing function bodies under `rune dev`.
 
 use rune::{Cx, El, Spring, TextStyle, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, Kit, WindowTitlebar, root};
+use rune_kit::{Button, ButtonVariant, Dialog, Kit, Toast, ToastRegion, WindowTitlebar, root};
 
 use crate::State;
 use crate::ui::{
@@ -63,16 +63,7 @@ fn processes_workspace(s: &State, k: &Kit) -> El {
 
     // grow+min_w so the pane shares the body row with the fixed sidebar instead of
     // requesting full window width and clipping the right edge.
-    col()
-        .key("content")
-        .grow(1.0)
-        .h_full()
-        .padding(12.0)
-        .gap(12.0)
-        .min_w(0.0)
-        .fill(k.c.layer_01)
-        .child(metric_strip(s, k))
-        .child(split)
+    col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01).child(metric_strip(s, k)).child(split)
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -140,7 +131,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .unwrap_or_else(|| "End the selected process? This cannot be undone.".into());
     let footer = row()
         .gap(8.0)
-        .child(Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.cancel_end_task()).build(k).key("end-task-cancel"))
+        .child(
+            Button::new("Cancel")
+                .variant(ButtonVariant::Ghost)
+                .on_press(|s: &mut State| s.cancel_end_task())
+                .build(k)
+                .key("end-task-cancel"),
+        )
         .child(
             Button::new("End Task")
                 .variant(ButtonVariant::Danger)
@@ -155,6 +152,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_close(|s: &mut State| s.cancel_end_task())
         .footer(footer)
         .build(k, &mut layer);
+
+    if let Some(toast) = s.service_toast.as_ref() {
+        let mut t = Toast::new("service-toast", toast.title.clone()).description(toast.description.clone()).on_close(|s: &mut State| {
+            s.dismiss_service_toast();
+        });
+        if toast.is_error {
+            t = t.role("alert");
+        }
+        layer.push(ToastRegion::new().toast(t.build(k)).build(k));
+    }
 
     root(shell, layer)
 }

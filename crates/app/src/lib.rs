@@ -7,13 +7,15 @@ use std::time::Duration;
 
 use rune::{AppSpec, TextEdit, Tx, WakeKey};
 use telemetry::{
-    ClassFilter, HostSample, LiveSource, ServiceFilter, SortColumn, SortDir, StartupFilter, TelemetrySource, visible_rows,
+    ClassFilter, HostSample, LiveSource, ServiceActionOutcome, ServiceFilter, SortColumn, SortDir, StartupFilter, TelemetrySource,
+    visible_rows,
 };
 
 pub use view::view;
 
 pub const TITLE: &str = "Rektor";
 const SAMPLE_WAKE: WakeKey = WakeKey::new(1);
+const SERVICE_TOAST_SECS: f64 = 4.0;
 
 /// Selected Performance subsystem card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +24,16 @@ pub enum PerfFocus {
     Memory,
     Gpu,
     Network,
+}
+
+/// Transient Toast payload for a service Start / Stop / Enable result.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServiceToast {
+    pub title: String,
+    pub description: String,
+    pub is_error: bool,
+    /// Absolute clock deadline; stamped on the first poll after show.
+    pub until: Option<f64>,
 }
 
 pub struct State {
@@ -46,6 +58,8 @@ pub struct State {
     pub service_filter: ServiceFilter,
     pub selected_startup: Option<String>,
     pub selected_service: Option<String>,
+    /// Latest service action Toast (success or failure).
+    pub service_toast: Option<ServiceToast>,
 }
 
 impl Default for State {
@@ -81,6 +95,7 @@ impl State {
             service_filter: ServiceFilter::All,
             selected_startup,
             selected_service,
+            service_toast: None,
         }
     }
 
@@ -106,37 +121,52 @@ impl State {
             return;
         };
         let rows = visible_rows(&self.sample.processes, &self.query.text, self.class_filter, self.sort, self.sort_dir);
-        let next_pid = rows.iter().position(|p| p.pid == pid).and_then(|i| {
-            rows.get(i + 1).or_else(|| if i > 0 { rows.get(i - 1) } else { None }).map(|p| p.pid)
-        });
+        let next_pid = rows
+            .iter()
+            .position(|p| p.pid == pid)
+            .and_then(|i| rows.get(i + 1).or_else(|| if i > 0 { rows.get(i - 1) } else { None }).map(|p| p.pid));
         self.source.end_task(pid);
         self.sample = self.source.peek();
         self.selected_pid = next_pid.filter(|&p| self.sample.process(p).is_some()).or_else(|| self.sample.processes.first().map(|p| p.pid));
         self.end_task_confirm = false;
     }
 
+    pub fn dismiss_service_toast(&mut self) {
+        self.service_toast = None;
+    }
+
     pub fn start_selected_service(&mut self) {
         let Some(name) = self.selected_service.clone() else {
             return;
         };
-        self.source.start_service(&name);
-        self.sample = self.source.peek();
+        let outcome = self.source.start_service(&name);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+        }
+        self.service_toast = Some(service_toast_for("start", &name, outcome));
     }
 
     pub fn stop_selected_service(&mut self) {
         let Some(name) = self.selected_service.clone() else {
             return;
         };
-        self.source.stop_service(&name);
-        self.sample = self.source.peek();
+        let outcome = self.source.stop_service(&name);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+        }
+        self.service_toast = Some(service_toast_for("stop", &name, outcome));
     }
 
     pub fn enable_selected_service(&mut self, enabled: bool) {
         let Some(name) = self.selected_service.clone() else {
             return;
         };
-        self.source.enable_service(&name, enabled);
-        self.sample = self.source.peek();
+        let outcome = self.source.enable_service(&name, enabled);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+        }
+        let action = if enabled { "enable" } else { "disable" };
+        self.service_toast = Some(service_toast_for(action, &name, outcome));
     }
 
     pub fn set_sort(&mut self, col: SortColumn) {
@@ -149,8 +179,63 @@ impl State {
     }
 }
 
+fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) -> ServiceToast {
+    match outcome {
+        ServiceActionOutcome::Ok => {
+            let (title, description) = match action {
+                "start" => (format!("Started {name}"), "Service is now Running.".into()),
+                "stop" => (format!("Stopped {name}"), "Service is now Stopped.".into()),
+                "enable" => (format!("Enabled {name}"), "Startup type set to Automatic.".into()),
+                "disable" => (format!("Disabled {name}"), "Startup type set to Disabled.".into()),
+                _ => (format!("Updated {name}"), "Service change applied.".into()),
+            };
+            ServiceToast { title, description, is_error: false, until: None }
+        }
+        ServiceActionOutcome::ElevationRequired => ServiceToast {
+            title: "Needs elevation".into(),
+            description: format!("Could not {action} {name}. Re-run Rektor as Administrator."),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Unsupported => ServiceToast {
+            title: "Windows only".into(),
+            description: "Service control is unavailable on this platform.".into(),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Failed => {
+            let verb = match action {
+                "start" => "start",
+                "stop" => "stop",
+                "enable" => "enable",
+                "disable" => "disable",
+                _ => "update",
+            };
+            ServiceToast {
+                title: format!("Could not {verb} {name}"),
+                description: "The service action failed.".into(),
+                is_error: true,
+                until: None,
+            }
+        }
+    }
+}
+
 /// Live sampling poll: interval from Settings (`sample_secs`), skipped while paused.
-pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
+    let toast_expired = match s.service_toast.as_mut() {
+        Some(toast) => match toast.until {
+            None => {
+                toast.until = Some(t + SERVICE_TOAST_SECS);
+                false
+            }
+            Some(until) => t >= until,
+        },
+        None => false,
+    };
+    if toast_expired {
+        s.service_toast = None;
+    }
     let secs = s.sample_secs.clamp(0.5, 2.0);
     tx.wake_after_key(SAMPLE_WAKE, Duration::from_secs_f64(secs));
     if s.paused {
@@ -299,16 +384,12 @@ mod tests {
 
         let mut rt = runtime();
         rt.state.selected_pid = Some(48210);
-        let before = visible_rows(
-            &rt.state.sample.processes,
-            &rt.state.query.text,
-            rt.state.class_filter,
-            rt.state.sort,
-            rt.state.sort_dir,
-        );
-        let expected_next = before.iter().position(|p| p.pid == 48210).and_then(|i| {
-            before.get(i + 1).or_else(|| if i > 0 { before.get(i - 1) } else { None }).map(|p| p.pid)
-        });
+        let before =
+            visible_rows(&rt.state.sample.processes, &rt.state.query.text, rt.state.class_filter, rt.state.sort, rt.state.sort_dir);
+        let expected_next = before
+            .iter()
+            .position(|p| p.pid == 48210)
+            .and_then(|i| before.get(i + 1).or_else(|| if i > 0 { before.get(i - 1) } else { None }).map(|p| p.pid));
         rt.frame(0.0);
         let (x, y) = rt.find("end-task").expect("end-task");
         rt.pointer_down(x, y);
@@ -473,12 +554,19 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.sample.service("Fax").map(|s| s.status), Some(ServiceStatus::Running));
+        let toast = rt.state.service_toast.as_ref().expect("success toast");
+        assert!(!toast.is_error);
+        assert!(toast.title.contains("Started"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("service-toast").is_some());
 
         let (x, y) = rt.find("service-stop").expect("service-stop");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.sample.service("Fax").map(|s| s.status), Some(ServiceStatus::Stopped));
+        assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Stopped")));
 
         rt.state.selected_service = Some("RemoteRegistry".into());
         rt.frame(1.0 / 60.0);
@@ -487,6 +575,43 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.sample.service("RemoteRegistry").map(|s| s.start_type), Some(ServiceStartType::Automatic));
+        assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Enabled")));
+    }
+
+    #[test]
+    fn service_action_failure_shows_error_toast_without_mutating() {
+        use telemetry::ServiceStatus;
+
+        let mut rt = runtime();
+        rt.state.section = 5;
+        rt.state.selected_service = Some("Spooler".into());
+        rt.frame(0.0);
+        assert_eq!(rt.state.sample.service("Spooler").map(|s| s.status), Some(ServiceStatus::Running));
+
+        // Start is gated off for Running services, so call State directly for a failed outcome.
+        rt.state.start_selected_service();
+        assert_eq!(rt.state.sample.service("Spooler").map(|s| s.status), Some(ServiceStatus::Running));
+        let toast = rt.state.service_toast.as_ref().expect("failure toast");
+        assert!(toast.is_error);
+        assert!(toast.title.contains("Could not start"));
+
+        // Toast enters with a bottom-edge transition; settle before asserting the key.
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("service-toast").is_some());
+    }
+
+    #[test]
+    fn service_toast_auto_dismisses_on_poll() {
+        let mut rt = runtime();
+        rt.state.service_toast =
+            Some(ServiceToast { title: "Started Fax".into(), description: "Service is now Running.".into(), is_error: false, until: None });
+        let mut tx = Tx::default();
+        assert!(poll(&mut rt.state, 1.0, &mut tx));
+        assert_eq!(rt.state.service_toast.as_ref().and_then(|t| t.until), Some(1.0 + SERVICE_TOAST_SECS));
+        assert!(poll(&mut rt.state, 1.0 + SERVICE_TOAST_SECS, &mut tx));
+        assert!(rt.state.service_toast.is_none());
     }
 
     #[test]

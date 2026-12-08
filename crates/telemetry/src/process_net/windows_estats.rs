@@ -33,8 +33,7 @@ pub fn cumulative_bytes_by_pid() -> Option<HashMap<u32, u64>> {
         let rw_bytes =
             unsafe { std::slice::from_raw_parts((&rw as *const TCP_ESTATS_DATA_RW_v0).cast::<u8>(), size_of::<TCP_ESTATS_DATA_RW_v0>()) };
         // SAFETY: lh mirrors a live TCP row; rw_bytes is a valid RW buffer for EstatsData.
-        let _enable_status =
-            unsafe { SetPerTcpConnectionEStats(&lh, TcpConnectionEstatsData, rw_bytes, 0, 0) };
+        let _enable_status = unsafe { SetPerTcpConnectionEStats(&lh, TcpConnectionEstatsData, rw_bytes, 0, 0) };
 
         let mut rod = TCP_ESTATS_DATA_ROD_v0::default();
         // SAFETY: rod out-buffer is sized for TCP_ESTATS_DATA_ROD_v0 and lives for the call.
