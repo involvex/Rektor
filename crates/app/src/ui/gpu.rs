@@ -2,9 +2,10 @@
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, format_bytes, format_pct, history_ago_label};
+use telemetry::{HISTORY_LEN, Provenance, format_bytes, format_pct, history_ago_label};
 
 use crate::State;
+use crate::ui::provenance::provenance_footer;
 
 const RADIUS: f32 = 6.0;
 const ROW_H: f32 = 34.0;
@@ -186,7 +187,8 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         .child(detail_row(k, "VRAM used", format_bytes(sample.gpu_memory_used), false))
         .child(detail_row(k, "VRAM total", format_bytes(sample.gpu_memory_total), false))
         .child(detail_row(k, "Hostname", sample.hostname.clone(), false))
-        .child(detail_row(k, "Source", "sysinfo Gpus + PDH engines".into(), false));
+        .child(detail_row(k, "Host source", "sysinfo Gpus".into(), false))
+        .child(detail_row(k, "Per-process", sample.process_gpu_provenance.as_str().into(), false));
 
     let mut consumers: Vec<_> = sample.processes.iter().filter(|p| p.gpu > 0.05).collect();
     consumers.sort_by(|a, b| b.gpu.partial_cmp(&a.gpu).unwrap_or(std::cmp::Ordering::Equal));
@@ -194,9 +196,20 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
 
     let mut list = col().key("gpu-consumer-list").w_full();
     if consumers.is_empty() {
-        list = list.child(row().key("gpu-consumer-empty").w_full().h(48.0).px(10.0).center_y().child(
-            text("No per-process GPU engines reporting yet (PDH settles after a sample or two).").font(FONT_MONO_SM).color(k.c.text_muted),
-        ));
+        let empty_msg = match sample.process_gpu_provenance {
+            Provenance::Estimated => "PDH warm-up — waiting for GPU Engine counters.",
+            Provenance::Unavailable => "No per-process GPU engines available on this host.",
+            Provenance::Measured => "No busy GPU engines this sample.",
+        };
+        list = list.child(
+            row()
+                .key("gpu-consumer-empty")
+                .w_full()
+                .h(48.0)
+                .px(10.0)
+                .center_y()
+                .child(text(empty_msg).font(FONT_MONO_SM).color(k.c.text_muted)),
+        );
     } else {
         for p in consumers {
             list = list.child(consumer_row(k, &p.name, p.pid, p.gpu, s.selected_pid == Some(p.pid)));
@@ -225,7 +238,8 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                 .child(text("GPU").font(FONT_LABEL).color(k.c.text_muted)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(col().key("gpu-consumer-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list));
+        .child(col().key("gpu-consumer-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list))
+        .child(provenance_footer(k, sample.process_gpu_provenance, sample.process_gpu_provenance.gpu_detail(), "gpu-provenance"));
 
     col()
         .key("content")

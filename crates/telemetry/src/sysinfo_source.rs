@@ -16,7 +16,7 @@ use crate::services::{
     stop_service as scm_stop_service,
 };
 use crate::startup::{StartupApp, collect_startup_apps};
-use crate::{HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, normalize_cmd, shift_push};
+use crate::{HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, normalize_cmd, shift_push};
 
 #[derive(Clone, Debug, Default)]
 struct GpuSnapshot {
@@ -36,6 +36,8 @@ pub struct SysinfoSource {
     process_gpu: ProcessGpuTracker,
     last_net_rates: HashMap<u32, u64>,
     last_gpu_rates: HashMap<u32, f32>,
+    last_net_provenance: Provenance,
+    last_gpu_provenance: Provenance,
     last_gpu: GpuSnapshot,
     startup_apps: Vec<StartupApp>,
     services: Vec<ServiceRow>,
@@ -78,6 +80,8 @@ impl SysinfoSource {
             process_gpu: ProcessGpuTracker::new(),
             last_net_rates: HashMap::new(),
             last_gpu_rates: HashMap::new(),
+            last_net_provenance: Provenance::Unavailable,
+            last_gpu_provenance: Provenance::Unavailable,
             last_gpu: GpuSnapshot::default(),
             startup_apps: Vec::new(),
             services: Vec::new(),
@@ -240,6 +244,8 @@ impl SysinfoSource {
             gpu_memory_total: self.last_gpu.memory_total,
             startup_apps: self.startup_apps.clone(),
             services: self.services.clone(),
+            process_network_provenance: self.last_net_provenance,
+            process_gpu_provenance: self.last_gpu_provenance,
         }
     }
 
@@ -264,8 +270,12 @@ impl TelemetrySource for SysinfoSource {
         self.refresh_lists(false);
         // Host interface rates first so process share can use them.
         let provisional = self.build_sample();
-        self.last_net_rates = self.process_net.rates(provisional.network_total_bps());
-        self.last_gpu_rates = self.process_gpu.rates();
+        let net = self.process_net.rates(provisional.network_total_bps());
+        self.last_net_rates = net.rates;
+        self.last_net_provenance = net.provenance;
+        let gpu = self.process_gpu.rates();
+        self.last_gpu_rates = gpu.rates;
+        self.last_gpu_provenance = gpu.provenance;
         let sample = self.build_sample();
         self.push_histories(&sample);
         self.build_sample()

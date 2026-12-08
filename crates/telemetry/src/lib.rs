@@ -24,6 +24,44 @@ pub use sysinfo_source::SysinfoSource;
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;
 
+/// How a derived metric was obtained (badge copy for estimated / missing data).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provenance {
+    /// Direct counter (TCP Estats, PDH engines, WDI StartupInfo).
+    Measured,
+    /// Heuristic stand-in (connection-weighted host share, PDH warm-up).
+    Estimated,
+    /// No usable source this sample.
+    Unavailable,
+}
+
+impl Provenance {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Measured => "Measured",
+            Self::Estimated => "Estimated",
+            Self::Unavailable => "Unavailable",
+        }
+    }
+
+    /// Short caption for Network / GPU footers.
+    pub fn network_detail(self) -> &'static str {
+        match self {
+            Self::Measured => "TCP Estats byte counters",
+            Self::Estimated => "connection-weighted host share",
+            Self::Unavailable => "no per-process network rates",
+        }
+    }
+
+    pub fn gpu_detail(self) -> &'static str {
+        match self {
+            Self::Measured => "PDH GPU Engine counters",
+            Self::Estimated => "PDH warm-up (waiting for engines)",
+            Self::Unavailable => "no per-process GPU engines",
+        }
+    }
+}
+
 /// Process category used by the All / Apps / Background / System chips.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProcessClass {
@@ -108,6 +146,10 @@ pub struct HostSample {
     pub gpu_memory_total: u64,
     pub startup_apps: Vec<StartupApp>,
     pub services: Vec<ServiceRow>,
+    /// Provenance of per-process `ProcessRow::network_bps` for this sample.
+    pub process_network_provenance: Provenance,
+    /// Provenance of per-process `ProcessRow::gpu` for this sample.
+    pub process_gpu_provenance: Provenance,
 }
 
 impl HostSample {
@@ -334,6 +376,8 @@ impl MockSource {
             gpu_memory_total: 16_000_000_000,
             startup_apps: seed_startup_apps(),
             services: self.services.clone(),
+            process_network_provenance: Provenance::Measured,
+            process_gpu_provenance: Provenance::Measured,
         }
     }
 

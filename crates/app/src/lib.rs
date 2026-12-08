@@ -702,9 +702,10 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 3;
         rt.frame(0.0);
-        for key in ["nav-network", "iface-enp5s0", "net-chart", "net-summary", "net-talkers"] {
+        for key in ["nav-network", "iface-enp5s0", "net-chart", "net-summary", "net-talkers", "net-provenance", "net-provenance-badge"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
+        assert_eq!(rt.state.sample.process_network_provenance, telemetry::Provenance::Measured);
     }
 
     #[test]
@@ -725,9 +726,19 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 2;
         rt.frame(0.0);
-        for key in ["nav-gpu", "gpu-card-util", "gpu-card-npu", "gpu-chart", "gpu-details", "gpu-consumers"] {
+        for key in [
+            "nav-gpu",
+            "gpu-card-util",
+            "gpu-card-npu",
+            "gpu-chart",
+            "gpu-details",
+            "gpu-consumers",
+            "gpu-provenance",
+            "gpu-provenance-badge",
+        ] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
+        assert_eq!(rt.state.sample.process_gpu_provenance, telemetry::Provenance::Measured);
     }
 
     #[test]
@@ -735,9 +746,35 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 4;
         rt.frame(0.0);
-        for key in ["nav-startup", "startup-cards", "startup-table", "startup-detail", "chip-startup-all", "search-startup"] {
+        for key in [
+            "nav-startup",
+            "startup-cards",
+            "startup-table",
+            "startup-detail",
+            "chip-startup-all",
+            "search-startup",
+            "startup-prov-hkcu-run:Docker Desktop",
+        ] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
+    }
+
+    #[test]
+    fn provenance_badges_appear_in_inspector_and_settings() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        for key in ["inspector-provenance", "inspector-gpu-provenance", "inspector-net-provenance"] {
+            assert!(rt.find(key).is_some(), "missing key {key}");
+        }
+        let (x, y) = rt.find("nav-settings").expect("nav-settings");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-backend").is_some());
+        assert!(rt.find("settings-provenance").is_some());
+        assert_eq!(rt.state.sample.process_network_provenance, telemetry::Provenance::Measured);
+        assert_eq!(rt.state.sample.process_gpu_provenance, telemetry::Provenance::Measured);
     }
 
     #[test]

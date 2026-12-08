@@ -5,6 +5,7 @@ use rune_kit::Kit;
 use telemetry::{HISTORY_LEN, NetIface, format_bytes, format_rate, history_ago_label};
 
 use crate::State;
+use crate::ui::provenance::provenance_footer;
 
 const RADIUS: f32 = 6.0;
 const ROW_H: f32 = 34.0;
@@ -224,8 +225,11 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(col().key("talker-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(talker_list))
-        .child(row().w_full().padding(8.0).child(
-            text("Rates: TCP Estats when available, else connection-weighted host share.").font(FONT_MONO_SM).color(k.c.text_muted),
+        .child(provenance_footer(
+            k,
+            sample.process_network_provenance,
+            sample.process_network_provenance.network_detail(),
+            "net-provenance",
         ));
 
     col()

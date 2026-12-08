@@ -1,10 +1,11 @@
 //! Right-hand process & command inspector.
 
-use rune::{El, Spring, TextStyle, col, row, spacer, text};
+use rune::{El, Spring, TextStyle, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 use telemetry::{format_bytes, format_pct, format_rate};
 
 use crate::State;
+use crate::ui::provenance::provenance_badge;
 
 const RADIUS: f32 = 6.0;
 const INSPECTOR_W: f32 = 300.0;
@@ -119,6 +120,18 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
             format_rate(proc.network_bps),
             true,
         )))
+        .child(
+            row()
+                .key("inspector-provenance")
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(text("GPU").font(FONT_LABEL).color(k.c.text_muted))
+                .child(provenance_badge(k, s.sample.process_gpu_provenance, "inspector-gpu-provenance"))
+                .child(el().grow(1.0))
+                .child(text("Net").font(FONT_LABEL).color(k.c.text_muted))
+                .child(provenance_badge(k, s.sample.process_network_provenance, "inspector-net-provenance")),
+        )
         .child(
             col()
                 .w_full()

@@ -5,6 +5,7 @@ use rune_kit::Kit;
 use telemetry::{StartupApp, filter_startup};
 
 use crate::State;
+use crate::ui::provenance::provenance_badge;
 
 const RADIUS: f32 = 6.0;
 const ROW_H: f32 = 34.0;
@@ -51,7 +52,8 @@ fn startup_row(k: &Kit, app: &StartupApp, selected: bool) -> El {
         } else {
             k.c.text_muted
         })))
-        .child(row().w(88.0).child(text(app.impact.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
+        .child(row().w(72.0).child(text(app.impact.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
+        .child(row().w(110.0).child(provenance_badge(k, app.impact.provenance(), &format!("startup-prov-{}", app.id))))
         .child(
             row()
                 .w(140.0)
@@ -123,6 +125,13 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                         .color(k.c.text_muted),
                 )
                 .child(
+                    row().gap(8.0).center_y().child(text("Provenance").font(FONT_MONO_SM).color(k.c.text_muted)).child(provenance_badge(
+                        k,
+                        app.impact.provenance(),
+                        "startup-detail-provenance",
+                    )),
+                )
+                .child(
                     text(if app.publisher.is_empty() { "Publisher unknown".into() } else { format!("Publisher · {}", app.publisher) })
                         .font(FONT_MONO_SM)
                         .color(k.c.text_muted),
@@ -148,7 +157,8 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                 .fill(k.c.layer_01)
                 .child(row().w(160.0).child(text("Name").font(FONT_LABEL).color(k.c.text_muted)))
                 .child(row().w(72.0).child(text("State").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(88.0).child(text("Impact").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(72.0).child(text("Impact").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(110.0).child(text("Provenance").font(FONT_LABEL).color(k.c.text_muted)))
                 .child(row().w(140.0).child(text("Location").font(FONT_LABEL).color(k.c.text_muted)))
                 .child(row().grow(1.0).child(text("Command").font(FONT_LABEL).color(k.c.text_muted))),
         )

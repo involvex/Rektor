@@ -36,6 +36,7 @@
 - `End Task` opens a rune-kit confirm Dialog (toolbar + inspector); Escape / Cancel dismisses. Confirm ends the task and selects the next visible table row. `MockSource` only drops rows; `SysinfoSource` calls `process.kill()`.
 - GPU comes from `sysinfo::Gpus`. Per-process GPU uses Windows PDH `\GPU Engine(*)\Utilization Percentage`.
 - Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
+- Provenance badges (`Measured` / `Estimated` / `Unavailable`) tag per-process network (Estats vs share), GPU (PDH / warm-up), and startup impact (WDI vs NotMeasured).
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
 - Service Start/Stop/Enable call SCM (`StartServiceW` / `ControlService` / `ChangeServiceConfigW`) and return `ServiceActionOutcome`; MockSource mutates seeded rows. UI shows a rune-kit Toast (success / elevation / unsupported / failed) and refreshes lists only on `Ok`. Enable sets startup type to Automatic (may need elevation on live hosts).
