@@ -72,6 +72,44 @@ pub enum ServiceFilter {
     Manual,
 }
 
+/// Sortable Services table columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceSortColumn {
+    DisplayName,
+    Name,
+    Status,
+    StartType,
+    Pid,
+}
+
+impl ServiceStatus {
+    fn sort_rank(self) -> u8 {
+        match self {
+            Self::Running => 7,
+            Self::StartPending => 6,
+            Self::ContinuePending => 5,
+            Self::PausePending => 4,
+            Self::Paused => 3,
+            Self::StopPending => 2,
+            Self::Stopped => 1,
+            Self::Unknown => 0,
+        }
+    }
+}
+
+impl ServiceStartType {
+    fn sort_rank(self) -> u8 {
+        match self {
+            Self::Automatic => 5,
+            Self::Boot => 4,
+            Self::System => 3,
+            Self::Manual => 2,
+            Self::Disabled => 1,
+            Self::Unknown => 0,
+        }
+    }
+}
+
 pub fn filter_services<'a>(rows: &'a [ServiceRow], query: &str, filter: ServiceFilter) -> Vec<&'a ServiceRow> {
     let q = query.trim().to_ascii_lowercase();
     rows.iter()
@@ -91,6 +129,32 @@ pub fn filter_services<'a>(rows: &'a [ServiceRow], query: &str, filter: ServiceF
                 || r.description.to_ascii_lowercase().contains(&q)
         })
         .collect()
+}
+
+/// Filter + sort for the Services table. Pure; does not mutate `rows`.
+pub fn visible_services<'a>(
+    rows: &'a [ServiceRow],
+    query: &str,
+    filter: ServiceFilter,
+    sort: ServiceSortColumn,
+    dir: crate::SortDir,
+) -> Vec<&'a ServiceRow> {
+    let mut out = filter_services(rows, query, filter);
+    out.sort_by(|a, b| {
+        let ord = match sort {
+            ServiceSortColumn::DisplayName => a.display_name.to_ascii_lowercase().cmp(&b.display_name.to_ascii_lowercase()),
+            ServiceSortColumn::Name => a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()),
+            ServiceSortColumn::Status => a.status.sort_rank().cmp(&b.status.sort_rank()),
+            ServiceSortColumn::StartType => a.start_type.sort_rank().cmp(&b.start_type.sort_rank()),
+            ServiceSortColumn::Pid => a.pid.cmp(&b.pid),
+        };
+        match dir {
+            crate::SortDir::Asc => ord,
+            crate::SortDir::Desc => ord.reverse(),
+        }
+        .then_with(|| a.name.cmp(&b.name))
+    });
+    out
 }
 
 /// Decode a UTF-16LE service description from a `QueryServiceConfig2W`
@@ -267,6 +331,34 @@ mod tests {
         let hits = filter_services(&rows, "faxes", ServiceFilter::All);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name, "Fax");
+    }
+
+    #[test]
+    fn sort_status_desc_puts_running_before_stopped() {
+        use crate::SortDir;
+        let rows = seed_services();
+        let sorted = visible_services(&rows, "", ServiceFilter::All, ServiceSortColumn::Status, SortDir::Desc);
+        assert_eq!(sorted[0].status, ServiceStatus::Running);
+        assert_eq!(sorted.last().unwrap().status, ServiceStatus::Stopped);
+    }
+
+    #[test]
+    fn sort_display_name_asc_is_alphabetical() {
+        use crate::SortDir;
+        let rows = seed_services();
+        let sorted = visible_services(&rows, "", ServiceFilter::All, ServiceSortColumn::DisplayName, SortDir::Asc);
+        let names: Vec<_> = sorted.iter().map(|r| r.display_name.as_str()).collect();
+        assert_eq!(names, ["Fax", "Print Spooler", "Remote Registry", "SysMain", "Windows Update"]);
+    }
+
+    #[test]
+    fn sort_pid_desc_puts_spooler_first() {
+        use crate::SortDir;
+        let rows = seed_services();
+        let sorted = visible_services(&rows, "", ServiceFilter::All, ServiceSortColumn::Pid, SortDir::Desc);
+        assert_eq!(sorted[0].name, "Spooler");
+        assert_eq!(sorted[0].pid, Some(3188));
+        assert!(sorted.last().unwrap().pid.is_none());
     }
 
     #[test]

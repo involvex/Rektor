@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey};
 use telemetry::{
-    ClassFilter, HostSample, LiveSource, ServiceActionOutcome, ServiceFilter, SortColumn, SortDir, StartupFilter, TelemetrySource,
-    visible_rows,
+    ClassFilter, HostSample, LiveSource, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SortColumn, SortDir, StartupFilter,
+    StartupSortColumn, TelemetrySource, visible_rows,
 };
 
 pub use view::view;
@@ -73,7 +73,11 @@ pub struct State {
     pub perf_focus: PerfFocus,
     pub selected_iface: Option<String>,
     pub startup_filter: StartupFilter,
+    pub startup_sort: StartupSortColumn,
+    pub startup_sort_dir: SortDir,
     pub service_filter: ServiceFilter,
+    pub service_sort: ServiceSortColumn,
+    pub service_sort_dir: SortDir,
     pub selected_startup: Option<String>,
     pub selected_service: Option<String>,
     /// Latest service action Toast (success or failure).
@@ -112,7 +116,11 @@ impl State {
             perf_focus: PerfFocus::Cpu,
             selected_iface,
             startup_filter: StartupFilter::All,
+            startup_sort: StartupSortColumn::Name,
+            startup_sort_dir: SortDir::Asc,
             service_filter: ServiceFilter::All,
+            service_sort: ServiceSortColumn::DisplayName,
+            service_sort_dir: SortDir::Asc,
             selected_startup,
             selected_service,
             service_toast: None,
@@ -195,6 +203,24 @@ impl State {
         } else {
             self.sort = col;
             self.sort_dir = SortDir::Desc;
+        }
+    }
+
+    pub fn set_startup_sort(&mut self, col: StartupSortColumn) {
+        if self.startup_sort == col {
+            self.startup_sort_dir = self.startup_sort_dir.toggle();
+        } else {
+            self.startup_sort = col;
+            self.startup_sort_dir = SortDir::Desc;
+        }
+    }
+
+    pub fn set_service_sort(&mut self, col: ServiceSortColumn) {
+        if self.service_sort == col {
+            self.service_sort_dir = self.service_sort_dir.toggle();
+        } else {
+            self.service_sort = col;
+            self.service_sort_dir = SortDir::Desc;
         }
     }
 
@@ -792,13 +818,62 @@ mod tests {
     }
 
     #[test]
+    fn startup_header_sort_toggles_column_and_direction() {
+        let mut rt = runtime();
+        rt.state.section = 4;
+        rt.frame(0.0);
+        assert_eq!(rt.state.startup_sort, StartupSortColumn::Name);
+        assert_eq!(rt.state.startup_sort_dir, SortDir::Asc);
+        assert!(rt.find("startup-sort-name").is_some());
+        let (x, y) = rt.find("startup-sort-impact").expect("startup-sort-impact");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.startup_sort, StartupSortColumn::Impact);
+        assert_eq!(rt.state.startup_sort_dir, SortDir::Desc);
+        let (x, y) = rt.find("startup-sort-impact").expect("startup-sort-impact");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.startup_sort_dir, SortDir::Asc);
+    }
+
+    #[test]
     fn services_section_keys_exist() {
         let mut rt = runtime();
         rt.state.section = 5;
         rt.frame(0.0);
-        for key in ["nav-services", "services-cards", "services-table", "services-detail", "chip-service-all", "search-services"] {
+        for key in [
+            "nav-services",
+            "services-cards",
+            "services-table",
+            "services-detail",
+            "chip-service-all",
+            "search-services",
+            "service-sort-status",
+        ] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
+    }
+
+    #[test]
+    fn service_header_sort_toggles_column_and_direction() {
+        let mut rt = runtime();
+        rt.state.section = 5;
+        rt.frame(0.0);
+        assert_eq!(rt.state.service_sort, ServiceSortColumn::DisplayName);
+        assert_eq!(rt.state.service_sort_dir, SortDir::Asc);
+        let (x, y) = rt.find("service-sort-status").expect("service-sort-status");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.service_sort, ServiceSortColumn::Status);
+        assert_eq!(rt.state.service_sort_dir, SortDir::Desc);
+        let (x, y) = rt.find("service-sort-status").expect("service-sort-status");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.service_sort_dir, SortDir::Asc);
     }
 
     #[test]
