@@ -92,6 +92,30 @@ impl State {
         self.selected_pid = self.sample.processes.first().map(|p| p.pid);
     }
 
+    pub fn start_selected_service(&mut self) {
+        let Some(name) = self.selected_service.clone() else {
+            return;
+        };
+        self.source.start_service(&name);
+        self.sample = self.source.peek();
+    }
+
+    pub fn stop_selected_service(&mut self) {
+        let Some(name) = self.selected_service.clone() else {
+            return;
+        };
+        self.source.stop_service(&name);
+        self.sample = self.source.peek();
+    }
+
+    pub fn enable_selected_service(&mut self, enabled: bool) {
+        let Some(name) = self.selected_service.clone() else {
+            return;
+        };
+        self.source.enable_service(&name, enabled);
+        self.sample = self.source.peek();
+    }
+
     pub fn set_sort(&mut self, col: SortColumn) {
         if self.sort == col {
             self.sort_dir = self.sort_dir.toggle();
@@ -365,5 +389,48 @@ mod tests {
         assert_eq!(rt.state.service_filter, ServiceFilter::Stopped);
         assert!(rt.find("service-Fax").is_some());
         assert!(rt.find("service-Spooler").is_none());
+    }
+
+    #[test]
+    fn service_start_stop_enable_actions() {
+        use telemetry::{ServiceStartType, ServiceStatus};
+
+        let mut rt = runtime();
+        rt.state.section = 5;
+        rt.state.selected_service = Some("Fax".into());
+        rt.frame(0.0);
+        assert_eq!(
+            rt.state.sample.service("Fax").map(|s| s.status),
+            Some(ServiceStatus::Stopped)
+        );
+
+        let (x, y) = rt.find("service-start").expect("service-start");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.sample.service("Fax").map(|s| s.status),
+            Some(ServiceStatus::Running)
+        );
+
+        let (x, y) = rt.find("service-stop").expect("service-stop");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.sample.service("Fax").map(|s| s.status),
+            Some(ServiceStatus::Stopped)
+        );
+
+        rt.state.selected_service = Some("RemoteRegistry".into());
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt.find("service-enable").expect("service-enable");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.sample.service("RemoteRegistry").map(|s| s.start_type),
+            Some(ServiceStartType::Automatic)
+        );
     }
 }

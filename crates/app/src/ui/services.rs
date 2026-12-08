@@ -1,8 +1,8 @@
 //! Services workspace: summary cards + filterable SCM table.
 
 use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
-use rune_kit::Kit;
-use telemetry::{ServiceRow, ServiceStatus, filter_services};
+use rune_kit::{Button, ButtonVariant, Kit};
+use telemetry::{ServiceRow, ServiceStartType, ServiceStatus, filter_services};
 
 use crate::State;
 
@@ -183,6 +183,45 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
         .as_deref()
         .and_then(|name| s.sample.service(name));
 
+    let actions = match selected {
+        Some(svc) => {
+            let can_start = matches!(
+                svc.status,
+                ServiceStatus::Stopped | ServiceStatus::Paused
+            );
+            let can_stop = matches!(
+                svc.status,
+                ServiceStatus::Running | ServiceStatus::Paused
+            );
+            let can_enable = svc.start_type != ServiceStartType::Automatic;
+            let start = Button::new("Start")
+                .disabled(!can_start)
+                .on_press(|s: &mut State| s.start_selected_service())
+                .build(k)
+                .key("service-start");
+            let stop = Button::new("Stop")
+                .variant(ButtonVariant::Danger)
+                .disabled(!can_stop)
+                .on_press(|s: &mut State| s.stop_selected_service())
+                .build(k)
+                .key("service-stop");
+            let enable = Button::new("Enable")
+                .variant(ButtonVariant::Outline)
+                .disabled(!can_enable)
+                .on_press(|s: &mut State| s.enable_selected_service(true))
+                .build(k)
+                .key("service-enable");
+            col()
+                .key("services-actions")
+                .w_full()
+                .gap(8.0)
+                .child(start)
+                .child(stop)
+                .child(enable)
+        }
+        None => col().key("services-actions").w_full(),
+    };
+
     let detail = col()
         .key("services-detail")
         .w(280.0)
@@ -232,7 +271,9 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
                     })
                     .font(FONT_UI)
                     .color(k.c.text_muted),
-                ),
+                )
+                .child(el().w_full().h(1.0).fill(k.c.border_muted))
+                .child(actions),
             None => col()
                 .w_full()
                 .child(text("Select a service.").font(FONT_UI).color(k.c.text_muted)),

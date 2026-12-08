@@ -1,16 +1,18 @@
-//! Windows Service Control Manager enumeration.
+//! Windows Service Control Manager enumeration and control.
 
 #![allow(unsafe_code)]
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use windows::Win32::System::Services::{
-    ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW,
-    QUERY_SERVICE_CONFIGW, QueryServiceConfigW, SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT,
-    SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_CONTINUE_PENDING,
-    SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_PAUSED, SERVICE_PAUSE_PENDING,
-    SERVICE_QUERY_CONFIG, SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATE_ALL,
-    SERVICE_STATUS_CURRENT_STATE, SERVICE_START_TYPE, SERVICE_STOPPED, SERVICE_STOP_PENDING,
-    SERVICE_SYSTEM_START, SERVICE_WIN32, CloseServiceHandle,
+    ChangeServiceConfigW, CloseServiceHandle, ControlService, ENUM_SERVICE_STATUS_PROCESSW,
+    ENUM_SERVICE_TYPE, EnumServicesStatusExW, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW,
+    QueryServiceConfigW, SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE,
+    SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_CHANGE_CONFIG, SERVICE_CONTINUE_PENDING,
+    SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_ERROR, SERVICE_NO_CHANGE,
+    SERVICE_PAUSED, SERVICE_PAUSE_PENDING, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS,
+    SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_START_TYPE, SERVICE_STATE_ALL,
+    SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOPPED,
+    SERVICE_STOP_PENDING, SERVICE_SYSTEM_START, SERVICE_WIN32, StartServiceW,
 };
 use windows::core::PCWSTR;
 
@@ -149,4 +151,71 @@ fn map_start_type(start: SERVICE_START_TYPE) -> ServiceStartType {
         SERVICE_SYSTEM_START => ServiceStartType::System,
         _ => ServiceStartType::Unknown,
     }
+}
+
+fn to_wide(name: &str) -> Vec<u16> {
+    name.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub fn start(name: &str) -> bool {
+    unsafe { control_with(name, SERVICE_START | SERVICE_QUERY_STATUS, |svc| StartServiceW(svc, None).is_ok()) }
+}
+
+pub fn stop(name: &str) -> bool {
+    unsafe {
+        control_with(name, SERVICE_STOP | SERVICE_QUERY_STATUS, |svc| {
+            let mut status = SERVICE_STATUS::default();
+            ControlService(svc, SERVICE_CONTROL_STOP, &mut status).is_ok()
+        })
+    }
+}
+
+/// Sets startup type to Automatic (enable) or Disabled.
+pub fn set_enabled(name: &str, enabled: bool) -> bool {
+    let start_type = if enabled {
+        SERVICE_AUTO_START
+    } else {
+        SERVICE_DISABLED
+    };
+    unsafe {
+        control_with(name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG, |svc| {
+            ChangeServiceConfigW(
+                svc,
+                ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
+                start_type,
+                SERVICE_ERROR(SERVICE_NO_CHANGE),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                None,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                PCWSTR::null(),
+            )
+            .is_ok()
+        })
+    }
+}
+
+unsafe fn control_with(
+    name: &str,
+    access: u32,
+    f: impl FnOnce(windows::Win32::System::Services::SC_HANDLE) -> bool,
+) -> bool {
+    let scm = match OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) {
+        Ok(h) => h,
+        Err(_) => return false,
+    };
+    let wide = to_wide(name);
+    let service = match OpenServiceW(scm, PCWSTR(wide.as_ptr()), access) {
+        Ok(h) => h,
+        Err(_) => {
+            let _ = CloseServiceHandle(scm);
+            return false;
+        }
+    };
+    let ok = f(service);
+    let _ = CloseServiceHandle(service);
+    let _ = CloseServiceHandle(scm);
+    ok
 }

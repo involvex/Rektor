@@ -35,11 +35,12 @@
 - Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
+- Service Start/Stop/Enable call SCM (`StartServiceW` / `ControlService` / `ChangeServiceConfigW`); MockSource mutates seeded rows. Enable sets startup type to Automatic (may need elevation on live hosts).
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 
 ## Current work
 
-- Startup Apps + Services shell sections are live; Settings remains a placeholder per [Plan.md](Plan.md).
+- See [ROADMAP.md](ROADMAP.md). Settings remains a placeholder per [Plan.md](Plan.md).
 
 ## Skills
 

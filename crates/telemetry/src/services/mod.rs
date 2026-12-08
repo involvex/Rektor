@@ -108,6 +108,45 @@ pub fn collect_services() -> Vec<ServiceRow> {
     }
 }
 
+/// Ask SCM to start a Win32 service. Returns false when the call fails or is unsupported.
+pub fn start_service(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        windows::start(name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        false
+    }
+}
+
+/// Ask SCM to stop a Win32 service. Returns false when the call fails or is unsupported.
+pub fn stop_service(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        windows::stop(name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        false
+    }
+}
+
+/// Enable (Automatic) or disable a Win32 service startup type.
+pub fn set_service_enabled(name: &str, enabled: bool) -> bool {
+    #[cfg(windows)]
+    {
+        windows::set_enabled(name, enabled)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (name, enabled);
+        false
+    }
+}
+
 pub fn seed_services() -> Vec<ServiceRow> {
     vec![
         ServiceRow {
