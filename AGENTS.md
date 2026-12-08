@@ -7,14 +7,14 @@
 - `cargo test -p telemetry` — pure sample / filter / sort / SysinfoSource tests
 - `cargo test -p app` — headless Processes / Performance / Network / Startup / Services / Settings shell tests
 - CI (`.github/workflows/ci.yml`) — `cargo test -p telemetry` then `cargo test -p app` on `windows-latest`
-- Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop` on `v*` tag push or dispatch; asset `rektor-windows-x64.exe`
+- Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` on `v*` tag push or dispatch; asset `rektor-windows-x64.exe`
 
 ## Layout
 
 - `crates/app` — shared UI (`view.rs` and `ui/**` are hot-patchable)
-- `crates/desktop` — thin native binary
+- `crates/desktop` — thin package; binary name `rektor`
 - `crates/telemetry` — process/host sample model + `MockSource` / `SysinfoSource` (no Rune)
-- `Design_rune_ui_task_manager/` — HTML design reference for Processes / Performance / Network
+- `docs/DESIGN.md` and `docs/Design/` — design system and HTML mocks for Processes / Performance / Network
 - `.agents/skills` — project agent skills (`rune-ui`, `rune-cli`, `rune-kit`)
 - `rust-toolchain.toml` — stable channel (edition 2024)
 
@@ -42,6 +42,8 @@
 - Settings owns `sample_secs` (0.5 / 1.0 / 2.0) and pause; the live badge reads the same interval.
 - Live startup impact uses Microsoft bands from WDI `StartupInfo` XML when that folder is readable; otherwise `—` / NotMeasured. Mock seeds keep High/Medium/Low for tests.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
+- On Windows, a running `rektor.exe` locks the cargo output binary — close the app (or stop `rune dev`) before `cargo build` / `cargo test` if you see "Access is denied" / file-locked errors under `target\`.
+- Avoid parallel `cargo`/`rune` invocations in the same checkout; they contend on `target/` locks and feel like a "dir locked" hang.
 
 ## Current work
 

@@ -53,11 +53,11 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build desktop release binary
-        run: cargo build --release -p desktop --bin desktop
+        run: cargo build --release -p desktop --bin rektor
 
       - name: Stage release asset
         shell: bash
-        run: cp target/release/desktop.exe rektor-windows-x64.exe
+        run: cp target/release/rektor.exe rektor-windows-x64.exe
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

@@ -5,9 +5,8 @@ use rune_kit::{Kit, WindowTitlebar};
 
 use crate::State;
 use crate::ui::{
-    gpu_workspace, inspector_panel, metric_strip, network_workspace, performance_workspace,
-    process_table, processes_toolbar, section_toolbar, services_toolbar, services_workspace,
-    settings_workspace, startup_toolbar, startup_workspace,
+    gpu_workspace, inspector_panel, metric_strip, network_workspace, performance_workspace, process_table, processes_toolbar,
+    section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar, startup_workspace,
 };
 
 const SIDEBAR_W: f32 = 200.0;
@@ -28,11 +27,7 @@ const NAV: &[(&str, &str)] = &[
 ];
 
 fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
-    let bg = if selected {
-        k.c.layer_01
-    } else {
-        k.c.bg_base.alpha(0.0)
-    };
+    let bg = if selected { k.c.layer_01 } else { k.c.bg_base.alpha(0.0) };
     row()
         .key(key)
         .w_full()
@@ -44,35 +39,16 @@ fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El
         .fill(bg)
         .motion(NAV_SPRING)
         .on_press(move |s: &mut State| s.section = index)
-        .child(
-            el()
-                .size(8.0, 8.0)
-                .radius(4.0)
-                .fill(if selected {
-                    k.c.bg_accent
-                } else {
-                    k.c.border_base
-                }),
-        )
-        .child(
-            text(label)
-                .font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI })
-                .color(if selected {
-                    k.c.text_base
-                } else {
-                    k.c.text_muted
-                }),
-        )
+        .child(el().size(8.0, 8.0).radius(4.0).fill(if selected { k.c.bg_accent } else { k.c.border_base }))
+        .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(if selected {
+            k.c.text_base
+        } else {
+            k.c.text_muted
+        }))
 }
 
 fn sidebar(s: &State, k: &Kit) -> El {
-    let mut side = col()
-        .key("sidebar")
-        .w(SIDEBAR_W)
-        .h_full()
-        .padding(8.0)
-        .gap(4.0)
-        .fill(k.c.bg_base);
+    let mut side = col().key("sidebar").w(SIDEBAR_W).h_full().padding(8.0).gap(4.0).fill(k.c.bg_base);
     for (i, (label, key)) in NAV.iter().enumerate() {
         side = side.child(nav_item(k, label, key, s.section == i, i));
     }
@@ -80,20 +56,16 @@ fn sidebar(s: &State, k: &Kit) -> El {
 }
 
 fn processes_workspace(s: &State, k: &Kit) -> El {
-    let mut split = row()
-        .key("workspace-split")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(12.0)
-        .child(process_table(s, k));
+    let mut split = row().key("workspace-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(process_table(s, k));
     if s.inspector_open {
         split = split.child(inspector_panel(s, k));
     }
 
+    // grow+min_w so the pane shares the body row with the fixed sidebar instead of
+    // requesting full window width and clipping the right edge.
     col()
         .key("content")
-        .w_full()
+        .grow(1.0)
         .h_full()
         .padding(12.0)
         .gap(12.0)
@@ -110,34 +82,32 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let bottom_pad = bottom.max(cx.keyboard_inset());
 
     let insets = cx.chrome_insets();
-    let mut titlebar = WindowTitlebar::from_insets(insets)
-        .title(crate::TITLE)
-        .fill(k.c.bg_deep);
+    let mut titlebar = WindowTitlebar::from_insets(insets).title(crate::TITLE).fill(k.c.bg_deep);
     if insets.height <= 0.0 {
         titlebar = titlebar.height(28.0);
     }
-    let title_strip = titlebar.build(&k);
+    let title_strip = titlebar.build(k);
 
     let toolbar = match s.section {
-        0 => processes_toolbar(s, &k),
-        1 => section_toolbar(s, &k, "Performance"),
-        2 => section_toolbar(s, &k, "GPU & NPU"),
-        3 => section_toolbar(s, &k, "Network"),
-        4 => startup_toolbar(s, &k),
-        5 => services_toolbar(s, &k),
-        _ => section_toolbar(s, &k, "Settings"),
+        0 => processes_toolbar(s, k),
+        1 => section_toolbar(s, k, "Performance"),
+        2 => section_toolbar(s, k, "GPU & NPU"),
+        3 => section_toolbar(s, k, "Network"),
+        4 => startup_toolbar(s, k),
+        5 => services_toolbar(s, k),
+        _ => section_toolbar(s, k, "Settings"),
     };
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
-    let side = sidebar(s, &k);
+    let side = sidebar(s, k);
 
     let content = match s.section {
-        0 => processes_workspace(s, &k),
-        1 => performance_workspace(s, &k),
-        2 => gpu_workspace(s, &k),
-        3 => network_workspace(s, &k),
-        4 => startup_workspace(s, &k),
-        5 => services_workspace(s, &k),
-        _ => settings_workspace(s, &k),
+        0 => processes_workspace(s, k),
+        1 => performance_workspace(s, k),
+        2 => gpu_workspace(s, k),
+        3 => network_workspace(s, k),
+        4 => startup_workspace(s, k),
+        5 => services_workspace(s, k),
+        _ => settings_workspace(s, k),
     };
 
     let body = row()
@@ -145,6 +115,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        .min_w(0.0)
         .child(side)
         .child(el().w(1.0).h_full().fill(k.c.border_muted))
         .child(content);

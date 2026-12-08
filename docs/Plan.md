@@ -1,10 +1,10 @@
-### Kurzfassung
+# Kurzfassung
 
 Empfohlener Name: **Rektor** (`rektor` / `Rektor Task Monitor`) – klar, technisch, plattformübergreifend für Desktop (macOS, Windows, Linux) im Dark Mode auf Basis von `create-rune-app` + `rune-theme-opencode`. Unten findest du den Namen, den Design- & Architekturplan (Startscreen mit Prozess-Tabelle inkl. CPU, RAM, GPU, Network & `cmd`, Desktop-First) sowie einen direkten Agent-Prompt für die Umsetzung.
 
 ---
 
-### Namensvorschlag: **Rektor**
+## Namensvorschlag: **Rektor**
 
 - **Produktname:** **Rektor** (Untertitel: _System Process & Telemetry Monitor_)
 - **Binary / Crate:** `rektor` (`crates/app`, `crates/telemetry`)

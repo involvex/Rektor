@@ -6,22 +6,17 @@ use std::path::Path;
 use std::time::Instant;
 
 use sysinfo::{
-    CpuRefreshKind, Gpus, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate,
-    RefreshKind, System, UpdateKind, Users,
+    CpuRefreshKind, Gpus, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind, Users,
 };
 
 use crate::process_gpu::ProcessGpuTracker;
 use crate::process_net::ProcessNetTracker;
 use crate::services::{
-    ServiceRow, collect_services,
-    set_service_enabled as scm_set_service_enabled, start_service as scm_start_service,
+    ServiceRow, collect_services, set_service_enabled as scm_set_service_enabled, start_service as scm_start_service,
     stop_service as scm_stop_service,
 };
 use crate::startup::{StartupApp, collect_startup_apps};
-use crate::{
-    HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, normalize_cmd,
-    shift_push,
-};
+use crate::{HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, normalize_cmd, shift_push};
 
 #[derive(Clone, Debug, Default)]
 struct GpuSnapshot {
@@ -58,18 +53,22 @@ impl SysinfoSource {
             .with_cpu(CpuRefreshKind::everything())
             .with_memory(MemoryRefreshKind::everything())
             .with_processes(ProcessRefreshKind::nothing());
-        let system = System::new_with_specifics(refresh)
-            .or_else(|_| System::new())
-            .expect("sysinfo System");
-        let networks = Networks::new_with_refreshed_list()
-            .or_else(|_| Networks::new())
-            .expect("sysinfo Networks");
-        let users = Users::new_with_refreshed_list()
-            .or_else(|_| Users::new())
-            .expect("sysinfo Users");
-        let gpus = Gpus::new_with_refreshed_list()
-            .or_else(|_| Gpus::new())
-            .expect("sysinfo Gpus");
+        let system = match System::new_with_specifics(refresh).or_else(|_| System::new()) {
+            Ok(s) => s,
+            Err(err) => panic!("sysinfo System unavailable: {err}"),
+        };
+        let networks = match Networks::new_with_refreshed_list().or_else(|_| Networks::new()) {
+            Ok(n) => n,
+            Err(err) => panic!("sysinfo Networks unavailable: {err}"),
+        };
+        let users = match Users::new_with_refreshed_list().or_else(|_| Users::new()) {
+            Ok(u) => u,
+            Err(err) => panic!("sysinfo Users unavailable: {err}"),
+        };
+        let gpus = match Gpus::new_with_refreshed_list().or_else(|_| Gpus::new()) {
+            Ok(g) => g,
+            Err(err) => panic!("sysinfo Gpus unavailable: {err}"),
+        };
         let mut src = Self {
             system,
             networks,
@@ -108,8 +107,7 @@ impl SysinfoSource {
             .with_exe(UpdateKind::OnlyIfNotSet)
             .with_cwd(UpdateKind::OnlyIfNotSet)
             .with_user(UpdateKind::OnlyIfNotSet);
-        self.system
-            .refresh_processes_specifics(ProcessesToUpdate::All, remove_dead, kind);
+        self.system.refresh_processes_specifics(ProcessesToUpdate::All, remove_dead, kind);
         self.networks.refresh(true);
         self.users.refresh();
         self.gpus.refresh(true);
@@ -118,10 +116,7 @@ impl SysinfoSource {
     }
 
     fn refresh_lists(&mut self, force: bool) {
-        let due = self
-            .last_lists_refresh
-            .elapsed()
-            >= std::time::Duration::from_secs(5);
+        let due = self.last_lists_refresh.elapsed() >= std::time::Duration::from_secs(5);
         if !force && !due {
             return;
         }
@@ -137,26 +132,11 @@ impl SysinfoSource {
         let swap_used = self.system.used_swap();
         let swap_total = self.system.total_swap();
 
-        let per_core: Vec<f32> = self
-            .system
-            .cpus()
-            .iter()
-            .map(|c| c.usage().clamp(0.0, 100.0))
-            .collect();
+        let per_core: Vec<f32> = self.system.cpus().iter().map(|c| c.usage().clamp(0.0, 100.0)).collect();
         let cpu_cores = per_core.len();
-        let cpu_brand = self
-            .system
-            .cpus()
-            .first()
-            .map(|c| c.brand().trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "CPU".into());
-        let cpu_freq_mhz = self
-            .system
-            .cpus()
-            .first()
-            .map(|c| c.frequency())
-            .unwrap_or(0);
+        let cpu_brand =
+            self.system.cpus().first().map(|c| c.brand().trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "CPU".into());
+        let cpu_freq_mhz = self.system.cpus().first().map(|c| c.frequency()).unwrap_or(0);
 
         let mut network_down_bps = 0u64;
         let mut network_up_bps = 0u64;
@@ -170,11 +150,7 @@ impl SysinfoSource {
             let tx = data.transmitted();
             network_down_bps = network_down_bps.saturating_add(rx);
             network_up_bps = network_up_bps.saturating_add(tx);
-            let ips: Vec<String> = data
-                .ip_networks()
-                .iter()
-                .map(|ip| ip.to_string())
-                .collect();
+            let ips: Vec<String> = data.ip_networks().iter().map(|ip| ip.to_string()).collect();
             interfaces.push(NetIface {
                 name,
                 received_bps: rx,
@@ -184,11 +160,7 @@ impl SysinfoSource {
                 ips,
             });
         }
-        interfaces.sort_by(|a, b| {
-            b.total_bps()
-                .cmp(&a.total_bps())
-                .then_with(|| a.name.cmp(&b.name))
-        });
+        interfaces.sort_by(|a, b| b.total_bps().cmp(&a.total_bps()).then_with(|| a.name.cmp(&b.name)));
 
         let mut user_cache: HashMap<String, String> = HashMap::new();
         let mut processes: Vec<ProcessRow> = self
@@ -200,37 +172,20 @@ impl SysinfoSource {
                 if name.is_empty() {
                     return None;
                 }
-                let exe = proc
-                    .exe()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                let exe = proc.exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
                 let cmd = normalize_cmd(&if proc.cmd().is_empty() {
-                    if exe.is_empty() {
-                        name.clone()
-                    } else {
-                        exe.clone()
-                    }
+                    if exe.is_empty() { name.clone() } else { exe.clone() }
                 } else {
-                    proc.cmd()
-                        .iter()
-                        .map(|s| s.to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join(" ")
+                    proc.cmd().iter().map(|s| s.to_string_lossy()).collect::<Vec<_>>().join(" ")
                 });
-                let cwd = proc
-                    .cwd()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                let cwd = proc.cwd().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
                 let user = match proc.user_id() {
                     Some(uid) => {
                         let key = format!("{uid:?}");
                         user_cache
                             .entry(key)
                             .or_insert_with(|| {
-                                self.users
-                                    .get_user_by_id(uid)
-                                    .map(|u| u.name().to_string())
-                                    .unwrap_or_else(|| format!("{uid:?}"))
+                                self.users.get_user_by_id(uid).map(|u| u.name().to_string()).unwrap_or_else(|| format!("{uid:?}"))
                             })
                             .clone()
                     }
@@ -245,12 +200,7 @@ impl SysinfoSource {
                     class,
                     cpu: proc.cpu_usage().clamp(0.0, 400.0),
                     ram_bytes: proc.memory(),
-                    gpu: self
-                        .last_gpu_rates
-                        .get(&pid_u)
-                        .copied()
-                        .unwrap_or(0.0)
-                        .clamp(0.0, 400.0),
+                    gpu: self.last_gpu_rates.get(&pid_u).copied().unwrap_or(0.0).clamp(0.0, 400.0),
                     network_bps: self.last_net_rates.get(&pid_u).copied().unwrap_or(0),
                     cmd,
                     cwd,
@@ -260,12 +210,7 @@ impl SysinfoSource {
                 })
             })
             .collect();
-        processes.sort_by(|a, b| {
-            b.cpu
-                .partial_cmp(&a.cpu)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.pid.cmp(&b.pid))
-        });
+        processes.sort_by(|a, b| b.cpu.partial_cmp(&a.cpu).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.pid.cmp(&b.pid)));
 
         let load = System::load_average().unwrap_or_default();
         HostSample {
@@ -289,9 +234,7 @@ impl SysinfoSource {
             per_core,
             interfaces,
             hostname: System::host_name().unwrap_or_else(|_| "localhost".into()),
-            os_version: System::long_os_version()
-                .or_else(|_| System::os_version())
-                .unwrap_or_else(|_| "unknown".into()),
+            os_version: System::long_os_version().or_else(|_| System::os_version()).unwrap_or_else(|_| "unknown".into()),
             gpu_name: self.last_gpu.name.clone(),
             gpu_memory_used: self.last_gpu.memory_used,
             gpu_memory_total: self.last_gpu.memory_total,
@@ -321,9 +264,7 @@ impl TelemetrySource for SysinfoSource {
         self.refresh_lists(false);
         // Host interface rates first so process share can use them.
         let provisional = self.build_sample();
-        self.last_net_rates = self
-            .process_net
-            .rates(provisional.network_total_bps());
+        self.last_net_rates = self.process_net.rates(provisional.network_total_bps());
         self.last_gpu_rates = self.process_gpu.rates();
         let sample = self.build_sample();
         self.push_histories(&sample);
@@ -335,11 +276,7 @@ impl TelemetrySource for SysinfoSource {
         if let Some(proc) = self.system.process(pid) {
             let _ = proc.kill();
         }
-        self.system.refresh_processes_specifics(
-            ProcessesToUpdate::Some(&[pid]),
-            true,
-            ProcessRefreshKind::nothing(),
-        );
+        self.system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
     }
 
     fn start_service(&mut self, name: &str) {
@@ -360,18 +297,9 @@ impl TelemetrySource for SysinfoSource {
 
 fn read_gpu(gpus: &Gpus) -> GpuSnapshot {
     let Some(gpu) = gpus.iter().next() else {
-        return GpuSnapshot {
-            usage: 0.0,
-            name: "No GPU".into(),
-            memory_used: 0,
-            memory_total: 0,
-        };
+        return GpuSnapshot { usage: 0.0, name: "No GPU".into(), memory_used: 0, memory_total: 0 };
     };
-    let name = gpu
-        .model()
-        .or_else(|| gpu.vendor())
-        .unwrap_or("GPU")
-        .to_string();
+    let name = gpu.model().or_else(|| gpu.vendor()).unwrap_or("GPU").to_string();
     GpuSnapshot {
         usage: gpu.usage().unwrap_or(0.0).clamp(0.0, 100.0),
         name,
@@ -382,10 +310,7 @@ fn read_gpu(gpus: &Gpus) -> GpuSnapshot {
 
 fn os_to_string(name: &OsStr) -> String {
     let raw = name.to_string_lossy();
-    Path::new(raw.as_ref())
-        .file_name()
-        .map(|f| f.to_string_lossy().into_owned())
-        .unwrap_or_else(|| raw.into_owned())
+    Path::new(raw.as_ref()).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| raw.into_owned())
 }
 
 fn classify_process(name: &str, user: &str, exe: &str) -> ProcessClass {
@@ -428,15 +353,13 @@ fn classify_process(name: &str, user: &str, exe: &str) -> ProcessClass {
         || name_l.contains("agent")
         || name_l.ends_with('d')
         || exe_l.contains("\\windows\\systemapps");
-    if background {
-        ProcessClass::Background
-    } else {
-        ProcessClass::App
-    }
+    if background { ProcessClass::Background } else { ProcessClass::App }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use super::*;
 
     #[test]

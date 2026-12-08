@@ -20,20 +20,8 @@ fn meta_row(k: &Kit, label: &str, value: String) -> El {
     row()
         .w_full()
         .gap(8.0)
-        .child(
-            text(label)
-                .font(FONT_LABEL)
-                .color(k.c.text_muted)
-                .w(88.0),
-        )
-        .child(
-            text(value)
-                .font(FONT_MONO_SM)
-                .color(k.c.text_base)
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate(),
-        )
+        .child(text(label).font(FONT_LABEL).color(k.c.text_muted).w(88.0))
+        .child(text(value).font(FONT_MONO_SM).color(k.c.text_base).grow(1.0).min_w(0.0).truncate())
 }
 
 fn breakdown(k: &Kit, label: &str, value: String, accent: bool) -> El {
@@ -45,13 +33,7 @@ fn breakdown(k: &Kit, label: &str, value: String, accent: bool) -> El {
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
         .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
-        .child(
-            text(value).font(FONT_MONO).color(if accent {
-                k.c.text_accent
-            } else {
-                k.c.text_base
-            }),
-        )
+        .child(text(value).font(FONT_MONO).color(if accent { k.c.text_accent } else { k.c.text_base }))
 }
 
 pub fn inspector_panel(s: &State, k: &Kit) -> El {
@@ -110,15 +92,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .w_full()
                 .gap(4.0)
                 .child(text(proc.name.clone()).font(FONT_TITLE).color(k.c.text_base))
-                .child(
-                    text(format!(
-                        "PID {pid} · user: {} · {}",
-                        proc.user,
-                        proc.class.as_str()
-                    ))
-                    .font(FONT_MONO_SM)
-                    .color(k.c.text_muted),
-                ),
+                .child(text(format!("PID {pid} · user: {} · {}", proc.user, proc.class.as_str())).font(FONT_MONO_SM).color(k.c.text_muted)),
         )
         .child(
             col()
@@ -130,34 +104,21 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
                 .child(text("Command").font(FONT_LABEL).color(k.c.text_muted))
-                .child(
-                    text(proc.cmd.clone())
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_base)
-                        .w_full(),
-                )
+                .child(text(proc.cmd.clone()).font(FONT_MONO_SM).color(k.c.text_base).w_full())
                 .child(copy),
         )
-        .child(
-            row()
-                .key("inspector-metrics")
-                .w_full()
-                .gap(8.0)
-                .child(breakdown(k, "CPU", format_pct(proc.cpu), false))
-                .child(breakdown(k, "RAM", format_bytes(proc.ram_bytes), false)),
-        )
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .child(breakdown(k, "GPU", format_pct(proc.gpu), true))
-                .child(breakdown(
-                    k,
-                    "Network",
-                    format_rate(proc.network_bps),
-                    true,
-                )),
-        )
+        .child(row().key("inspector-metrics").w_full().gap(8.0).child(breakdown(k, "CPU", format_pct(proc.cpu), false)).child(breakdown(
+            k,
+            "RAM",
+            format_bytes(proc.ram_bytes),
+            false,
+        )))
+        .child(row().w_full().gap(8.0).child(breakdown(k, "GPU", format_pct(proc.gpu), true)).child(breakdown(
+            k,
+            "Network",
+            format_rate(proc.network_bps),
+            true,
+        )))
         .child(
             col()
                 .w_full()

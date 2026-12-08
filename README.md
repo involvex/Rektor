@@ -35,7 +35,7 @@ git push origin v0.1.0
 
 - `crates/app` — shell + Processes / Performance / Network UI
 - `crates/telemetry` — `HostSample` / `MockSource` / `SysinfoSource` / filter+sort (no Rune)
-- `crates/desktop` — thin `desktop` binary (`rektor::desktop_spec()`)
+- `crates/desktop` — thin package; binary name `rektor` (`rektor::desktop_spec()`)
 
 ## Rune pin
 

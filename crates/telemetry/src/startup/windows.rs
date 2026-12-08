@@ -11,18 +11,8 @@ use crate::normalize_cmd;
 
 pub fn collect() -> Vec<StartupApp> {
     let mut out = Vec::new();
-    out.extend(collect_run_key(
-        HKEY_CURRENT_USER,
-        r"Software\Microsoft\Windows\CurrentVersion\Run",
-        r"HKCU\...\Run",
-        "hkcu-run",
-    ));
-    out.extend(collect_run_key(
-        HKEY_LOCAL_MACHINE,
-        r"Software\Microsoft\Windows\CurrentVersion\Run",
-        r"HKLM\...\Run",
-        "hklm-run",
-    ));
+    out.extend(collect_run_key(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", r"HKCU\...\Run", "hkcu-run"));
+    out.extend(collect_run_key(HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run", r"HKLM\...\Run", "hklm-run"));
     out.extend(collect_run_key(
         HKEY_LOCAL_MACHINE,
         r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
@@ -33,13 +23,9 @@ pub fn collect() -> Vec<StartupApp> {
         out.extend(collect_startup_folder(&dir, "Startup folder (user)", "startup-user"));
     }
     if let Some(dir) = startup_folder_common() {
-        out.extend(collect_startup_folder(
-            &dir,
-            "Startup folder (common)",
-            "startup-common",
-        ));
+        out.extend(collect_startup_folder(&dir, "Startup folder (common)", "startup-common"));
     }
-    out.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    out.sort_by_key(|a| a.name.to_ascii_lowercase());
     if let Some(xml) = read_newest_startup_info_xml() {
         let measures = parse_startup_info_xml(&xml);
         apply_startup_impact(&mut out, &measures);
@@ -47,20 +33,12 @@ pub fn collect() -> Vec<StartupApp> {
     out
 }
 
-fn collect_run_key(
-    hive: winreg::HKEY,
-    path: &str,
-    location: &str,
-    id_prefix: &str,
-) -> Vec<StartupApp> {
+fn collect_run_key(hive: winreg::HKEY, path: &str, location: &str, id_prefix: &str) -> Vec<StartupApp> {
     let mut out = Vec::new();
     let Ok(root) = RegKey::predef(hive).open_subkey_with_flags(path, KEY_READ) else {
         return out;
     };
-    let names: Vec<String> = root
-        .enum_values()
-        .filter_map(|entry| entry.ok().map(|(name, _)| name))
-        .collect();
+    let names: Vec<String> = root.enum_values().filter_map(|entry| entry.ok().map(|(name, _)| name)).collect();
     for name in names {
         let Ok(command) = root.get_value::<String, _>(&name) else {
             continue;
@@ -111,45 +89,23 @@ fn collect_startup_folder(dir: &PathBuf, location: &str, id_prefix: &str) -> Vec
 
 fn startup_folder_user() -> Option<PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;
-    Some(
-        PathBuf::from(appdata)
-            .join("Microsoft")
-            .join("Windows")
-            .join("Start Menu")
-            .join("Programs")
-            .join("Startup"),
-    )
+    Some(PathBuf::from(appdata).join("Microsoft").join("Windows").join("Start Menu").join("Programs").join("Startup"))
 }
 
 fn startup_folder_common() -> Option<PathBuf> {
     let program_data = std::env::var_os("PROGRAMDATA")?;
-    Some(
-        PathBuf::from(program_data)
-            .join("Microsoft")
-            .join("Windows")
-            .join("Start Menu")
-            .join("Programs")
-            .join("Startup"),
-    )
+    Some(PathBuf::from(program_data).join("Microsoft").join("Windows").join("Start Menu").join("Programs").join("Startup"))
 }
 
 fn guess_publisher(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
-    if lower.contains("microsoft") || lower.contains("windows") || lower.contains("onedrive") {
-        "Microsoft".into()
-    } else {
-        String::new()
-    }
+    if lower.contains("microsoft") || lower.contains("windows") || lower.contains("onedrive") { "Microsoft".into() } else { String::new() }
 }
 
 /// Best-effort read of the newest WDI StartupInfo XML (access often needs elevation).
 fn read_newest_startup_info_xml() -> Option<String> {
     let windir = std::env::var_os("WINDIR")?;
-    let dir = PathBuf::from(windir)
-        .join("System32")
-        .join("WDI")
-        .join("LogFiles")
-        .join("StartupInfo");
+    let dir = PathBuf::from(windir).join("System32").join("WDI").join("LogFiles").join("StartupInfo");
     let path = newest_startup_info(&dir)?;
     let bytes = fs::read(&path).ok()?;
     decode_startup_info_bytes(&bytes)
@@ -176,15 +132,19 @@ fn newest_startup_info(dir: &Path) -> Option<PathBuf> {
 fn decode_startup_info_bytes(bytes: &[u8]) -> Option<String> {
     if bytes.starts_with(&[0xFF, 0xFE]) {
         let u16s: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         return String::from_utf16(&u16s).ok();
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
         let u16s: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_be_bytes(*c))
             .collect();
         return String::from_utf16(&u16s).ok();
     }

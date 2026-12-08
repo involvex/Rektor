@@ -23,6 +23,8 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
@@ -32,3 +34,6 @@ jobs:
 
       - name: Test app
         run: cargo test -p app
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings

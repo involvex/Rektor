@@ -30,11 +30,7 @@ fn summary_card(k: &Kit, key: &str, label: &str, value: String) -> El {
 
 fn service_row(k: &Kit, svc: &ServiceRow, selected: bool) -> El {
     let name = svc.name.clone();
-    let bg = if selected {
-        k.c.layer_01
-    } else {
-        k.c.bg_deep.alpha(0.0)
-    };
+    let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let status_color = match svc.status {
         ServiceStatus::Running => rune_theme_opencode::scale("mint", true, 8),
         ServiceStatus::Stopped => k.c.text_muted,
@@ -53,146 +49,66 @@ fn service_row(k: &Kit, svc: &ServiceRow, selected: bool) -> El {
             row()
                 .w(180.0)
                 .clip_rounded(0.0)
-                .child(
-                    text(svc.display_name.clone())
-                        .font(FONT_UI)
-                        .color(k.c.text_base)
-                        .w_full()
-                        .max_lines(1)
-                        .truncate_fade(),
-                ),
+                .child(text(svc.display_name.clone()).font(FONT_UI).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
         )
         .child(
             row()
                 .w(120.0)
                 .clip_rounded(0.0)
-                .child(
-                    text(svc.name.clone())
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_muted)
-                        .w_full()
-                        .max_lines(1)
-                        .truncate_fade(),
-                ),
+                .child(text(svc.name.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
         )
+        .child(row().w(88.0).child(text(svc.status.as_str()).font(FONT_MONO).color(status_color)))
+        .child(row().w(96.0).child(text(svc.start_type.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
         .child(
-            row()
-                .w(88.0)
-                .child(text(svc.status.as_str()).font(FONT_MONO).color(status_color)),
-        )
-        .child(
-            row()
-                .w(96.0)
-                .child(
-                    text(svc.start_type.as_str())
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_muted),
-                ),
-        )
-        .child(
-            row()
-                .w(72.0)
-                .child(
-                    text(match svc.pid {
-                        Some(pid) => format!("{pid}"),
-                        None => "—".into(),
-                    })
-                    .font(FONT_MONO)
-                    .color(k.c.text_muted),
-                ),
+            row().w(72.0).child(
+                text(match svc.pid {
+                    Some(pid) => format!("{pid}"),
+                    None => "—".into(),
+                })
+                .font(FONT_MONO)
+                .color(k.c.text_muted),
+            ),
         )
         .child(el().grow(1.0))
 }
 
 pub fn services_workspace(s: &State, k: &Kit) -> El {
     let services = &s.sample.services;
-    let running = services
-        .iter()
-        .filter(|r| r.status == ServiceStatus::Running)
-        .count();
-    let stopped = services
-        .iter()
-        .filter(|r| r.status == ServiceStatus::Stopped)
-        .count();
-    let automatic = services
-        .iter()
-        .filter(|r| r.start_type == telemetry::ServiceStartType::Automatic)
-        .count();
+    let running = services.iter().filter(|r| r.status == ServiceStatus::Running).count();
+    let stopped = services.iter().filter(|r| r.status == ServiceStatus::Stopped).count();
+    let automatic = services.iter().filter(|r| r.start_type == telemetry::ServiceStartType::Automatic).count();
 
     let cards = row()
         .key("services-cards")
         .w_full()
         .gap(10.0)
-        .child(summary_card(
-            k,
-            "services-card-total",
-            "Services",
-            format!("{}", services.len()),
-        ))
-        .child(summary_card(
-            k,
-            "services-card-running",
-            "Running",
-            format!("{running}"),
-        ))
-        .child(summary_card(
-            k,
-            "services-card-stopped",
-            "Stopped",
-            format!("{stopped}"),
-        ))
-        .child(summary_card(
-            k,
-            "services-card-auto",
-            "Automatic",
-            format!("{automatic}"),
-        ));
+        .child(summary_card(k, "services-card-total", "Services", format!("{}", services.len())))
+        .child(summary_card(k, "services-card-running", "Running", format!("{running}")))
+        .child(summary_card(k, "services-card-stopped", "Stopped", format!("{stopped}")))
+        .child(summary_card(k, "services-card-auto", "Automatic", format!("{automatic}")));
 
     let rows = filter_services(services, &s.query.text, s.service_filter);
     let mut body = col().key("services-body").w_full();
     if rows.is_empty() {
         body = body.child(
-            row()
-                .key("services-empty")
-                .w_full()
-                .h(48.0)
-                .px(10.0)
-                .center_y()
-                .child(
-                    text(if services.is_empty() {
-                        "No services enumerated on this host."
-                    } else {
-                        "No services match this filter."
-                    })
+            row().key("services-empty").w_full().h(48.0).px(10.0).center_y().child(
+                text(if services.is_empty() { "No services enumerated on this host." } else { "No services match this filter." })
                     .font(FONT_MONO_SM)
                     .color(k.c.text_muted),
-                ),
+            ),
         );
     } else {
         for svc in rows {
-            body = body.child(service_row(
-                k,
-                svc,
-                s.selected_service.as_deref() == Some(svc.name.as_str()),
-            ));
+            body = body.child(service_row(k, svc, s.selected_service.as_deref() == Some(svc.name.as_str())));
         }
     }
 
-    let selected = s
-        .selected_service
-        .as_deref()
-        .and_then(|name| s.sample.service(name));
+    let selected = s.selected_service.as_deref().and_then(|name| s.sample.service(name));
 
     let actions = match selected {
         Some(svc) => {
-            let can_start = matches!(
-                svc.status,
-                ServiceStatus::Stopped | ServiceStatus::Paused
-            );
-            let can_stop = matches!(
-                svc.status,
-                ServiceStatus::Running | ServiceStatus::Paused
-            );
+            let can_start = matches!(svc.status, ServiceStatus::Stopped | ServiceStatus::Paused);
+            let can_stop = matches!(svc.status, ServiceStatus::Running | ServiceStatus::Paused);
             let can_enable = svc.start_type != ServiceStartType::Automatic;
             let start = Button::new("Start")
                 .disabled(!can_start)
@@ -211,13 +127,7 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
                 .on_press(|s: &mut State| s.enable_selected_service(true))
                 .build(k)
                 .key("service-enable");
-            col()
-                .key("services-actions")
-                .w_full()
-                .gap(8.0)
-                .child(start)
-                .child(stop)
-                .child(enable)
+            col().key("services-actions").w_full().gap(8.0).child(start).child(stop).child(enable)
         }
         None => col().key("services-actions").w_full(),
     };
@@ -236,25 +146,9 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
             Some(svc) => col()
                 .w_full()
                 .gap(8.0)
-                .child(
-                    text(svc.display_name.clone())
-                        .font(FONT_UI_SEMI)
-                        .color(k.c.text_base),
-                )
-                .child(
-                    text(svc.name.clone())
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_muted),
-                )
-                .child(
-                    text(format!(
-                        "{} · {}",
-                        svc.status.as_str(),
-                        svc.start_type.as_str()
-                    ))
-                    .font(FONT_MONO_SM)
-                    .color(k.c.text_muted),
-                )
+                .child(text(svc.display_name.clone()).font(FONT_UI_SEMI).color(k.c.text_base))
+                .child(text(svc.name.clone()).font(FONT_MONO_SM).color(k.c.text_muted))
+                .child(text(format!("{} · {}", svc.status.as_str(), svc.start_type.as_str())).font(FONT_MONO_SM).color(k.c.text_muted))
                 .child(
                     text(match svc.pid {
                         Some(pid) => format!("PID {pid}"),
@@ -264,19 +158,13 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
                     .color(k.c.text_muted),
                 )
                 .child(
-                    text(if svc.description.is_empty() {
-                        "No description from SCM.".into()
-                    } else {
-                        svc.description.clone()
-                    })
-                    .font(FONT_UI)
-                    .color(k.c.text_muted),
+                    text(if svc.description.is_empty() { "No description from SCM.".into() } else { svc.description.clone() })
+                        .font(FONT_UI)
+                        .color(k.c.text_muted),
                 )
                 .child(el().w_full().h(1.0).fill(k.c.border_muted))
                 .child(actions),
-            None => col()
-                .w_full()
-                .child(text("Select a service.").font(FONT_UI).color(k.c.text_muted)),
+            None => col().w_full().child(text("Select a service.").font(FONT_UI).color(k.c.text_muted)),
         });
 
     let table = col()
@@ -295,58 +183,24 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
-                .child(
-                    row()
-                        .w(180.0)
-                        .child(text("Display name").font(FONT_LABEL).color(k.c.text_muted)),
-                )
-                .child(
-                    row()
-                        .w(120.0)
-                        .child(text("Service").font(FONT_LABEL).color(k.c.text_muted)),
-                )
-                .child(
-                    row()
-                        .w(88.0)
-                        .child(text("Status").font(FONT_LABEL).color(k.c.text_muted)),
-                )
-                .child(
-                    row()
-                        .w(96.0)
-                        .child(text("Startup").font(FONT_LABEL).color(k.c.text_muted)),
-                )
+                .child(row().w(180.0).child(text("Display name").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(120.0).child(text("Service").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(88.0).child(text("Status").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(96.0).child(text("Startup").font(FONT_LABEL).color(k.c.text_muted)))
                 .child(row().w(72.0).child(text("PID").font(FONT_LABEL).color(k.c.text_muted)))
                 .child(el().grow(1.0)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(
-            col()
-                .key("services-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec::default())
-                .child(body),
-        );
+        .child(col().key("services-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body));
 
     col()
         .key("content")
-        .w_full()
+        .grow(1.0)
         .h_full()
         .padding(12.0)
         .gap(12.0)
         .min_w(0.0)
         .fill(k.c.layer_01)
         .child(cards)
-        .child(
-            row()
-                .key("services-split")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .gap(12.0)
-                .child(table)
-                .child(detail),
-        )
+        .child(row().key("services-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(table).child(detail))
 }
-

@@ -72,11 +72,7 @@ pub enum ServiceFilter {
     Manual,
 }
 
-pub fn filter_services<'a>(
-    rows: &'a [ServiceRow],
-    query: &str,
-    filter: ServiceFilter,
-) -> Vec<&'a ServiceRow> {
+pub fn filter_services<'a>(rows: &'a [ServiceRow], query: &str, filter: ServiceFilter) -> Vec<&'a ServiceRow> {
     let q = query.trim().to_ascii_lowercase();
     rows.iter()
         .filter(|r| match filter {
@@ -194,6 +190,8 @@ pub fn seed_services() -> Vec<ServiceRow> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use super::*;
 
     #[test]

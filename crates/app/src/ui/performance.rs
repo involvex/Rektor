@@ -19,18 +19,12 @@ fn history_bars(history: &[f32; HISTORY_LEN], fill: Color, track: Color, height:
     let mut bars = row().key("chart-bars").w_full().h(height).gap(3.0).center_y();
     for (i, v) in history.iter().enumerate() {
         let h = ((*v / max) * (height - 4.0)).clamp(2.0, height - 4.0);
-        bars = bars.child(
-            el()
-                .key(format!("cbar-{i}"))
-                .grow(1.0)
-                .h(h)
-                .radius(1.0)
-                .fill(if *v > 0.0 { fill } else { track }),
-        );
+        bars = bars.child(el().key(format!("cbar-{i}")).grow(1.0).h(h).radius(1.0).fill(if *v > 0.0 { fill } else { track }));
     }
     bars
 }
 
+#[allow(clippy::too_many_arguments)]
 fn subsystem_card(
     k: &Kit,
     key: &str,
@@ -42,16 +36,8 @@ fn subsystem_card(
     selected: bool,
     accent: Color,
 ) -> El {
-    let border = if selected {
-        k.c.bg_accent
-    } else {
-        k.c.border_muted
-    };
-    let title_color = if selected {
-        k.c.bg_accent
-    } else {
-        k.c.text_muted
-    };
+    let border = if selected { k.c.bg_accent } else { k.c.border_muted };
+    let title_color = if selected { k.c.bg_accent } else { k.c.text_muted };
     col()
         .key(key)
         .grow(1.0)
@@ -68,11 +54,7 @@ fn subsystem_card(
                 .center_y()
                 .child(text(label).font(FONT_UI_SEMI).color(title_color))
                 .child(el().grow(1.0))
-                .child(text(value).font(FONT_KPI).color(if selected {
-                    k.c.bg_accent
-                } else {
-                    k.c.text_base
-                })),
+                .child(text(value).font(FONT_KPI).color(if selected { k.c.bg_accent } else { k.c.text_base })),
         )
         .child(history_bars(history, accent, k.c.border_muted, 28.0))
         .child(text(sub).font(FONT_MONO_SM).color(k.c.text_muted))
@@ -86,11 +68,7 @@ fn detail_row(k: &Kit, label: &str, value: String, accent: bool) -> El {
         .center_y()
         .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
         .child(el().grow(1.0))
-        .child(text(value).font(FONT_MONO).color(if accent {
-            k.c.bg_accent
-        } else {
-            k.c.text_base
-        }))
+        .child(text(value).font(FONT_MONO).color(if accent { k.c.bg_accent } else { k.c.text_base }))
 }
 
 fn focus_history(sample: &HostSample, focus: PerfFocus) -> &[f32; HISTORY_LEN] {
@@ -113,12 +91,7 @@ fn focus_title(focus: PerfFocus) -> &'static str {
 
 fn focus_subtitle(sample: &HostSample, focus: PerfFocus) -> String {
     match focus {
-        PerfFocus::Cpu => format!(
-            "{} · {} logical · {:.2} GHz",
-            sample.cpu_brand,
-            sample.cpu_cores,
-            sample.cpu_freq_mhz as f32 / 1000.0
-        ),
+        PerfFocus::Cpu => format!("{} · {} logical · {:.2} GHz", sample.cpu_brand, sample.cpu_cores, sample.cpu_freq_mhz as f32 / 1000.0),
         PerfFocus::Memory => format!(
             "{} used of {} · swap {}",
             format_bytes(sample.memory_used),
@@ -127,33 +100,21 @@ fn focus_subtitle(sample: &HostSample, focus: PerfFocus) -> String {
         ),
         PerfFocus::Gpu => {
             if sample.gpu_memory_total > 0 {
-                format!(
-                    "{} · {} / {} VRAM",
-                    sample.gpu_name,
-                    format_bytes(sample.gpu_memory_used),
-                    format_bytes(sample.gpu_memory_total)
-                )
+                format!("{} · {} / {} VRAM", sample.gpu_name, format_bytes(sample.gpu_memory_used), format_bytes(sample.gpu_memory_total))
             } else {
                 sample.gpu_name.clone()
             }
         }
-        PerfFocus::Network => format!(
-            "{} · ↓ {}  ↑ {}",
-            sample.hostname,
-            format_rate(sample.network_down_bps),
-            format_rate(sample.network_up_bps)
-        ),
+        PerfFocus::Network => {
+            format!("{} · ↓ {}  ↑ {}", sample.hostname, format_rate(sample.network_down_bps), format_rate(sample.network_up_bps))
+        }
     }
 }
 
 fn memory_composition(k: &Kit, sample: &HostSample) -> El {
     let total = sample.memory_total.max(1) as f32;
     let used_w = (sample.memory_used as f32 / total).clamp(0.0, 1.0);
-    let swap_ratio = if sample.swap_total == 0 {
-        0.0
-    } else {
-        (sample.swap_used as f32 / sample.swap_total as f32).clamp(0.0, 1.0)
-    };
+    let swap_ratio = if sample.swap_total == 0 { 0.0 } else { (sample.swap_used as f32 / sample.swap_total as f32).clamp(0.0, 1.0) };
     col()
         .key("memory-composition")
         .w_full()
@@ -162,23 +123,12 @@ fn memory_composition(k: &Kit, sample: &HostSample) -> El {
             row()
                 .w_full()
                 .center_y()
-                .child(
-                    text(format!(
-                        "Memory allocation ({})",
-                        format_bytes(sample.memory_total)
-                    ))
-                    .font(FONT_LABEL)
-                    .color(k.c.text_muted),
-                )
+                .child(text(format!("Memory allocation ({})", format_bytes(sample.memory_total))).font(FONT_LABEL).color(k.c.text_muted))
                 .child(el().grow(1.0))
                 .child(
-                    text(format!(
-                        "{} active · {} swap",
-                        format_bytes(sample.memory_used),
-                        format_bytes(sample.swap_used)
-                    ))
-                    .font(FONT_MONO_SM)
-                    .color(k.c.text_base),
+                    text(format!("{} active · {} swap", format_bytes(sample.memory_used), format_bytes(sample.swap_used)))
+                        .font(FONT_MONO_SM)
+                        .color(k.c.text_base),
                 ),
         )
         .child(
@@ -187,15 +137,9 @@ fn memory_composition(k: &Kit, sample: &HostSample) -> El {
                 .h(10.0)
                 .radius(9999.0)
                 .fill(k.c.layer_01)
+                .child(el().grow(used_w.max(0.01)).h_full().fill(k.c.bg_accent))
                 .child(
-                    el()
-                        .grow(used_w.max(0.01))
-                        .h_full()
-                        .fill(k.c.bg_accent),
-                )
-                .child(
-                    el()
-                        .grow(((1.0 - used_w) * swap_ratio.min(0.35)).max(0.001))
+                    el().grow(((1.0 - used_w) * swap_ratio.min(0.35)).max(0.001))
                         .h_full()
                         .fill(rune_theme_opencode::scale("mint", true, 8)),
                 )
@@ -212,32 +156,10 @@ fn per_core_grid(k: &Kit, sample: &HostSample) -> El {
                 .key(format!("core-{i}"))
                 .grow(1.0)
                 .gap(4.0)
-                .child(
-                    el()
-                        .w_full()
-                        .h(40.0)
-                        .radius(3.0)
-                        .fill(k.c.layer_01)
-                        .child(
-                            col()
-                                .w_full()
-                                .h_full()
-                                .padding(2.0)
-                                .child(el().grow(1.0))
-                                .child(
-                                    el()
-                                        .w_full()
-                                        .h(h)
-                                        .radius(2.0)
-                                        .fill(k.c.bg_accent),
-                                ),
-                        ),
-                )
-                .child(
-                    text(format!("{:.0}", usage))
-                        .font(FONT_MONO_SM)
-                        .color(k.c.text_muted),
-                ),
+                .child(el().w_full().h(40.0).radius(3.0).fill(k.c.layer_01).child(
+                    col().w_full().h_full().padding(2.0).child(el().grow(1.0)).child(el().w_full().h(h).radius(2.0).fill(k.c.bg_accent)),
+                ))
+                .child(text(format!("{:.0}", usage)).font(FONT_MONO_SM).color(k.c.text_muted)),
         );
     }
     col()
@@ -281,11 +203,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
             k,
             "perf-card-memory",
             "Memory",
-            format!(
-                "{} / {}",
-                format_bytes(sample.memory_used),
-                format_bytes(sample.memory_total)
-            ),
+            format!("{} / {}", format_bytes(sample.memory_used), format_bytes(sample.memory_total)),
             format!("{:.1}% used", sample.memory_ratio()),
             &sample.memory_history,
             PerfFocus::Memory,
@@ -298,12 +216,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
             "GPU",
             format_pct(sample.gpu),
             if sample.gpu_memory_total > 0 {
-                format!(
-                    "{} · {} / {}",
-                    sample.gpu_name,
-                    format_bytes(sample.gpu_memory_used),
-                    format_bytes(sample.gpu_memory_total)
-                )
+                format!("{} · {} / {}", sample.gpu_name, format_bytes(sample.gpu_memory_used), format_bytes(sample.gpu_memory_total))
             } else {
                 sample.gpu_name.clone()
             },
@@ -334,11 +247,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
         .child(text(focus_title(focus)).font(FONT_TITLE).color(k.c.text_base))
-        .child(
-            text(focus_subtitle(sample, focus))
-                .font(FONT_MONO_SM)
-                .color(k.c.text_muted),
-        )
+        .child(text(focus_subtitle(sample, focus)).font(FONT_MONO_SM).color(k.c.text_muted))
         .child(
             col()
                 .w_full()
@@ -347,12 +256,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
                 .radius(4.0)
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
-                .child(history_bars(
-                    focus_history(sample, focus),
-                    accent,
-                    k.c.border_muted,
-                    140.0,
-                ))
+                .child(history_bars(focus_history(sample, focus), accent, k.c.border_muted, 140.0))
                 .child(
                     row()
                         .w_full()
@@ -376,57 +280,26 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
                 .w_full()
                 .child(text("Hardware & Kernel").font(FONT_UI_SEMI).color(k.c.text_base))
                 .child(el().grow(1.0))
-                .child(
-                    text(sample.hostname.clone())
-                        .font(FONT_MONO_SM)
-                        .color(mint),
-                ),
+                .child(text(sample.hostname.clone()).font(FONT_MONO_SM).color(mint)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(detail_row(
-            k,
-            "Clock",
-            format!("{:.2} GHz", sample.cpu_freq_mhz as f32 / 1000.0),
-            true,
-        ))
+        .child(detail_row(k, "Clock", format!("{:.2} GHz", sample.cpu_freq_mhz as f32 / 1000.0), true))
         .child(detail_row(k, "Logical CPUs", format!("{}", sample.cpu_cores), false))
         .child(detail_row(
             k,
             "Load avg",
-            format!(
-                "{:.2} · {:.2} · {:.2}",
-                sample.load_avg[0], sample.load_avg[1], sample.load_avg[2]
-            ),
+            format!("{:.2} · {:.2} · {:.2}", sample.load_avg[0], sample.load_avg[1], sample.load_avg[2]),
             false,
         ))
         .child(detail_row(k, "OS", sample.os_version.clone(), false))
-        .child(detail_row(
-            k,
-            "Swap",
-            format!(
-                "{} / {}",
-                format_bytes(sample.swap_used),
-                format_bytes(sample.swap_total)
-            ),
-            false,
-        ))
-        .child(detail_row(
-            k,
-            "Processes",
-            format!("{}", sample.processes.len()),
-            false,
-        ));
+        .child(detail_row(k, "Swap", format!("{} / {}", format_bytes(sample.swap_used), format_bytes(sample.swap_total)), false))
+        .child(detail_row(k, "Processes", format!("{}", sample.processes.len()), false));
 
-    let body = row()
-        .key("perf-body")
-        .w_full()
-        .gap(12.0)
-        .child(chart)
-        .child(hardware);
+    let body = row().key("perf-body").w_full().min_w(0.0).gap(12.0).child(chart).child(hardware);
 
     col()
         .key("content")
-        .w_full()
+        .grow(1.0)
         .h_full()
         .padding(12.0)
         .gap(12.0)
@@ -434,11 +307,5 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
         .fill(k.c.layer_01)
         .child(cards)
         .child(body)
-        .child(
-            col()
-                .key("perf-core-scroll")
-                .w_full()
-                .scroll(ScrollSpec::default())
-                .child(per_core_grid(k, sample)),
-        )
+        .child(col().key("perf-core-scroll").w_full().min_w(0.0).scroll(ScrollSpec::default()).child(per_core_grid(k, sample)))
 }
