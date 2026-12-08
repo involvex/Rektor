@@ -8,7 +8,7 @@ use std::time::Duration;
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey};
 use telemetry::{
     ClassFilter, HostSample, LiveSource, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SortColumn, SortDir, StartupFilter,
-    StartupSortColumn, TelemetrySource, visible_rows,
+    StartupSortColumn, TelemetrySource, capped_visible_rows,
 };
 
 pub use view::view;
@@ -19,14 +19,15 @@ pub const SECTION_COUNT: usize = 7;
 const SAMPLE_WAKE: WakeKey = WakeKey::new(1);
 const SERVICE_TOAST_SECS: f64 = 4.0;
 
-/// Sections that show a toolbar search field (Processes, Startup Apps, Services).
+/// Sections that show a toolbar search field (Processes, Network, Startup Apps, Services).
 pub fn section_has_search(section: usize) -> bool {
-    matches!(section, 0 | 4 | 5)
+    matches!(section, 0 | 3 | 4 | 5)
 }
 
 /// Element key for the current section's search field (distinct per section).
 pub fn search_key(section: usize) -> &'static str {
     match section {
+        3 => "search-sockets",
         4 => "search-startup",
         5 => "search-services",
         _ => "search-processes",
@@ -56,6 +57,7 @@ pub struct State {
     /// Sidebar section index (0 Processes … 4 Startup Apps, 5 Services, 6 Settings).
     pub section: usize,
     pub process_query: TextEdit,
+    pub socket_query: TextEdit,
     pub startup_query: TextEdit,
     pub service_query: TextEdit,
     pub class_filter: ClassFilter,
@@ -101,6 +103,7 @@ impl State {
         Self {
             section: 0,
             process_query: TextEdit::default(),
+            socket_query: TextEdit::default(),
             startup_query: TextEdit::default(),
             service_query: TextEdit::default(),
             class_filter: ClassFilter::All,
@@ -148,7 +151,7 @@ impl State {
             self.end_task_confirm = false;
             return;
         };
-        let rows = visible_rows(&self.sample.processes, &self.process_query.text, self.class_filter, self.sort, self.sort_dir);
+        let (rows, _) = capped_visible_rows(&self.sample.processes, &self.process_query.text, self.class_filter, self.sort, self.sort_dir);
         let next_pid = rows
             .iter()
             .position(|p| p.pid == pid)
@@ -228,6 +231,7 @@ impl State {
     pub fn current_query_text(&self) -> &str {
         match self.section {
             0 => self.process_query.text.as_str(),
+            3 => self.socket_query.text.as_str(),
             4 => self.startup_query.text.as_str(),
             5 => self.service_query.text.as_str(),
             _ => "",
@@ -237,6 +241,7 @@ impl State {
     pub fn clear_filter(&mut self) {
         match self.section {
             0 => self.process_query.clear(),
+            3 => self.socket_query.clear(),
             4 => self.startup_query.clear(),
             5 => self.service_query.clear(),
             _ => {}
@@ -523,12 +528,17 @@ mod tests {
 
     #[test]
     fn end_task_confirm_drops_pid_and_selects_next() {
-        use telemetry::visible_rows;
+        use telemetry::capped_visible_rows;
 
         let mut rt = runtime();
         rt.state.selected_pid = Some(48210);
-        let before =
-            visible_rows(&rt.state.sample.processes, &rt.state.process_query.text, rt.state.class_filter, rt.state.sort, rt.state.sort_dir);
+        let (before, _) = capped_visible_rows(
+            &rt.state.sample.processes,
+            &rt.state.process_query.text,
+            rt.state.class_filter,
+            rt.state.sort,
+            rt.state.sort_dir,
+        );
         let expected_next = before
             .iter()
             .position(|p| p.pid == 48210)
@@ -629,6 +639,7 @@ mod tests {
     fn section_search_queries_stay_independent() {
         let mut rt = runtime();
         rt.state.process_query.replace_text("48210");
+        rt.state.socket_query.replace_text("2375");
         rt.state.startup_query.replace_text("Docker");
         rt.state.service_query.replace_text("Spooler");
         rt.frame(0.0);
@@ -637,6 +648,12 @@ mod tests {
 
         // Digit shortcuts (and sidebar presses) rebuild the shell; direct `state.section = …`
         // after a prior frame is not enough for headless Runtime to swap the tree.
+        press(&mut rt, Key::Text("4".into()));
+        assert_eq!(rt.state.section, 3);
+        assert!(rt.find("search-sockets").is_some());
+        assert!(rt.find("net-sockets").is_some());
+        assert_eq!(rt.state.socket_query.text, "2375");
+
         press(&mut rt, Key::Text("5".into()));
         assert_eq!(rt.state.section, 4);
         assert_eq!(rt.state.process_query.text, "48210");
@@ -654,8 +671,20 @@ mod tests {
         assert_eq!(rt.state.section, 0);
         assert!(rt.find("row-48210").is_some());
         assert_eq!(rt.state.process_query.text, "48210");
+        assert_eq!(rt.state.socket_query.text, "2375");
         assert_eq!(rt.state.startup_query.text, "Docker");
         assert_eq!(rt.state.service_query.text, "Spooler");
+    }
+
+    #[test]
+    fn copy_processes_tsv_button_exists() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("copy-processes-tsv").is_some());
+        let (x, y) = rt.find("copy-processes-tsv").expect("copy-processes-tsv");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
     }
 
     #[test]
@@ -728,10 +757,22 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 3;
         rt.frame(0.0);
-        for key in ["nav-network", "iface-enp5s0", "net-chart", "net-summary", "net-talkers", "net-provenance", "net-provenance-badge"] {
+        for key in [
+            "nav-network",
+            "iface-enp5s0",
+            "net-chart",
+            "net-summary",
+            "net-talkers",
+            "net-sockets",
+            "socket-header",
+            "search-sockets",
+            "net-provenance",
+            "net-provenance-badge",
+        ] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
         assert_eq!(rt.state.sample.process_network_provenance, telemetry::Provenance::Measured);
+        assert!(!rt.state.sample.sockets.is_empty());
     }
 
     #[test]

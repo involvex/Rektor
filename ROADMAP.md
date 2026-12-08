@@ -2,10 +2,10 @@
 
 ## Now (v0.1.3)
 
-- [ ] "Copy processes as TSV" in the Processes toolbar (header + visible filtered/sorted rows, normalized cmd) via Tx::copy
-- [ ] Cap very large process lists (first 200 after sort/filter) with a "Showing N of M" footer
-- [ ] Network socket table from the existing netstat2 dependency: PID, local/remote address, state; filter by process/IP/port
-- [ ] Publish SHARE.md as a real share note (what works, elevation/estimated-rate caveats) and close the existing draft item
+- [x] "Copy processes as TSV" in the Processes toolbar (header + visible filtered/sorted rows, normalized cmd) via Tx::copy
+- [x] Cap very large process lists (first 200 after sort/filter) with a "Showing N of M" footer
+- [x] Network socket table from the existing netstat2 dependency: PID, local/remote address, state; filter by process/IP/port
+- [x] Publish SHARE.md as a real share note (what works, elevation/estimated-rate caveats) and close the existing draft item
 
 ## Next
 
@@ -15,6 +15,7 @@
 - [ ] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
 - [ ] Virtualize long tables with rune-kit sortable::virtual_rows after measuring frame cost on a 500+ process host
 - [ ] Refresh the Rune pin across rune / rune-kit / rune-theme-opencode and every [patch.crates-io] entry together; verify with rune check --pins-only
+- [ ] Cut v0.1.3 — bump workspace version, tag, and attach `rektor-windows-x64.exe` once this batch is reviewed
 
 ## Explicitly out of scope for now
 
@@ -24,6 +25,10 @@
 
 ## Done
 
+- [x] Copy processes as TSV via Tx::copy (capped visible rows, normalized cmd)
+- [x] Cap process lists at 200 with a "Showing N of M" footer; End Task next-row stays inside the window
+- [x] Network socket table from netstat2 with MockSource seeds and process/IP/port filter
+- [x] SHARE.md rewritten for v0.1.3 (what works + elevation / estimated-rate caveats)
 - [x] Cut v0.1.2 — provenance badges, live service descriptions (QueryServiceConfig2W), sortable Startup/Services tables; workspace version bump via `scripts/bump-version.*`
 - [x] Per-section search queries so switching Processes → Startup → Services does not carry stale text
 - [x] CI/docs parity: add cargo fmt --all -- --check to ci.yml, correct README CI description, fix DESIGN.md links to the missing components/ folder

@@ -1,0 +1,187 @@
+//! Host socket table rows from `netstat2` (PID, addresses, state).
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+
+use netstat2::{AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, get_sockets_info};
+
+use crate::ProcessRow;
+
+/// One TCP/UDP socket shown on the Network section table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SocketRow {
+    pub pid: u32,
+    pub process_name: String,
+    pub protocol: &'static str,
+    pub local_addr: String,
+    pub remote_addr: String,
+    pub state: String,
+}
+
+/// Seeded sockets for headless tests / MockSource.
+pub fn seed_sockets() -> Vec<SocketRow> {
+    vec![
+        SocketRow {
+            pid: 48210,
+            process_name: "cursor".into(),
+            protocol: "TCP",
+            local_addr: "127.0.0.1:53122".into(),
+            remote_addr: "127.0.0.1:7890".into(),
+            state: "ESTABLISHED".into(),
+        },
+        SocketRow {
+            pid: 3340,
+            process_name: "firefox".into(),
+            protocol: "TCP",
+            local_addr: "192.168.1.20:51244".into(),
+            remote_addr: "93.184.216.34:443".into(),
+            state: "ESTABLISHED".into(),
+        },
+        SocketRow {
+            pid: 2048,
+            process_name: "dockerd".into(),
+            protocol: "TCP",
+            local_addr: "0.0.0.0:2375".into(),
+            remote_addr: "0.0.0.0:0".into(),
+            state: "LISTEN".into(),
+        },
+        SocketRow {
+            pid: 441,
+            process_name: "NetworkManager".into(),
+            protocol: "UDP",
+            local_addr: "0.0.0.0:68".into(),
+            remote_addr: "—".into(),
+            state: "UDP".into(),
+        },
+        SocketRow {
+            pid: 7781,
+            process_name: "node".into(),
+            protocol: "TCP",
+            local_addr: "[::1]:3000".into(),
+            remote_addr: "[::]:0".into(),
+            state: "LISTEN".into(),
+        },
+    ]
+}
+
+/// Live socket snapshot. Returns an empty list when `netstat2` fails.
+pub fn collect_sockets() -> Vec<SocketRow> {
+    let Ok(sockets) = get_sockets_info(AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6, ProtocolFlags::TCP | ProtocolFlags::UDP) else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::with_capacity(sockets.len());
+    for sock in sockets {
+        let pid = sock.associated_pids.first().copied().unwrap_or(0);
+        let row = match &sock.protocol_socket_info {
+            ProtocolSocketInfo::Tcp(tcp) => SocketRow {
+                pid,
+                process_name: String::new(),
+                protocol: "TCP",
+                local_addr: format_endpoint(tcp.local_addr, tcp.local_port),
+                remote_addr: format_endpoint(tcp.remote_addr, tcp.remote_port),
+                state: tcp.state.to_string(),
+            },
+            ProtocolSocketInfo::Udp(udp) => SocketRow {
+                pid,
+                process_name: String::new(),
+                protocol: "UDP",
+                local_addr: format_endpoint(udp.local_addr, udp.local_port),
+                remote_addr: "—".into(),
+                state: "UDP".into(),
+            },
+        };
+        out.push(row);
+    }
+    out.sort_by(|a, b| a.pid.cmp(&b.pid).then_with(|| a.local_addr.cmp(&b.local_addr)).then_with(|| a.remote_addr.cmp(&b.remote_addr)));
+    out
+}
+
+/// Fill `process_name` from the current process list (best-effort).
+pub fn attach_socket_process_names(sockets: &mut [SocketRow], processes: &[ProcessRow]) {
+    let names: HashMap<u32, &str> = processes.iter().map(|p| (p.pid, p.name.as_str())).collect();
+    for sock in sockets {
+        if sock.process_name.is_empty()
+            && let Some(name) = names.get(&sock.pid)
+        {
+            sock.process_name = (*name).to_string();
+        }
+    }
+}
+
+/// Filter sockets by process name/PID, IP, or port (case-insensitive substring).
+pub fn filter_sockets<'a>(sockets: &'a [SocketRow], query: &str) -> Vec<&'a SocketRow> {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return sockets.iter().collect();
+    }
+    sockets
+        .iter()
+        .filter(|s| {
+            s.process_name.to_ascii_lowercase().contains(&q)
+                || s.pid.to_string().contains(&q)
+                || s.local_addr.to_ascii_lowercase().contains(&q)
+                || s.remote_addr.to_ascii_lowercase().contains(&q)
+                || s.state.to_ascii_lowercase().contains(&q)
+                || s.protocol.to_ascii_lowercase().contains(&q)
+        })
+        .collect()
+}
+
+fn format_endpoint(addr: IpAddr, port: u16) -> String {
+    match addr {
+        IpAddr::V4(v4) => format!("{v4}:{port}"),
+        IpAddr::V6(v6) => format!("[{v6}]:{port}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    #[test]
+    fn filter_sockets_matches_pid_ip_and_process() {
+        let rows = seed_sockets();
+        assert_eq!(filter_sockets(&rows, "48210").len(), 1);
+        assert!(filter_sockets(&rows, "firefox").iter().any(|s| s.pid == 3340));
+        assert!(filter_sockets(&rows, "93.184.216.34").iter().any(|s| s.pid == 3340));
+        assert!(filter_sockets(&rows, "2375").iter().any(|s| s.pid == 2048));
+        assert!(filter_sockets(&rows, "udp").iter().all(|s| s.protocol == "UDP"));
+    }
+
+    #[test]
+    fn collect_sockets_does_not_panic() {
+        let _ = collect_sockets();
+    }
+
+    #[test]
+    fn attach_names_fills_empty() {
+        let processes = vec![ProcessRow {
+            pid: 99,
+            name: "demo".into(),
+            user: "dev".into(),
+            class: crate::ProcessClass::App,
+            cpu: 1.0,
+            ram_bytes: 1,
+            gpu: 0.0,
+            network_bps: 0,
+            cmd: "demo".into(),
+            cwd: "/".into(),
+            parent_pid: 1,
+            threads: 1,
+            fds: None,
+        }];
+        let mut sockets = vec![SocketRow {
+            pid: 99,
+            process_name: String::new(),
+            protocol: "TCP",
+            local_addr: "127.0.0.1:1".into(),
+            remote_addr: "127.0.0.1:2".into(),
+            state: "ESTABLISHED".into(),
+        }];
+        attach_socket_process_names(&mut sockets, &processes);
+        assert_eq!(sockets[0].process_name, "demo");
+    }
+}

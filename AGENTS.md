@@ -39,6 +39,8 @@
 - Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
 - Provenance badges (`Measured` / `Estimated` / `Unavailable`) tag per-process network (Estats vs share), GPU (PDH / warm-up), and startup impact (WDI vs NotMeasured).
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
+- Processes table caps at `PROCESS_TABLE_CAP` (200) after filter/sort; footer shows `Showing N of M`. Copy as TSV / End Task next-row use the same capped window (`Tx::copy` via `on_press_tx`).
+- Network socket table comes from `netstat2` on `HostSample::sockets` (Mock seeds; live empty on collect failure). Filter with `socket_query` (process / IP / port).
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
 - Live service descriptions come from `QueryServiceConfig2W(SERVICE_CONFIG_DESCRIPTION)` via pure `parse_service_description_config`; MockSource keeps seeded description strings.
 - Service Start/Stop/Enable call SCM (`StartServiceW` / `ControlService` / `ChangeServiceConfigW`) and return `ServiceActionOutcome`; MockSource mutates seeded rows. UI shows a rune-kit Toast (success / elevation / unsupported / failed) and refreshes lists only on `Ok`. Enable sets startup type to Automatic (may need elevation on live hosts).
