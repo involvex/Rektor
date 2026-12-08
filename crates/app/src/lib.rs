@@ -802,6 +802,18 @@ mod tests {
     }
 
     #[test]
+    fn service_query_matches_description() {
+        let mut rt = runtime();
+        rt.state.section = 5;
+        rt.state.service_query.replace_text("printing");
+        rt.frame(0.0);
+        assert!(rt.find("service-Spooler").is_some());
+        assert!(rt.find("service-Fax").is_none());
+        let spooler = rt.state.sample.service("Spooler").expect("Spooler");
+        assert!(!spooler.description.is_empty());
+    }
+
+    #[test]
     fn services_stopped_chip_filters_rows() {
         let mut rt = runtime();
         rt.state.section = 5;

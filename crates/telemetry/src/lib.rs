@@ -13,7 +13,7 @@ mod sysinfo_source;
 
 pub use services::{
     ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceStartType, ServiceStatus, collect_services, filter_services,
-    map_scm_error_code, seed_services, set_service_enabled, start_service, stop_service,
+    map_scm_error_code, parse_service_description_config, seed_services, set_service_enabled, start_service, stop_service,
 };
 pub use startup::{
     StartupApp, StartupFilter, StartupImpact, StartupMeasure, apply_startup_impact, classify_startup_impact, collect_startup_apps,
