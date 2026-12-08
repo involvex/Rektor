@@ -10,9 +10,11 @@ use sysinfo::{
     RefreshKind, System, UpdateKind, Users,
 };
 
+use crate::process_gpu::ProcessGpuTracker;
 use crate::process_net::ProcessNetTracker;
 use crate::{
-    HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, shift_push,
+    HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, TelemetrySource, normalize_cmd,
+    shift_push,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -30,7 +32,9 @@ pub struct SysinfoSource {
     users: Users,
     gpus: Gpus,
     process_net: ProcessNetTracker,
+    process_gpu: ProcessGpuTracker,
     last_net_rates: HashMap<u32, u64>,
+    last_gpu_rates: HashMap<u32, f32>,
     last_gpu: GpuSnapshot,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
@@ -63,7 +67,9 @@ impl SysinfoSource {
             users,
             gpus,
             process_net: ProcessNetTracker::new(),
+            process_gpu: ProcessGpuTracker::new(),
             last_net_rates: HashMap::new(),
+            last_gpu_rates: HashMap::new(),
             last_gpu: GpuSnapshot::default(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
@@ -172,7 +178,7 @@ impl SysinfoSource {
                     .exe()
                     .map(|p| p.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                let cmd = if proc.cmd().is_empty() {
+                let cmd = normalize_cmd(&if proc.cmd().is_empty() {
                     if exe.is_empty() {
                         name.clone()
                     } else {
@@ -184,7 +190,7 @@ impl SysinfoSource {
                         .map(|s| s.to_string_lossy())
                         .collect::<Vec<_>>()
                         .join(" ")
-                };
+                });
                 let cwd = proc
                     .cwd()
                     .map(|p| p.to_string_lossy().into_owned())
@@ -213,7 +219,12 @@ impl SysinfoSource {
                     class,
                     cpu: proc.cpu_usage().clamp(0.0, 400.0),
                     ram_bytes: proc.memory(),
-                    gpu: 0.0,
+                    gpu: self
+                        .last_gpu_rates
+                        .get(&pid_u)
+                        .copied()
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 400.0),
                     network_bps: self.last_net_rates.get(&pid_u).copied().unwrap_or(0),
                     cmd,
                     cwd,
@@ -284,6 +295,7 @@ impl TelemetrySource for SysinfoSource {
         self.last_net_rates = self
             .process_net
             .rates(provisional.network_total_bps());
+        self.last_gpu_rates = self.process_gpu.rates();
         let sample = self.build_sample();
         self.push_histories(&sample);
         self.build_sample()

@@ -5,8 +5,8 @@ use rune_kit::{Kit, WindowTitlebar};
 
 use crate::State;
 use crate::ui::{
-    inspector_panel, metric_strip, network_workspace, performance_workspace, process_table,
-    processes_toolbar, section_toolbar,
+    gpu_workspace, inspector_panel, metric_strip, network_workspace, performance_workspace,
+    process_table, processes_toolbar, section_toolbar,
 };
 
 const SIDEBAR_W: f32 = 200.0;
@@ -148,7 +148,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let content = match s.section {
         0 => processes_workspace(s, &k),
         1 => performance_workspace(s, &k),
-        2 => placeholder_section(&k, "GPU & NPU"),
+        2 => gpu_workspace(s, &k),
         3 => network_workspace(s, &k),
         4 => placeholder_section(&k, "Startup Apps"),
         5 => placeholder_section(&k, "Services"),

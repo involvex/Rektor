@@ -263,4 +263,20 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.perf_focus, PerfFocus::Memory);
     }
+
+    #[test]
+    fn gpu_section_keys_exist() {
+        let mut rt = runtime();
+        rt.state.section = 2;
+        rt.frame(0.0);
+        for key in [
+            "nav-gpu",
+            "gpu-card-util",
+            "gpu-chart",
+            "gpu-details",
+            "gpu-consumers",
+        ] {
+            assert!(rt.find(key).is_some(), "missing key {key}");
+        }
+    }
 }

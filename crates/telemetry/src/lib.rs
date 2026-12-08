@@ -5,6 +5,7 @@
 
 #![deny(unsafe_code)]
 
+mod process_gpu;
 mod process_net;
 mod sysinfo_source;
 
@@ -604,6 +605,30 @@ pub fn format_pct(v: f32) -> String {
     format!("{v:.1}%")
 }
 
+/// Flatten control characters / newlines so cmd cells stay single-line.
+pub fn normalize_cmd(cmd: &str) -> String {
+    let mut out = String::with_capacity(cmd.len().min(1024));
+    let mut prev_space = false;
+    for ch in cmd.chars() {
+        if out.len() >= 1000 {
+            out.push('…');
+            break;
+        }
+        let c = if ch.is_control() { ' ' } else { ch };
+        if c.is_whitespace() {
+            if prev_space {
+                continue;
+            }
+            prev_space = true;
+            out.push(' ');
+        } else {
+            prev_space = false;
+            out.push(c);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -679,5 +704,11 @@ mod tests {
         assert!(!sample.interfaces.is_empty());
         assert_eq!(sample.cpu_cores, sample.per_core.len());
         assert!(sample.iface("enp5s0").is_some());
+    }
+
+    #[test]
+    fn normalize_cmd_collapses_control_and_space() {
+        let raw = "pwsh.exe\n-Command\t{ \"a\": 1 }";
+        assert_eq!(normalize_cmd(raw), "pwsh.exe -Command { \"a\": 1 }");
     }
 }

@@ -1,5 +1,6 @@
 //! Hot-patchable Processes workspace pieces (`rune.toml` watches `ui/**/*.rs`).
 
+mod gpu;
 mod inspector;
 mod metrics;
 mod network;
@@ -7,6 +8,7 @@ mod performance;
 mod table;
 mod toolbar;
 
+pub use gpu::gpu_workspace;
 pub use inspector::inspector_panel;
 pub use metrics::metric_strip;
 pub use network::network_workspace;

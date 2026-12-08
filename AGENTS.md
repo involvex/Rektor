@@ -31,12 +31,14 @@
 - Lib crate is `rektor` (`[lib] name = "rektor"`); desktop calls `rektor::desktop_spec()`.
 - Prefer `%USERPROFILE%\.cargo\bin\rune.exe` if the Bun-global `rune` fails (`core-js` missing).
 - `End Task` on `MockSource` only drops rows; on `SysinfoSource` it calls `process.kill()`.
-- GPU comes from `sysinfo::Gpus`. Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
+- GPU comes from `sysinfo::Gpus`. Per-process GPU uses Windows PDH `\GPU Engine(*)\Utilization Percentage`.
+- Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
+- Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 
 ## Current work
 
-- Live GPU + per-process network on desktop; shell covers Processes / Performance / Network per [Plan.md](Plan.md).
+- Processes / Performance / GPU & NPU / Network live on desktop per [Plan.md](Plan.md).
 
 ## Skills
 

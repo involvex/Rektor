@@ -177,11 +177,14 @@ fn process_row(k: &Kit, s: &State, pid: u32, name: &str, cpu: f32, ram: u64, gpu
                         .px(8.0)
                         .center_y()
                         .min_w(0.0)
+                        .clip_rounded(0.0)
                         .child(
                             text(cmd)
                                 .font(FONT_MONO_SM)
                                 .color(k.c.text_muted)
-                                .truncate(),
+                                .w_full()
+                                .max_lines(1)
+                                .truncate_fade(),
                         ),
                 ),
         )
