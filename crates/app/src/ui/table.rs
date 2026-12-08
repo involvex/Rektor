@@ -119,7 +119,7 @@ fn process_row(k: &Kit, s: &State, pid: u32, name: &str, cpu: f32, ram: u64, gpu
 }
 
 pub fn process_table(s: &State, k: &Kit) -> El {
-    let rows = visible_rows(&s.sample.processes, &s.query.text, s.class_filter, s.sort, s.sort_dir);
+    let rows = visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
 
     let mut body = col().key("table-body").w_full();
     for p in rows {

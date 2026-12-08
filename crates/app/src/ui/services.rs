@@ -87,7 +87,7 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
         .child(summary_card(k, "services-card-stopped", "Stopped", format!("{stopped}")))
         .child(summary_card(k, "services-card-auto", "Automatic", format!("{automatic}")));
 
-    let rows = filter_services(services, &s.query.text, s.service_filter);
+    let rows = filter_services(services, &s.service_query.text, s.service_filter);
     let mut body = col().key("services-body").w_full();
     if rows.is_empty() {
         body = body.child(

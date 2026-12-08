@@ -2,7 +2,7 @@
 
 ## Now (v0.1.1)
 
-- [ ] Per-section search queries so switching Processes → Startup → Services does not carry stale text
+- [x] Per-section search queries so switching Processes → Startup → Services does not carry stale text
 - [ ] CI/docs parity: add cargo fmt --all -- --check to ci.yml, correct README CI description, fix DESIGN.md links to the missing components/ folder
 
 ## Next (v0.1.2)

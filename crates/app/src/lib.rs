@@ -24,6 +24,15 @@ pub fn section_has_search(section: usize) -> bool {
     matches!(section, 0 | 4 | 5)
 }
 
+/// Element key for the current section's search field (distinct per section).
+pub fn search_key(section: usize) -> &'static str {
+    match section {
+        4 => "search-startup",
+        5 => "search-services",
+        _ => "search-processes",
+    }
+}
+
 /// Selected Performance subsystem card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PerfFocus {
@@ -46,7 +55,9 @@ pub struct ServiceToast {
 pub struct State {
     /// Sidebar section index (0 Processes … 4 Startup Apps, 5 Services, 6 Settings).
     pub section: usize,
-    pub query: TextEdit,
+    pub process_query: TextEdit,
+    pub startup_query: TextEdit,
+    pub service_query: TextEdit,
     pub class_filter: ClassFilter,
     pub sort: SortColumn,
     pub sort_dir: SortDir,
@@ -85,7 +96,9 @@ impl State {
         let selected_service = sample.services.first().map(|s| s.name.clone());
         Self {
             section: 0,
-            query: TextEdit::default(),
+            process_query: TextEdit::default(),
+            startup_query: TextEdit::default(),
+            service_query: TextEdit::default(),
             class_filter: ClassFilter::All,
             sort: SortColumn::Cpu,
             sort_dir: SortDir::Desc,
@@ -127,7 +140,7 @@ impl State {
             self.end_task_confirm = false;
             return;
         };
-        let rows = visible_rows(&self.sample.processes, &self.query.text, self.class_filter, self.sort, self.sort_dir);
+        let rows = visible_rows(&self.sample.processes, &self.process_query.text, self.class_filter, self.sort, self.sort_dir);
         let next_pid = rows
             .iter()
             .position(|p| p.pid == pid)
@@ -185,8 +198,23 @@ impl State {
         }
     }
 
+    /// Search text for the current section (empty when the section has no search field).
+    pub fn current_query_text(&self) -> &str {
+        match self.section {
+            0 => self.process_query.text.as_str(),
+            4 => self.startup_query.text.as_str(),
+            5 => self.service_query.text.as_str(),
+            _ => "",
+        }
+    }
+
     pub fn clear_filter(&mut self) {
-        self.query.clear();
+        match self.section {
+            0 => self.process_query.clear(),
+            4 => self.startup_query.clear(),
+            5 => self.service_query.clear(),
+            _ => {}
+        }
     }
 }
 
@@ -210,7 +238,7 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 s.cancel_end_task();
                 return true;
             }
-            if !s.query.text.is_empty() {
+            if !s.current_query_text().is_empty() {
                 s.clear_filter();
                 return true;
             }
@@ -230,7 +258,7 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             "/" => {
                 if section_has_search(s.section) {
-                    tx.focus("search", true);
+                    tx.focus(search_key(s.section), true);
                     true
                 } else {
                     false
@@ -255,7 +283,7 @@ fn focus_search(s: &mut State, tx: &mut Tx) {
     if !section_has_search(s.section) {
         s.section = 0;
     }
-    tx.focus("search", true);
+    tx.focus(search_key(s.section), true);
 }
 
 fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) -> ServiceToast {
@@ -404,7 +432,7 @@ mod tests {
             "toolbar",
             "sidebar",
             "nav-processes",
-            "search",
+            "search-processes",
             "chip-all",
             "metric-cpu",
             "process-table",
@@ -473,8 +501,13 @@ mod tests {
 
         let mut rt = runtime();
         rt.state.selected_pid = Some(48210);
-        let before =
-            visible_rows(&rt.state.sample.processes, &rt.state.query.text, rt.state.class_filter, rt.state.sort, rt.state.sort_dir);
+        let before = visible_rows(
+            &rt.state.sample.processes,
+            &rt.state.process_query.text,
+            rt.state.class_filter,
+            rt.state.sort,
+            rt.state.sort_dir,
+        );
         let expected_next = before
             .iter()
             .position(|p| p.pid == 48210)
@@ -546,9 +579,9 @@ mod tests {
         let mut rt = runtime();
         rt.frame(0.0);
         press(&mut rt, Key::Text("/".into()));
-        // TextInput's focusable child is keyed "input" under the "search" wrapper.
+        // TextInput's focusable child is keyed "input" under the section search wrapper.
         assert_eq!(focused_key(&rt).as_deref(), Some("input"));
-        rt.update(|_, tx| assert!(tx.focus_within("search") || tx.focused() == Some("input")));
+        rt.update(|_, tx| assert!(tx.focus_within("search-processes") || tx.focused() == Some("input")));
 
         rt.state.section = 1;
         rt.frame(0.0);
@@ -567,12 +600,45 @@ mod tests {
     #[test]
     fn escape_clears_filter() {
         let mut rt = runtime();
-        rt.state.query.replace_text("chrome");
+        rt.state.process_query.replace_text("chrome");
         rt.frame(0.0);
         rt.update(|s, tx| {
             assert!(on_key_capture(s, &KeyEvent { key: Key::Escape, mods: Mods::default() }, tx));
         });
-        assert!(rt.state.query.text.is_empty());
+        assert!(rt.state.process_query.text.is_empty());
+    }
+
+    #[test]
+    fn section_search_queries_stay_independent() {
+        let mut rt = runtime();
+        rt.state.process_query.replace_text("48210");
+        rt.state.startup_query.replace_text("Docker");
+        rt.state.service_query.replace_text("Spooler");
+        rt.frame(0.0);
+        assert!(rt.find("row-48210").is_some());
+        assert!(rt.find("row-1204").is_none());
+
+        // Digit shortcuts (and sidebar presses) rebuild the shell; direct `state.section = …`
+        // after a prior frame is not enough for headless Runtime to swap the tree.
+        press(&mut rt, Key::Text("5".into()));
+        assert_eq!(rt.state.section, 4);
+        assert_eq!(rt.state.process_query.text, "48210");
+        assert!(rt.find("search-startup").is_some());
+        assert!(rt.find("startup-hkcu-run:Docker Desktop").is_some());
+        assert!(rt.find("startup-startup-folder:Notion").is_none());
+
+        press(&mut rt, Key::Text("6".into()));
+        assert_eq!(rt.state.section, 5);
+        assert!(rt.find("search-services").is_some());
+        assert!(rt.find("service-Spooler").is_some());
+        assert!(rt.find("service-Fax").is_none());
+
+        press(&mut rt, Key::Text("1".into()));
+        assert_eq!(rt.state.section, 0);
+        assert!(rt.find("row-48210").is_some());
+        assert_eq!(rt.state.process_query.text, "48210");
+        assert_eq!(rt.state.startup_query.text, "Docker");
+        assert_eq!(rt.state.service_query.text, "Spooler");
     }
 
     #[test]
@@ -589,7 +655,7 @@ mod tests {
     fn shortcuts_skipped_while_text_focused() {
         let mut rt = runtime();
         rt.frame(0.0);
-        let (x, y) = rt.find("search").expect("search");
+        let (x, y) = rt.find("search-processes").expect("search-processes");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
@@ -678,7 +744,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 4;
         rt.frame(0.0);
-        for key in ["nav-startup", "startup-cards", "startup-table", "startup-detail", "chip-startup-all", "search"] {
+        for key in ["nav-startup", "startup-cards", "startup-table", "startup-detail", "chip-startup-all", "search-startup"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }
@@ -702,7 +768,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 5;
         rt.frame(0.0);
-        for key in ["nav-services", "services-cards", "services-table", "services-detail", "chip-service-all", "search"] {
+        for key in ["nav-services", "services-cards", "services-table", "services-detail", "chip-service-all", "search-services"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }

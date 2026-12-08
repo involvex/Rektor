@@ -1,6 +1,6 @@
 //! Shell toolbars: Processes filters plus shared sampling controls.
 
-use rune::{El, HelpKey, Spring, TextStyle, el, row, spacer, text};
+use rune::{El, HelpKey, Spring, TextEdit, TextStyle, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 use telemetry::{ClassFilter, ProcessClass, ServiceFilter, StartupFilter};
 
@@ -52,16 +52,25 @@ fn pause_button(s: &State, k: &Kit) -> El {
         .help_keys(["Space"])
 }
 
-fn search_field(s: &State, k: &Kit, placeholder: &str, label: &str) -> El {
-    TextInput::new(&s.query)
+fn search_field(
+    edit: &TextEdit,
+    k: &Kit,
+    key: &'static str,
+    placeholder: &str,
+    label: &str,
+    on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static,
+) -> El {
+    TextInput::new(edit)
         .placeholder(placeholder)
         .label(label)
         .leading_icon(k.glyph.search)
         .width(Some(280.0))
         .height(32.0)
-        .on_edit(|s: &mut State| &mut s.query)
+        .on_edit(on_edit)
         .build(k)
-        .key("search")
+        // Distinct keys per section so Rune does not reuse one TextEdit model across Processes /
+        // Startup / Services (shared "search" was wiping the other sections' queries).
+        .key(key)
         .help("Focus filter")
         .help_keys(["/"])
         .help_row("Focus filter")
@@ -69,7 +78,14 @@ fn search_field(s: &State, k: &Kit, placeholder: &str, label: &str) -> El {
 }
 
 pub fn processes_toolbar(s: &State, k: &Kit) -> El {
-    let search = search_field(s, k, "Filter by name, PID, or cmd", "Search processes");
+    let search = search_field(
+        &s.process_query,
+        k,
+        "search-processes",
+        "Filter by name, PID, or cmd",
+        "Search processes",
+        |s: &mut State| &mut s.process_query,
+    );
 
     let chips = row()
         .key("filter-chips")
@@ -179,7 +195,14 @@ fn service_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Service
 }
 
 pub fn startup_toolbar(s: &State, k: &Kit) -> El {
-    let search = search_field(s, k, "Filter by name, command, or location", "Search startup apps");
+    let search = search_field(
+        &s.startup_query,
+        k,
+        "search-startup",
+        "Filter by name, command, or location",
+        "Search startup apps",
+        |s: &mut State| &mut s.startup_query,
+    );
 
     let chips = row()
         .key("startup-filter-chips")
@@ -205,7 +228,14 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
 }
 
 pub fn services_toolbar(s: &State, k: &Kit) -> El {
-    let search = search_field(s, k, "Filter by name or description", "Search services");
+    let search = search_field(
+        &s.service_query,
+        k,
+        "search-services",
+        "Filter by name or description",
+        "Search services",
+        |s: &mut State| &mut s.service_query,
+    );
 
     let chips = row()
         .key("service-filter-chips")
