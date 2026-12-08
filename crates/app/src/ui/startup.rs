@@ -82,7 +82,7 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .child(summary_card(k, "startup-card-disabled", "Disabled", format!("{disabled}")))
         .child(summary_card(k, "startup-card-high", "High impact", format!("{high}")));
 
-    let rows = filter_startup(apps, &s.query.text, s.startup_filter);
+    let rows = filter_startup(apps, &s.startup_query.text, s.startup_filter);
     let mut body = col().key("startup-body").w_full();
     if rows.is_empty() {
         body = body.child(
