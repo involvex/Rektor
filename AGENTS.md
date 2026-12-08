@@ -40,6 +40,7 @@
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
 - Service Start/Stop/Enable call SCM (`StartServiceW` / `ControlService` / `ChangeServiceConfigW`); MockSource mutates seeded rows. Enable sets startup type to Automatic (may need elevation on live hosts).
 - Settings owns `sample_secs` (0.5 / 1.0 / 2.0) and pause; the live badge reads the same interval.
+- Sparkline axis labels use `history_ago_label(sample_secs)` (`HISTORY_LEN` × interval → 16s/32s/64s). Network charts are host throughput. Live `ProcessRow::fds` is `None` (UI shows `—`); NPU stays "Not sampled".
 - Live startup impact uses Microsoft bands from WDI `StartupInfo` XML when that folder is readable; otherwise `—` / NotMeasured. Mock seeds keep High/Medium/Low for tests.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 - On Windows, a running `rektor.exe` locks the cargo output binary — close the app (or stop `rune dev`) before `cargo build` / `cargo test` if you see "Access is denied" / file-locked errors under `target\`.

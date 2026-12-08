@@ -2,7 +2,7 @@
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, HostSample, format_bytes, format_pct, format_rate};
+use telemetry::{HISTORY_LEN, HostSample, format_bytes, format_pct, format_rate, history_ago_label};
 
 use crate::{PerfFocus, State};
 
@@ -85,7 +85,7 @@ fn focus_title(focus: PerfFocus) -> &'static str {
         PerfFocus::Cpu => "CPU Utilization",
         PerfFocus::Memory => "Memory Utilization",
         PerfFocus::Gpu => "GPU Utilization",
-        PerfFocus::Network => "Network Throughput",
+        PerfFocus::Network => "Host Throughput",
     }
 }
 
@@ -260,7 +260,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(text("32s ago").font(FONT_MONO_SM).color(k.c.text_muted))
+                        .child(text(history_ago_label(s.sample_secs)).font(FONT_MONO_SM).color(k.c.text_muted))
                         .child(el().grow(1.0))
                         .child(text("Now").font(FONT_MONO_SM).color(k.c.text_muted)),
                 ),

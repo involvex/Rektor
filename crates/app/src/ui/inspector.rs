@@ -126,7 +126,11 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .child(meta_row(k, "Working dir", proc.cwd.clone()))
                 .child(meta_row(k, "Parent PID", format!("{}", proc.parent_pid)))
                 .child(meta_row(k, "Threads", format!("{}", proc.threads)))
-                .child(meta_row(k, "FDs", format!("{}", proc.fds))),
+                .child(meta_row(
+                    k,
+                    "FDs",
+                    proc.fds.map(|n| n.to_string()).unwrap_or_else(|| "—".into()),
+                )),
         )
         .child(spacer())
         .child(end)

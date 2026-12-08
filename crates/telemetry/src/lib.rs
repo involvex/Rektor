@@ -58,7 +58,8 @@ pub struct ProcessRow {
     pub cwd: String,
     pub parent_pid: u32,
     pub threads: u32,
-    pub fds: u32,
+    /// Open file descriptors / handles when the platform exposes them.
+    pub fds: Option<u32>,
 }
 
 /// One network interface snapshot (host counters; not per-socket).
@@ -461,7 +462,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev/repos/rektor".into(),
             parent_pid: 48100,
             threads: 42,
-            fds: 186,
+            fds: Some(186),
         },
         ProcessRow {
             pid: 1204,
@@ -476,7 +477,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/".into(),
             parent_pid: 0,
             threads: 1,
-            fds: 64,
+            fds: Some(64),
         },
         ProcessRow {
             pid: 3340,
@@ -491,7 +492,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev".into(),
             parent_pid: 2100,
             threads: 68,
-            fds: 240,
+            fds: Some(240),
         },
         ProcessRow {
             pid: 5512,
@@ -506,7 +507,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev/work".into(),
             parent_pid: 2100,
             threads: 31,
-            fds: 120,
+            fds: Some(120),
         },
         ProcessRow {
             pid: 882,
@@ -521,7 +522,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/run/user/1000".into(),
             parent_pid: 810,
             threads: 6,
-            fds: 48,
+            fds: Some(48),
         },
         ProcessRow {
             pid: 910,
@@ -536,7 +537,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/run/user/1000".into(),
             parent_pid: 810,
             threads: 4,
-            fds: 32,
+            fds: Some(32),
         },
         ProcessRow {
             pid: 2048,
@@ -551,7 +552,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/".into(),
             parent_pid: 1,
             threads: 22,
-            fds: 96,
+            fds: Some(96),
         },
         ProcessRow {
             pid: 7781,
@@ -566,7 +567,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev".into(),
             parent_pid: 2100,
             threads: 12,
-            fds: 78,
+            fds: Some(78),
         },
         ProcessRow {
             pid: 9901,
@@ -581,7 +582,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev/repos/rektor".into(),
             parent_pid: 48210,
             threads: 16,
-            fds: 54,
+            fds: Some(54),
         },
         ProcessRow {
             pid: 441,
@@ -596,7 +597,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/".into(),
             parent_pid: 1,
             threads: 5,
-            fds: 40,
+            fds: Some(40),
         },
     ]
 }
@@ -661,6 +662,18 @@ pub fn format_rate(bps: u64) -> String {
 /// Format a percent with one decimal (`14.2%`).
 pub fn format_pct(v: f32) -> String {
     format!("{v:.1}%")
+}
+
+/// Wall-clock span covered by one sparkline buffer at the given sample interval.
+///
+/// With [`HISTORY_LEN`] = 32 and Settings chips 0.5 / 1.0 / 2.0 this is 16s / 32s / 64s.
+pub fn history_window_secs(sample_secs: f64) -> u64 {
+    (HISTORY_LEN as f64 * sample_secs).round() as u64
+}
+
+/// Axis label for the oldest sample in a sparkline (`16s ago`).
+pub fn history_ago_label(sample_secs: f64) -> String {
+    format!("{}s ago", history_window_secs(sample_secs))
 }
 
 /// Flatten control characters / newlines so cmd cells stay single-line.
@@ -757,5 +770,14 @@ mod tests {
     fn normalize_cmd_collapses_control_and_space() {
         let raw = "pwsh.exe\n-Command\t{ \"a\": 1 }";
         assert_eq!(normalize_cmd(raw), "pwsh.exe -Command { \"a\": 1 }");
+    }
+
+    #[test]
+    fn history_window_follows_sample_interval() {
+        assert_eq!(history_window_secs(0.5), 16);
+        assert_eq!(history_window_secs(1.0), 32);
+        assert_eq!(history_window_secs(2.0), 64);
+        assert_eq!(history_ago_label(0.5), "16s ago");
+        assert_eq!(history_ago_label(2.0), "64s ago");
     }
 }
