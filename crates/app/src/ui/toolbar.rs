@@ -116,6 +116,16 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .build(k)
         .key("toggle-inspector");
 
+    let copy = Button::new("Copy as TSV")
+        .variant(ButtonVariant::Ghost)
+        .on_press_tx(|s: &mut State, tx| {
+            let (rows, _) = telemetry::capped_visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
+            tx.copy(telemetry::processes_tsv(&rows));
+        })
+        .build(k)
+        .key("copy-processes-tsv")
+        .help("Copy visible process rows as TSV");
+
     let end = Button::new("End Task")
         .variant(ButtonVariant::Danger)
         .disabled(s.selected_pid.is_none())
@@ -138,6 +148,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .child(spacer())
         .child(live_badge(s, k))
         .child(pause_button(s, k))
+        .child(copy)
         .child(inspector_toggle)
         .child(end)
 }
@@ -249,6 +260,27 @@ pub fn services_toolbar(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .child(search)
         .child(chips)
+        .child(spacer())
+        .child(live_badge(s, k))
+        .child(pause_button(s, k))
+}
+
+pub fn network_toolbar(s: &State, k: &Kit) -> El {
+    let search =
+        search_field(&s.socket_query, k, "search-sockets", "Filter sockets by process, IP, or port", "Search sockets", |s: &mut State| {
+            &mut s.socket_query
+        });
+
+    row()
+        .key("toolbar")
+        .w_full()
+        .h(TOOLBAR_H)
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .fill(k.c.bg_deep)
+        .child(text("Network").font(FONT_UI_SEMI).color(k.c.text_base))
+        .child(search)
         .child(spacer())
         .child(live_badge(s, k))
         .child(pause_button(s, k))

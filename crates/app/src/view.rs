@@ -5,8 +5,8 @@ use rune_kit::{Button, ButtonVariant, Dialog, Kit, Toast, ToastRegion, WindowTit
 
 use crate::State;
 use crate::ui::{
-    gpu_workspace, inspector_panel, metric_strip, network_workspace, performance_workspace, process_table, processes_toolbar,
-    section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar, startup_workspace,
+    gpu_workspace, inspector_panel, metric_strip, network_toolbar, network_workspace, performance_workspace, process_table,
+    processes_toolbar, section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar, startup_workspace,
 };
 
 const SIDEBAR_W: f32 = 200.0;
@@ -87,7 +87,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         0 => processes_toolbar(s, k),
         1 => section_toolbar(s, k, "Performance"),
         2 => section_toolbar(s, k, "GPU & NPU"),
-        3 => section_toolbar(s, k, "Network"),
+        3 => network_toolbar(s, k),
         4 => startup_toolbar(s, k),
         5 => services_toolbar(s, k),
         _ => section_toolbar(s, k, "Settings"),

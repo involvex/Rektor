@@ -21,4 +21,4 @@ pub use services::services_workspace;
 pub use settings::settings_workspace;
 pub use startup::startup_workspace;
 pub use table::process_table;
-pub use toolbar::{processes_toolbar, section_toolbar, services_toolbar, startup_toolbar};
+pub use toolbar::{network_toolbar, processes_toolbar, section_toolbar, services_toolbar, startup_toolbar};

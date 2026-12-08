@@ -2,7 +2,7 @@
 
 use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{SortColumn, format_bytes, format_pct, format_rate, visible_rows};
+use telemetry::{SortColumn, capped_visible_rows, format_bytes, format_pct, format_rate};
 
 use crate::State;
 
@@ -119,7 +119,8 @@ fn process_row(k: &Kit, s: &State, pid: u32, name: &str, cpu: f32, ram: u64, gpu
 }
 
 pub fn process_table(s: &State, k: &Kit) -> El {
-    let rows = visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
+    let (rows, total) = capped_visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
+    let shown = rows.len();
 
     let mut body = col().key("table-body").w_full();
     for p in rows {
@@ -131,7 +132,7 @@ pub fn process_table(s: &State, k: &Kit) -> El {
         );
     }
 
-    col()
+    let mut table = col()
         .key("process-table")
         .grow(1.0)
         .min_w(0.0)
@@ -140,5 +141,20 @@ pub fn process_table(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
         .child(header_row(s, k))
-        .child(col().key("table-scroll").w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll(ScrollSpec::default()).child(body))
+        .child(col().key("table-scroll").w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll(ScrollSpec::default()).child(body));
+
+    if total > shown {
+        table = table.child(el().w_full().h(1.0).fill(k.c.border_muted)).child(
+            row()
+                .key("table-cap-footer")
+                .w_full()
+                .h(28.0)
+                .px(12.0)
+                .center_y()
+                .fill(k.c.layer_01)
+                .child(text(format!("Showing {shown} of {total}")).font(FONT_LABEL).color(k.c.text_muted)),
+        );
+    }
+
+    table
 }

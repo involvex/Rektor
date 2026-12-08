@@ -1,8 +1,8 @@
-//! Network workspace: interface cards, throughput chart, top talkers.
+//! Network workspace: interface cards, throughput chart, top talkers, sockets.
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, NetIface, format_bytes, format_rate, history_ago_label};
+use telemetry::{HISTORY_LEN, NetIface, SocketRow, filter_sockets, format_bytes, format_rate, history_ago_label};
 
 use crate::State;
 use crate::ui::provenance::provenance_footer;
@@ -84,6 +84,31 @@ fn talker_row(k: &Kit, name: &str, pid: u32, rate: u64, selected: bool) -> El {
         .child(row().w(72.0).child(text(format!("{pid}")).font(FONT_MONO).color(k.c.text_muted)))
         .child(el().grow(1.0))
         .child(text(format_rate(rate)).font(FONT_MONO).color(k.c.text_base))
+}
+
+fn socket_row(k: &Kit, sock: &SocketRow, selected: bool) -> El {
+    let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
+    let pid = sock.pid;
+    let name = if sock.process_name.is_empty() { "—".to_string() } else { sock.process_name.clone() };
+    row()
+        .key(format!("socket-{}-{}-{}", sock.pid, sock.local_addr, sock.remote_addr))
+        .w_full()
+        .h(ROW_H)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .fill(bg)
+        .on_press(move |s: &mut State| {
+            if pid != 0 {
+                s.selected_pid = Some(pid);
+            }
+        })
+        .child(row().w(120.0).child(text(name).font(FONT_UI).color(k.c.text_base).truncate()))
+        .child(row().w(64.0).child(text(if pid == 0 { "—".into() } else { format!("{pid}") }).font(FONT_MONO).color(k.c.text_muted)))
+        .child(row().w(48.0).child(text(sock.protocol).font(FONT_MONO_SM).color(k.c.text_muted)))
+        .child(row().w(170.0).child(text(sock.local_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
+        .child(row().w(170.0).child(text(sock.remote_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
+        .child(el().grow(1.0).min_w(0.0).child(text(sock.state.clone()).font(FONT_MONO_SM).color(k.c.text_muted).truncate()))
 }
 
 pub fn network_workspace(s: &State, k: &Kit) -> El {
@@ -200,12 +225,11 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         talker_list = talker_list.child(talker_row(k, &p.name, p.pid, p.network_bps, s.selected_pid == Some(p.pid)));
     }
 
-    let table = col()
+    let talkers_panel = col()
         .key("net-talkers")
         .w_full()
-        .grow(1.0)
+        .h(220.0)
         .min_w(0.0)
-        .min_h(0.0)
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
@@ -232,6 +256,47 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
             "net-provenance",
         ));
 
+    let sockets = filter_sockets(&sample.sockets, &s.socket_query.text);
+    let mut socket_list = col().key("socket-list").w_full();
+    if sockets.is_empty() {
+        let empty =
+            if sample.sockets.is_empty() { "No sockets (collection unavailable or empty)." } else { "No sockets match this filter." };
+        socket_list = socket_list
+            .child(row().key("socket-empty").w_full().h(48.0).px(12.0).center_y().child(text(empty).font(FONT_UI).color(k.c.text_muted)));
+    } else {
+        for sock in sockets {
+            socket_list = socket_list.child(socket_row(k, sock, s.selected_pid == Some(sock.pid)));
+        }
+    }
+
+    let sockets_panel = col()
+        .key("net-sockets")
+        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_deep)
+        .border(1.0, k.c.border_muted)
+        .child(
+            row()
+                .key("socket-header")
+                .w_full()
+                .h(ROW_H)
+                .px(10.0)
+                .gap(8.0)
+                .center_y()
+                .fill(k.c.layer_01)
+                .child(row().w(120.0).child(text("Process").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(64.0).child(text("PID").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(48.0).child(text("Proto").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(170.0).child(text("Local").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(170.0).child(text("Remote").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(el().grow(1.0).child(text("State").font(FONT_LABEL).color(k.c.text_muted))),
+        )
+        .child(el().w_full().h(1.0).fill(k.c.border_muted))
+        .child(col().key("socket-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(socket_list));
+
     col()
         .key("content")
         .grow(1.0)
@@ -242,5 +307,6 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         .fill(k.c.layer_01)
         .child(cards)
         .child(row().key("net-body").w_full().min_w(0.0).gap(12.0).child(chart).child(summary))
-        .child(table)
+        .child(talkers_panel)
+        .child(sockets_panel)
 }
