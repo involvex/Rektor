@@ -1,10 +1,39 @@
 # Roadmap
 
-## Now
+## Now (v0.1.1)
+
+- [ ] Cut v0.1.1 from HEAD — tag v0.1.0 is at 375688a, two commits behind; the CI/release + clipping fixes are not shipped yet
+- [ ] Honest telemetry labels: derive sparkline window from HISTORY_LEN × sample_secs (16s/32s/64s), label the Network chart as host throughput, show NPU "Not sampled" and FDs "—" when no counter exists
+- [ ] Confirm destructive actions: End Task (toolbar + inspector) behind a rune-kit Dialog, Escape cancels, reselect next row immediately on confirm
+- [ ] Surface service action results: return an outcome from TelemetrySource service methods and show Toast success/failure (elevation, unsupported platform); refresh lists only on success
+- [ ] Keyboard shortcuts via AppSpec::on_key_capture: 1–7 sections, / or Ctrl/Cmd+K focus search, Space pause, Escape clear filter/close dialog, Delete = end-task confirm; list them in Settings and annotate controls with help_keys
+- [ ] Per-section search queries so switching Processes → Startup → Services does not carry stale text
+- [ ] CI/docs parity: add cargo fmt --all -- --check to ci.yml, correct README CI description, fix DESIGN.md links to the missing components/ folder
+
+## Next (v0.1.2)
+
+- [ ] Provenance badges for estimated data: Measured / Estimated / Unavailable for per-process network (Estats vs connection share), GPU (PDH warm-up), startup impact (WDI XML)
+- [ ] Fill live service descriptions via QueryServiceConfig2W(SERVICE_CONFIG_DESCRIPTION) with a pure parser helper + tests
+- [ ] Sortable Startup Apps and Services tables (pure sort helpers in telemetry, clickable headers, tests) using the Processes sort UX as the model
+- [ ] "Copy processes as TSV" in the Processes toolbar (header + visible filtered/sorted rows, normalized cmd) via Tx::copy
+- [ ] Cap very large process lists (first 200 after sort/filter) with a "Showing N of M" footer
+- [ ] Network socket table from the existing netstat2 dependency: PID, local/remote address, state; filter by process/IP/port
+- [ ] Publish SHARE.md as a real v0.1.1 share note (what works, elevation/estimated-rate caveats) and close the existing draft item
 
 ## Later
 
-- [ ] Draft a short share note for Rektor service controls (see SHARE.md)
+- [ ] Persist Settings (sample interval, paused) to a small user config file; test load/save and malformed-file fallback
+- [ ] Graceful telemetry fallback: no panic in SysinfoSource::new; fall back to MockSource with a visible badge
+- [ ] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
+- [ ] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
+- [ ] Virtualize long tables with rune-kit sortable::virtual_rows after measuring frame cost on a 500+ process host
+- [ ] Refresh the Rune pin across rune / rune-kit / rune-theme-opencode and every [patch.crates-io] entry together; verify with rune check --pins-only
+
+## Explicitly out of scope for now
+
+- Export PCAP / Export Trace (design mocks only; needs capture infrastructure and elevation)
+- NPU counters (no data source exists; keep the card explicitly "Not sampled")
+- Cross-platform service/startup control (SCM and Run keys are Windows-only)
 
 ## Done
 
