@@ -2,7 +2,6 @@
 
 ## Now (v0.1.1)
 
-- [ ] Cut v0.1.1 from HEAD — tag v0.1.0 is at 375688a, two commits behind; the CI/release + clipping fixes are not shipped yet
 - [ ] Honest telemetry labels: derive sparkline window from HISTORY_LEN × sample_secs (16s/32s/64s), label the Network chart as host throughput, show NPU "Not sampled" and FDs "—" when no counter exists
 - [ ] Confirm destructive actions: End Task (toolbar + inspector) behind a rune-kit Dialog, Escape cancels, reselect next row immediately on confirm
 - [ ] Surface service action results: return an outcome from TelemetrySource service methods and show Toast success/failure (elevation, unsupported platform); refresh lists only on success
@@ -37,6 +36,7 @@
 
 ## Done
 
+- [x] Cut v0.1.1 from HEAD — tag v0.1.0 is at 375688a, two commits behind; the CI/release + clipping fixes are not shipped yet
 - [x] Add CI and GitHub Release workflows (Windows)
 - [x] Build the Settings section
 - [x] Tune impact scoring for startup entries

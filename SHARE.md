@@ -1,22 +1,22 @@
-# Share draft — Rektor service controls
+# Share draft
 
 Status: draft only. Do not post publicly from this file.
 
-## One-liner
+## Audience
 
-Rektor can start, stop, and enable Windows services from the Services pane — same dark shell as Processes/Performance.
+Windows users who want a dark, Rune-based process/telemetry monitor, and people following the Rektor GitHub Releases.
 
-## Try it
+## Announcement
 
-```bash
-git clone https://github.com/involvex/Rektor
-cd Rektor
-rune dev
-```
+Rektor v0.1.1 is out: CI and tagged GitHub Releases, a renamed `rektor` binary, and a fix so shell panes no longer clip past the window edge. Grab `rektor-windows-x64.exe` from the [v0.1.1 release](https://github.com/involvex/Rektor/releases/tag/v0.1.1), or clone and run `rune dev`. Repo: https://github.com/involvex/Rektor
 
-Open **Services**, select a row, use **Start** / **Stop** / **Enable** in the detail panel. Live SCM changes may need elevation; headless mock rows update immediately.
+## Free channels (pick one)
 
-## Notes
+- GitHub README / Discussions / release notes
+- Relevant Discord or forum (no spam)
+- Personal social post (human posts this)
 
-- Enable sets startup type to Automatic via `ChangeServiceConfigW`.
-- Lists refresh every 5s (forced after an action).
+## Do not
+
+- Paid ads, boosts, or new SaaS accounts
+- Cold-message strangers at scale
