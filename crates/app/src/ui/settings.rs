@@ -89,7 +89,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
 
     col()
         .key("content")
-        .w_full()
+        .grow(1.0)
         .h_full()
         .padding(16.0)
         .gap(12.0)

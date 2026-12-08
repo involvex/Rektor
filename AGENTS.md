@@ -42,6 +42,8 @@
 - Settings owns `sample_secs` (0.5 / 1.0 / 2.0) and pause; the live badge reads the same interval.
 - Live startup impact uses Microsoft bands from WDI `StartupInfo` XML when that folder is readable; otherwise `—` / NotMeasured. Mock seeds keep High/Medium/Low for tests.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
+- On Windows, a running `rektor.exe` locks the cargo output binary — close the app (or stop `rune dev`) before `cargo build` / `cargo test` if you see "Access is denied" / file-locked errors under `target\`.
+- Avoid parallel `cargo`/`rune` invocations in the same checkout; they contend on `target/` locks and feel like a "dir locked" hang.
 
 ## Current work
 

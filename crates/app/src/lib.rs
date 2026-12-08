@@ -185,6 +185,20 @@ mod tests {
     }
 
     #[test]
+    fn right_panels_fit_inside_narrow_window() {
+        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (ix, _) = rt.find("inspector").expect("inspector");
+        assert!(ix < 1100.0, "inspector x={ix} clipped past window width");
+
+        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.state.section = 1;
+        rt.frame(0.0);
+        let (hx, _) = rt.find("perf-hardware").expect("perf-hardware");
+        assert!(hx < 1100.0, "perf-hardware x={hx} clipped past window width");
+    }
+
+    #[test]
     fn processes_shell_keys_exist() {
         let mut rt = runtime();
         rt.frame(0.0);

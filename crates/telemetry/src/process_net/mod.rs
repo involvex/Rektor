@@ -5,6 +5,7 @@
 //! On Windows, prefer TCP Estats byte counters when the OS returns them.
 
 use std::collections::HashMap;
+#[cfg(windows)]
 use std::time::Instant;
 
 use netstat2::{AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, get_sockets_info};
@@ -15,7 +16,9 @@ mod windows_estats;
 /// Tracks cumulative byte samples so consecutive polls yield bytes/sec.
 #[derive(Debug, Default)]
 pub struct ProcessNetTracker {
+    #[cfg(windows)]
     prev_bytes: HashMap<u32, u64>,
+    #[cfg(windows)]
     prev_at: Option<Instant>,
 }
 
@@ -26,11 +29,11 @@ impl ProcessNetTracker {
 
     /// Returns approximate total (rx+tx) bytes/sec per PID.
     pub fn rates(&mut self, host_total_bps: u64) -> HashMap<u32, u64> {
-        let now = Instant::now();
         let conn_weights = socket_weights();
 
         #[cfg(windows)]
         {
+            let now = Instant::now();
             let estats = std::panic::catch_unwind(windows_estats::cumulative_bytes_by_pid).ok().flatten();
             if let Some(totals) = estats
                 && totals.values().any(|v| *v > 0)
@@ -45,6 +48,7 @@ impl ProcessNetTracker {
         weighted_share(host_total_bps, &conn_weights)
     }
 
+    #[cfg(windows)]
     fn delta_rates(&mut self, totals: &HashMap<u32, u64>, now: Instant) -> HashMap<u32, u64> {
         let mut out = HashMap::new();
         let dt = self.prev_at.map(|t| now.saturating_duration_since(t).as_secs_f32()).unwrap_or(0.0).max(0.001);

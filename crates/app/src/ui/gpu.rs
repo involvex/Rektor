@@ -229,13 +229,13 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
 
     col()
         .key("content")
-        .w_full()
+        .grow(1.0)
         .h_full()
         .padding(12.0)
         .gap(12.0)
         .min_w(0.0)
         .fill(k.c.layer_01)
         .child(cards)
-        .child(row().key("gpu-body").w_full().gap(12.0).child(chart).child(details))
+        .child(row().key("gpu-body").w_full().min_w(0.0).gap(12.0).child(chart).child(details))
         .child(table)
 }

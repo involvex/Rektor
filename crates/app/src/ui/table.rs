@@ -133,12 +133,12 @@ pub fn process_table(s: &State, k: &Kit) -> El {
 
     col()
         .key("process-table")
-        .w_full()
         .grow(1.0)
+        .min_w(0.0)
         .min_h(0.0)
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
         .child(header_row(s, k))
-        .child(col().key("table-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body))
+        .child(col().key("table-scroll").w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll(ScrollSpec::default()).child(body))
 }

@@ -295,11 +295,11 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
         .child(detail_row(k, "Swap", format!("{} / {}", format_bytes(sample.swap_used), format_bytes(sample.swap_total)), false))
         .child(detail_row(k, "Processes", format!("{}", sample.processes.len()), false));
 
-    let body = row().key("perf-body").w_full().gap(12.0).child(chart).child(hardware);
+    let body = row().key("perf-body").w_full().min_w(0.0).gap(12.0).child(chart).child(hardware);
 
     col()
         .key("content")
-        .w_full()
+        .grow(1.0)
         .h_full()
         .padding(12.0)
         .gap(12.0)
@@ -307,5 +307,5 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
         .fill(k.c.layer_01)
         .child(cards)
         .child(body)
-        .child(col().key("perf-core-scroll").w_full().scroll(ScrollSpec::default()).child(per_core_grid(k, sample)))
+        .child(col().key("perf-core-scroll").w_full().min_w(0.0).scroll(ScrollSpec::default()).child(per_core_grid(k, sample)))
 }

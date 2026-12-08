@@ -56,12 +56,23 @@ fn sidebar(s: &State, k: &Kit) -> El {
 }
 
 fn processes_workspace(s: &State, k: &Kit) -> El {
-    let mut split = row().key("workspace-split").w_full().grow(1.0).min_h(0.0).gap(12.0).child(process_table(s, k));
+    let mut split = row().key("workspace-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(process_table(s, k));
     if s.inspector_open {
         split = split.child(inspector_panel(s, k));
     }
 
-    col().key("content").w_full().h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01).child(metric_strip(s, k)).child(split)
+    // grow+min_w so the pane shares the body row with the fixed sidebar instead of
+    // requesting full window width and clipping the right edge.
+    col()
+        .key("content")
+        .grow(1.0)
+        .h_full()
+        .padding(12.0)
+        .gap(12.0)
+        .min_w(0.0)
+        .fill(k.c.layer_01)
+        .child(metric_strip(s, k))
+        .child(split)
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -99,8 +110,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         _ => settings_workspace(s, k),
     };
 
-    let body =
-        row().key("body").w_full().grow(1.0).min_h(0.0).child(side).child(el().w(1.0).h_full().fill(k.c.border_muted)).child(content);
+    let body = row()
+        .key("body")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .min_w(0.0)
+        .child(side)
+        .child(el().w(1.0).h_full().fill(k.c.border_muted))
+        .child(content);
 
     col()
         .w_full()
