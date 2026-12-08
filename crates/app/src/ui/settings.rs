@@ -101,11 +101,19 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(pause);
 
     let backend_body = col()
+        .key("settings-provenance")
         .w_full()
         .gap(8.0)
         .child(info_row(k, "Backend", s.source.backend_label().into()))
         .child(info_row(k, "Sample interval", format!("{:.1}s", s.sample_secs)))
-        .child(info_row(k, "Paused", if s.paused { "Yes".into() } else { "No".into() }));
+        .child(info_row(k, "Paused", if s.paused { "Yes".into() } else { "No".into() }))
+        .child(info_row(k, "Process network", s.sample.process_network_provenance.as_str().into()))
+        .child(info_row(k, "Process GPU", s.sample.process_gpu_provenance.as_str().into()))
+        .child(
+            text("Measured · Estats / PDH / WDI · Estimated · share or PDH warm-up · Unavailable · no counter")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
 
     let impact_body = col()
         .w_full()
@@ -113,7 +121,11 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(text("High — more than 1s CPU or more than 3 MB disk at startup").font(FONT_UI).color(k.c.text_muted))
         .child(text("Medium — 300 ms–1 s CPU or 300 KB–3 MB disk").font(FONT_UI).color(k.c.text_muted))
         .child(text("Low — under 300 ms CPU and under 300 KB disk").font(FONT_UI).color(k.c.text_muted))
-        .child(text("Not measured (—) when StartupInfo is unread or the entry has not run yet.").font(FONT_UI).color(k.c.text_muted));
+        .child(
+            text("Not measured (—) / Unavailable when StartupInfo is unread or the entry has not run yet.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        );
 
     let mut shortcuts_body = col().w_full().gap(8.0).child(
         text("Window-wide shortcuts. Typing in a filter leaves digit, Space, /, and Delete alone.").font(FONT_UI).color(k.c.text_muted),

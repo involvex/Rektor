@@ -5,6 +5,7 @@ mod inspector;
 mod metrics;
 mod network;
 mod performance;
+mod provenance;
 mod services;
 mod settings;
 mod startup;

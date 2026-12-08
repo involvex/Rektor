@@ -1,6 +1,6 @@
 //! Startup application entries (Run keys / Startup folder).
 
-use crate::normalize_cmd;
+use crate::{Provenance, normalize_cmd};
 
 #[cfg(windows)]
 mod windows;
@@ -21,6 +21,14 @@ impl StartupImpact {
             Self::Medium => "Medium",
             Self::Low => "Low",
             Self::NotMeasured => "—",
+        }
+    }
+
+    /// WDI StartupInfo bands are Measured; unread / unmatched entries are Unavailable.
+    pub fn provenance(self) -> Provenance {
+        match self {
+            Self::NotMeasured => Provenance::Unavailable,
+            Self::High | Self::Medium | Self::Low => Provenance::Measured,
         }
     }
 }
@@ -283,5 +291,15 @@ mod tests {
         assert_eq!(security.impact, StartupImpact::Low);
         let notion = rows.iter().find(|r| r.name == "Notion").unwrap();
         assert_eq!(notion.impact, StartupImpact::NotMeasured);
+        assert_eq!(docker.impact.provenance(), Provenance::Measured);
+        assert_eq!(notion.impact.provenance(), Provenance::Unavailable);
+    }
+
+    #[test]
+    fn impact_provenance_maps_bands() {
+        assert_eq!(StartupImpact::High.provenance(), Provenance::Measured);
+        assert_eq!(StartupImpact::Medium.provenance(), Provenance::Measured);
+        assert_eq!(StartupImpact::Low.provenance(), Provenance::Measured);
+        assert_eq!(StartupImpact::NotMeasured.provenance(), Provenance::Unavailable);
     }
 }

@@ -10,8 +10,17 @@ use std::time::Instant;
 
 use netstat2::{AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, get_sockets_info};
 
+use crate::Provenance;
+
 #[cfg(windows)]
 mod windows_estats;
+
+/// Per-process rates plus how they were derived.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessNetRates {
+    pub rates: HashMap<u32, u64>,
+    pub provenance: Provenance,
+}
 
 /// Tracks cumulative byte samples so consecutive polls yield bytes/sec.
 #[derive(Debug, Default)]
@@ -27,8 +36,8 @@ impl ProcessNetTracker {
         Self::default()
     }
 
-    /// Returns approximate total (rx+tx) bytes/sec per PID.
-    pub fn rates(&mut self, host_total_bps: u64) -> HashMap<u32, u64> {
+    /// Returns approximate total (rx+tx) bytes/sec per PID and provenance.
+    pub fn rates(&mut self, host_total_bps: u64) -> ProcessNetRates {
         let conn_weights = socket_weights();
 
         #[cfg(windows)]
@@ -40,12 +49,14 @@ impl ProcessNetTracker {
             {
                 let rates = self.delta_rates(&totals, now);
                 if rates.values().any(|v| *v > 0) {
-                    return rates;
+                    return ProcessNetRates { rates, provenance: Provenance::Measured };
                 }
             }
         }
 
-        weighted_share(host_total_bps, &conn_weights)
+        let rates = weighted_share(host_total_bps, &conn_weights);
+        let provenance = if rates.is_empty() { Provenance::Unavailable } else { Provenance::Estimated };
+        ProcessNetRates { rates, provenance }
     }
 
     #[cfg(windows)]
@@ -120,5 +131,14 @@ mod tests {
     #[test]
     fn socket_weights_does_not_panic() {
         let _ = socket_weights();
+    }
+
+    #[test]
+    fn rates_report_estimated_or_unavailable_without_estats() {
+        let mut tracker = ProcessNetTracker::new();
+        let out = tracker.rates(0);
+        // With zero host throughput the share path yields an empty map.
+        assert!(out.rates.is_empty());
+        assert_eq!(out.provenance, Provenance::Unavailable);
     }
 }
