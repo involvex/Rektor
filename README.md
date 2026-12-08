@@ -18,7 +18,18 @@ cargo test -p app
 rune check
 ```
 
+GitHub Actions (`.github/workflows/ci.yml`) runs the same two `cargo test` commands on `windows-latest` for pull requests and pushes to `main`.
+
 On this machine prefer `C:\Users\lukas\.cargo\bin\rune.exe` if the Bun-global `rune` fails to start.
+
+## Release
+
+Push a `v*` tag (or run the Release workflow with that tag) to build `desktop` and attach `rektor-windows-x64.exe` to a GitHub Release:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
 
 ## Layout
 
