@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
+mod settings_file;
 mod ui;
 mod view;
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey};
@@ -69,6 +71,8 @@ pub struct State {
     pub paused: bool,
     /// Live sample interval in seconds (Settings chips: 0.5 / 1.0 / 2.0).
     pub sample_secs: f64,
+    /// Desktop config path. `None` in headless tests so they never read or write the user file.
+    pub settings_path: Option<PathBuf>,
     pub inspector_open: bool,
     pub sample: HostSample,
     pub source: LiveSource,
@@ -113,6 +117,7 @@ impl State {
             end_task_confirm: false,
             paused: false,
             sample_secs: 1.0,
+            settings_path: None,
             inspector_open: true,
             sample,
             source,
@@ -131,7 +136,32 @@ impl State {
     }
 
     pub fn with_sysinfo() -> Self {
-        Self::with_source(LiveSource::sysinfo())
+        let mut state = Self::with_source(LiveSource::sysinfo());
+        let path = settings_file::user_settings_path();
+        let loaded = settings_file::load_user_settings(&path);
+        state.sample_secs = loaded.sample_secs;
+        state.paused = loaded.paused;
+        state.settings_path = Some(path);
+        state
+    }
+
+    pub fn set_sample_secs(&mut self, secs: f64) {
+        self.sample_secs = settings_file::canonical_sample_secs(secs).unwrap_or(1.0);
+        self.persist_settings();
+    }
+
+    pub fn toggle_paused(&mut self) {
+        self.paused = !self.paused;
+        self.persist_settings();
+    }
+
+    fn persist_settings(&self) {
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        let settings = settings_file::UserSettings { sample_secs: self.sample_secs, paused: self.paused };
+        // A failed write keeps the in-memory setting. The next change tries again.
+        drop(settings_file::save_user_settings(path, &settings));
     }
 
     pub fn request_end_selected_task(&mut self) {
@@ -284,7 +314,7 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Text(t) if !tx.text_focused() => match t.as_str() {
             " " => {
-                s.paused = !s.paused;
+                s.toggle_paused();
                 true
             }
             "/" => {
@@ -1039,5 +1069,64 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.sample_secs, 2.0);
         assert_eq!(rt.state.source.backend_label(), "Mock");
+    }
+
+    fn temp_settings_path(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("rektor-settings-{}-{name}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("clear temp settings dir");
+        }
+        dir.join("settings.txt")
+    }
+
+    #[test]
+    fn settings_file_round_trip_and_missing_path() {
+        let path = temp_settings_path("round-trip");
+        assert!(!path.exists());
+        let missing = settings_file::load_user_settings(&path);
+        assert_eq!(missing, settings_file::UserSettings::default());
+        assert!(!path.exists(), "loading a missing file must not create it");
+
+        let written = settings_file::UserSettings { sample_secs: 2.0, paused: true };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        assert_eq!(settings_file::load_user_settings(&path), written);
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_file_malformed_falls_back_to_defaults() {
+        let path = temp_settings_path("malformed");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "not a config\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+
+        std::fs::write(&path, "sample_secs=9\npaused=true\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+
+        std::fs::write(&path, "sample_secs=0.5\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+
+        std::fs::write(&path, "sample_secs=0.5\npaused=yes\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn state_persists_interval_and_pause_only_when_path_is_set() {
+        let path = temp_settings_path("state");
+        let mut state = State::default();
+        state.set_sample_secs(2.0);
+        state.toggle_paused();
+        assert!(!path.exists(), "default state must not write a settings file");
+        assert_eq!(state.sample_secs, 2.0);
+        assert!(state.paused);
+
+        state.settings_path = Some(path.clone());
+        state.set_sample_secs(0.5);
+        state.toggle_paused();
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded.sample_secs, 0.5);
+        assert!(!loaded.paused);
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 }

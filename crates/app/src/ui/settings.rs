@@ -54,8 +54,18 @@ fn interval_chip(k: &Kit, label: &str, key: &str, secs: f64, selected: bool) -> 
         .fill(bg)
         .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
         .motion(CHIP_SPRING)
-        .on_press(move |s: &mut State| s.sample_secs = secs)
+        .on_press(move |s: &mut State| s.set_sample_secs(secs))
         .child(text(label).font(FONT_LABEL).color(fg))
+}
+
+fn settings_path_row(k: &Kit, path: &str) -> El {
+    row()
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .min_w(0.0)
+        .child(text("Settings file").font(FONT_UI).color(k.c.text_muted).w(120.0))
+        .child(text(path).font(FONT_MONO).color(k.c.text_base).grow(1.0).min_w(0.0).max_lines(1).truncate_fade())
 }
 
 fn info_row(k: &Kit, label: &str, value: String) -> El {
@@ -87,7 +97,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(interval_chip(k, "2.0s", "settings-interval-2", 2.0, (s.sample_secs - 2.0).abs() < 0.01));
 
     let pause = Button::new(if s.paused { "Resume Telemetry" } else { "Pause Telemetry" })
-        .on_press(|s: &mut State| s.paused = !s.paused)
+        .on_press(|s: &mut State| s.toggle_paused())
         .build(k)
         .key("settings-pause")
         .help(if s.paused { "Resume telemetry" } else { "Pause telemetry" })
@@ -100,7 +110,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(interval)
         .child(pause);
 
-    let backend_body = col()
+    let mut backend_body = col()
         .key("settings-provenance")
         .w_full()
         .gap(8.0)
@@ -108,12 +118,15 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(info_row(k, "Sample interval", format!("{:.1}s", s.sample_secs)))
         .child(info_row(k, "Paused", if s.paused { "Yes".into() } else { "No".into() }))
         .child(info_row(k, "Process network", s.sample.process_network_provenance.as_str().into()))
-        .child(info_row(k, "Process GPU", s.sample.process_gpu_provenance.as_str().into()))
-        .child(
-            text("Measured · Estats / PDH / WDI · Estimated · share or PDH warm-up · Unavailable · no counter")
-                .font(FONT_UI)
-                .color(k.c.text_muted),
-        );
+        .child(info_row(k, "Process GPU", s.sample.process_gpu_provenance.as_str().into()));
+    if let Some(path) = &s.settings_path {
+        backend_body = backend_body.child(settings_path_row(k, &path.display().to_string()));
+    }
+    let backend_body = backend_body.child(
+        text("Measured · Estats / PDH / WDI · Estimated · share or PDH warm-up · Unavailable · no counter")
+            .font(FONT_UI)
+            .color(k.c.text_muted),
+    );
 
     let impact_body = col()
         .w_full()
