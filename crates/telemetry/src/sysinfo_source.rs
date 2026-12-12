@@ -51,28 +51,41 @@ pub struct SysinfoSource {
     last_refresh: Instant,
 }
 
+/// Why [`SysinfoSource::try_new`] could not open a live sampler.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SysinfoInitError {
+    pub component: &'static str,
+    pub message: String,
+}
+
+impl std::fmt::Display for SysinfoInitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.component, self.message)
+    }
+}
+
+fn open_component<T, E: std::fmt::Display>(
+    component: &'static str,
+    primary: Result<T, E>,
+    fallback: impl FnOnce() -> Result<T, E>,
+) -> Result<T, SysinfoInitError> {
+    primary.or_else(|_| fallback()).map_err(|err| SysinfoInitError { component, message: err.to_string() })
+}
+
 impl SysinfoSource {
-    pub fn new() -> Self {
+    /// Opens CPU, memory, network, user, and GPU samplers.
+    ///
+    /// Returns the first component that fails both its refreshed constructor and
+    /// the plain constructor. Callers that must keep running use [`crate::LiveSource::sysinfo`].
+    pub fn try_new() -> Result<Self, SysinfoInitError> {
         let refresh = RefreshKind::nothing()
             .with_cpu(CpuRefreshKind::everything())
             .with_memory(MemoryRefreshKind::everything())
             .with_processes(ProcessRefreshKind::nothing());
-        let system = match System::new_with_specifics(refresh).or_else(|_| System::new()) {
-            Ok(s) => s,
-            Err(err) => panic!("sysinfo System unavailable: {err}"),
-        };
-        let networks = match Networks::new_with_refreshed_list().or_else(|_| Networks::new()) {
-            Ok(n) => n,
-            Err(err) => panic!("sysinfo Networks unavailable: {err}"),
-        };
-        let users = match Users::new_with_refreshed_list().or_else(|_| Users::new()) {
-            Ok(u) => u,
-            Err(err) => panic!("sysinfo Users unavailable: {err}"),
-        };
-        let gpus = match Gpus::new_with_refreshed_list().or_else(|_| Gpus::new()) {
-            Ok(g) => g,
-            Err(err) => panic!("sysinfo Gpus unavailable: {err}"),
-        };
+        let system = open_component("System", System::new_with_specifics(refresh), System::new)?;
+        let networks = open_component("Networks", Networks::new_with_refreshed_list(), Networks::new)?;
+        let users = open_component("Users", Users::new_with_refreshed_list(), Users::new)?;
+        let gpus = open_component("Gpus", Gpus::new_with_refreshed_list(), Gpus::new)?;
         let mut src = Self {
             system,
             networks,
@@ -98,7 +111,7 @@ impl SysinfoSource {
         src.refresh_inner(true);
         src.refresh_lists(true);
         src.refresh_sockets();
-        src
+        Ok(src)
     }
 
     pub fn peek(&self) -> HostSample {
@@ -270,12 +283,6 @@ impl SysinfoSource {
     }
 }
 
-impl Default for SysinfoSource {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl TelemetrySource for SysinfoSource {
     fn sample(&mut self, _dt_secs: f32) -> HostSample {
         self.refresh_inner(true);
@@ -396,7 +403,7 @@ mod tests {
 
     #[test]
     fn sysinfo_sample_returns_host_and_processes() {
-        let mut src = SysinfoSource::new();
+        let mut src = SysinfoSource::try_new().expect("sysinfo");
         let sample = src.sample(1.0);
         assert!(sample.memory_total > 0);
         assert!(!sample.cpu_brand.is_empty());
@@ -407,7 +414,7 @@ mod tests {
 
     #[test]
     fn end_task_unknown_pid_is_noop() {
-        let mut src = SysinfoSource::new();
+        let mut src = SysinfoSource::try_new().expect("sysinfo");
         let before = src.peek().processes.len();
         src.end_task(u32::MAX);
         assert_eq!(src.peek().processes.len(), before);

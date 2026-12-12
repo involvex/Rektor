@@ -119,6 +119,9 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(info_row(k, "Paused", if s.paused { "Yes".into() } else { "No".into() }))
         .child(info_row(k, "Process network", s.sample.process_network_provenance.as_str().into()))
         .child(info_row(k, "Process GPU", s.sample.process_gpu_provenance.as_str().into()));
+    if let Some(reason) = s.source.fallback_reason() {
+        backend_body = backend_body.child(info_row(k, "Sampler", format!("Sample data — {reason}")).key("settings-fallback"));
+    }
     if let Some(path) = &s.settings_path {
         backend_body = backend_body.child(settings_path_row(k, &path.display().to_string()));
     }

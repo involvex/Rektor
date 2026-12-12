@@ -1,7 +1,8 @@
 //! Process and host telemetry models for Rektor.
 //!
 //! No Rune dependency. Live UI talks to a [`TelemetrySource`]; desktop uses
-//! [`SysinfoSource`], while headless tests keep [`MockSource`].
+//! [`SysinfoSource`] and falls back to [`MockSource`] when that sampler cannot
+//! open. Headless tests keep [`MockSource`] directly.
 
 #![deny(unsafe_code)]
 
@@ -22,7 +23,7 @@ pub use startup::{
     StartupApp, StartupFilter, StartupImpact, StartupMeasure, StartupSortColumn, apply_startup_impact, classify_startup_impact,
     collect_startup_apps, filter_startup, parse_startup_info_xml, seed_startup_apps, visible_startup,
 };
-pub use sysinfo_source::SysinfoSource;
+pub use sysinfo_source::{SysinfoInitError, SysinfoSource};
 
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;
@@ -233,6 +234,11 @@ pub trait TelemetrySource {
 pub enum LiveSource {
     Mock(Box<MockSource>),
     Sysinfo(Box<SysinfoSource>),
+    /// Live sampler failed to open. `source` is seeded sample data; `reason` is the init error.
+    Fallback {
+        source: Box<MockSource>,
+        reason: String,
+    },
 }
 
 impl LiveSource {
@@ -240,13 +246,23 @@ impl LiveSource {
         Self::Mock(Box::default())
     }
 
+    /// Opens the live sampler. A failed `sysinfo` init keeps seeded sample data
+    /// and records [`Self::fallback_reason`] for the toolbar badge.
     pub fn sysinfo() -> Self {
-        Self::Sysinfo(Box::default())
+        Self::recover(SysinfoSource::try_new())
+    }
+
+    /// Maps a constructor result onto a live source or a visible mock fallback.
+    pub fn recover(init: Result<SysinfoSource, SysinfoInitError>) -> Self {
+        match init {
+            Ok(src) => Self::Sysinfo(Box::new(src)),
+            Err(err) => Self::Fallback { source: Box::new(MockSource::new()), reason: err.to_string() },
+        }
     }
 
     pub fn peek(&self) -> HostSample {
         match self {
-            Self::Mock(s) => s.peek(),
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.peek(),
             Self::Sysinfo(s) => s.peek(),
         }
     }
@@ -254,8 +270,16 @@ impl LiveSource {
     /// Short label for the Settings backend row.
     pub fn backend_label(&self) -> &'static str {
         match self {
-            Self::Mock(_) => "Mock",
+            Self::Mock(_) | Self::Fallback { .. } => "Mock",
             Self::Sysinfo(_) => "Sysinfo",
+        }
+    }
+
+    /// Why the desktop session is showing sample data, when live init failed.
+    pub fn fallback_reason(&self) -> Option<&str> {
+        match self {
+            Self::Fallback { reason, .. } => Some(reason.as_str()),
+            Self::Mock(_) | Self::Sysinfo(_) => None,
         }
     }
 }
@@ -263,35 +287,35 @@ impl LiveSource {
 impl TelemetrySource for LiveSource {
     fn sample(&mut self, dt_secs: f32) -> HostSample {
         match self {
-            Self::Mock(s) => s.sample(dt_secs),
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.sample(dt_secs),
             Self::Sysinfo(s) => s.sample(dt_secs),
         }
     }
 
     fn end_task(&mut self, pid: u32) {
         match self {
-            Self::Mock(s) => s.end_task(pid),
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.end_task(pid),
             Self::Sysinfo(s) => s.end_task(pid),
         }
     }
 
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome {
         match self {
-            Self::Mock(s) => s.start_service(name),
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.start_service(name),
             Self::Sysinfo(s) => s.start_service(name),
         }
     }
 
     fn stop_service(&mut self, name: &str) -> ServiceActionOutcome {
         match self {
-            Self::Mock(s) => s.stop_service(name),
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.stop_service(name),
             Self::Sysinfo(s) => s.stop_service(name),
         }
     }
 
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
         match self {
-            Self::Mock(s) => s.enable_service(name, enabled),
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.enable_service(name, enabled),
             Self::Sysinfo(s) => s.enable_service(name, enabled),
         }
     }
@@ -829,6 +853,17 @@ mod tests {
         let rows = seed_processes();
         let sorted = visible_rows(&rows, "", ClassFilter::All, SortColumn::Cpu, SortDir::Desc);
         assert_eq!(sorted[0].pid, 9901);
+    }
+
+    #[test]
+    fn failed_sysinfo_init_keeps_mock_sample_and_reason() {
+        let err = SysinfoInitError { component: "Gpus", message: "no adapter".into() };
+        assert_eq!(err.to_string(), "Gpus: no adapter");
+        let src = LiveSource::recover(Err(err));
+        assert_eq!(src.backend_label(), "Mock");
+        assert_eq!(src.fallback_reason(), Some("Gpus: no adapter"));
+        assert_eq!(src.peek().hostname, "workstation-01");
+        assert!(LiveSource::mock().fallback_reason().is_none());
     }
 
     #[test]

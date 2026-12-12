@@ -456,7 +456,7 @@ mod tests {
 
     use super::*;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
-    use telemetry::ProcessClass;
+    use telemetry::{ProcessClass, SysinfoInitError};
 
     fn runtime() -> Runtime<State> {
         let mut rt = Runtime::new(State::default(), view::view, (1280.0, 800.0), Env::new(true, 2.0));
@@ -1128,5 +1128,31 @@ mod tests {
         assert_eq!(loaded.sample_secs, 0.5);
         assert!(!loaded.paused);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn mock_source_has_no_fallback_badge() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("live-badge").is_some());
+        assert!(rt.find("fallback-badge").is_none());
+        assert!(rt.state.source.fallback_reason().is_none());
+    }
+
+    #[test]
+    fn sysinfo_init_failure_shows_sample_data_badge() {
+        let mut rt = runtime();
+        rt.state.source = LiveSource::recover(Err(SysinfoInitError { component: "System", message: "unavailable".into() }));
+        rt.frame(0.0);
+        assert!(rt.find("fallback-badge").is_some());
+        assert_eq!(rt.state.source.fallback_reason(), Some("System: unavailable"));
+        assert_eq!(rt.state.source.backend_label(), "Mock");
+        assert_eq!(rt.state.source.peek().hostname, "workstation-01");
+
+        let (x, y) = rt.find("nav-settings").expect("nav-settings");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-fallback").is_some());
     }
 }
