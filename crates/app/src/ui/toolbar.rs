@@ -45,7 +45,7 @@ fn live_badge(s: &State, k: &Kit) -> El {
 
 fn pause_button(s: &State, k: &Kit) -> El {
     Button::new(if s.paused { "Resume" } else { "Pause Telemetry" })
-        .on_press(|s: &mut State| s.paused = !s.paused)
+        .on_press(|s: &mut State| s.toggle_paused())
         .build(k)
         .key("pause")
         .help(if s.paused { "Resume telemetry" } else { "Pause telemetry" })

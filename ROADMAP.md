@@ -9,7 +9,6 @@
 
 ## Next
 
-- [ ] Persist Settings (sample interval, paused) to a small user config file; test load/save and malformed-file fallback
 - [ ] Graceful telemetry fallback: no panic in SysinfoSource::new; fall back to MockSource with a visible badge
 - [ ] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
 - [ ] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
@@ -25,6 +24,7 @@
 
 ## Done
 
+- [x] Persist Settings (sample interval, paused) to a user config file with load/save tests and malformed-file fallback
 - [x] Copy processes as TSV via Tx::copy (capped visible rows, normalized cmd)
 - [x] Cap process lists at 200 with a "Showing N of M" footer; End Task next-row stays inside the window
 - [x] Network socket table from netstat2 with MockSource seeds and process/IP/port filter

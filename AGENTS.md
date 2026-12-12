@@ -44,7 +44,7 @@
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
 - Live service descriptions come from `QueryServiceConfig2W(SERVICE_CONFIG_DESCRIPTION)` via pure `parse_service_description_config`; MockSource keeps seeded description strings.
 - Service Start/Stop/Enable call SCM (`StartServiceW` / `ControlService` / `ChangeServiceConfigW`) and return `ServiceActionOutcome`; MockSource mutates seeded rows. UI shows a rune-kit Toast (success / elevation / unsupported / failed) and refreshes lists only on `Ok`. Enable sets startup type to Automatic (may need elevation on live hosts).
-- Settings owns `sample_secs` (0.5 / 1.0 / 2.0) and pause; the live badge reads the same interval.
+- Settings owns `sample_secs` (0.5 / 1.0 / 2.0) and pause; the live badge reads the same interval. Desktop persists both to `%APPDATA%\Rektor\settings.txt` (XDG config dir elsewhere). A missing or malformed file keeps 1.0s and not paused. Headless `State::default()` does not read or write that file.
 - Keyboard shortcuts use `App::on_key_capture` (`on_key_capture` in `crates/app`): `1`–`7` sections, `/` or Ctrl/Cmd+K focus search, Space pause, Escape clear filter / close End Task dialog, Delete opens End Task confirm. Listed in Settings; nav / search / pause / End Task carry `help_keys`.
 - Sparkline axis labels use `history_ago_label(sample_secs)` (`HISTORY_LEN` × interval → 16s/32s/64s). Network charts are host throughput. Live `ProcessRow::fds` is `None` (UI shows `—`); NPU stays "Not sampled".
 - Live startup impact uses Microsoft bands from WDI `StartupInfo` XML when that folder is readable; otherwise `—` / NotMeasured. Mock seeds keep High/Medium/Low for tests.
