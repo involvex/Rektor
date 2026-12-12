@@ -1,5 +1,7 @@
 //! Network workspace: interface cards, throughput chart, top talkers, sockets.
 
+use std::collections::HashMap;
+
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
 use telemetry::{HISTORY_LEN, NetIface, SocketRow, filter_sockets, format_bytes, format_rate, history_ago_label};
@@ -86,12 +88,22 @@ fn talker_row(k: &Kit, name: &str, pid: u32, rate: u64, selected: bool) -> El {
         .child(text(format_rate(rate)).font(FONT_MONO).color(k.c.text_base))
 }
 
-fn socket_row(k: &Kit, sock: &SocketRow, selected: bool) -> El {
+/// Identity shared by every socket on the same protocol and endpoints.
+/// UDP listeners (mDNS 5353, WS-Discovery 3702) often open two sockets there.
+fn socket_identity(sock: &SocketRow) -> String {
+    format!("{}-{}-{}-{}", sock.protocol, sock.pid, sock.local_addr, sock.remote_addr)
+}
+
+fn socket_row_key(identity: &str, duplicate: u32) -> String {
+    if duplicate == 0 { format!("socket-{identity}") } else { format!("socket-{identity}#{duplicate}") }
+}
+
+fn socket_row(k: &Kit, sock: &SocketRow, selected: bool, key: String) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let pid = sock.pid;
     let name = if sock.process_name.is_empty() { "—".to_string() } else { sock.process_name.clone() };
     row()
-        .key(format!("socket-{}-{}-{}", sock.pid, sock.local_addr, sock.remote_addr))
+        .key(key)
         .w_full()
         .h(ROW_H)
         .px(10.0)
@@ -264,8 +276,13 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         socket_list = socket_list
             .child(row().key("socket-empty").w_full().h(48.0).px(12.0).center_y().child(text(empty).font(FONT_UI).color(k.c.text_muted)));
     } else {
+        let mut seen: HashMap<String, u32> = HashMap::new();
         for sock in sockets {
-            socket_list = socket_list.child(socket_row(k, sock, s.selected_pid == Some(sock.pid)));
+            let identity = socket_identity(sock);
+            let duplicate = seen.entry(identity.clone()).or_insert(0);
+            let key = socket_row_key(&identity, *duplicate);
+            *duplicate += 1;
+            socket_list = socket_list.child(socket_row(k, sock, s.selected_pid == Some(sock.pid), key));
         }
     }
 

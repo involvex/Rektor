@@ -456,7 +456,7 @@ mod tests {
 
     use super::*;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
-    use telemetry::ProcessClass;
+    use telemetry::{ProcessClass, SysinfoInitError};
 
     fn runtime() -> Runtime<State> {
         let mut rt = Runtime::new(State::default(), view::view, (1280.0, 800.0), Env::new(true, 2.0));
@@ -806,6 +806,35 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_udp_sockets_get_distinct_row_keys() {
+        let mut rt = runtime();
+        rt.state.section = 3;
+        let dup = telemetry::SocketRow {
+            pid: 3236,
+            process_name: "svchost".into(),
+            protocol: "UDP",
+            local_addr: "0.0.0.0:3702".into(),
+            remote_addr: "—".into(),
+            state: "UDP".into(),
+        };
+        rt.state.sample.sockets.push(dup.clone());
+        rt.state.sample.sockets.push(dup);
+        rt.frame(0.0);
+        assert!(rt.find("socket-UDP-3236-0.0.0.0:3702-—").is_some());
+        assert!(rt.find("socket-UDP-3236-0.0.0.0:3702-—#1").is_some());
+    }
+
+    #[test]
+    fn settings_cards_sit_in_a_scroll_pane() {
+        let mut rt = runtime();
+        rt.state.section = 6;
+        rt.frame(0.0);
+        assert!(rt.find("settings-scroll").is_some());
+        assert!(rt.find("settings-impact").is_some());
+        assert!(rt.find("settings-backend").is_some());
+    }
+
+    #[test]
     fn perf_card_switches_focus() {
         let mut rt = runtime();
         rt.state.section = 1;
@@ -1128,5 +1157,31 @@ mod tests {
         assert_eq!(loaded.sample_secs, 0.5);
         assert!(!loaded.paused);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn mock_source_has_no_fallback_badge() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("live-badge").is_some());
+        assert!(rt.find("fallback-badge").is_none());
+        assert!(rt.state.source.fallback_reason().is_none());
+    }
+
+    #[test]
+    fn sysinfo_init_failure_shows_sample_data_badge() {
+        let mut rt = runtime();
+        rt.state.source = LiveSource::recover(Err(SysinfoInitError { component: "System", message: "unavailable".into() }));
+        rt.frame(0.0);
+        assert!(rt.find("fallback-badge").is_some());
+        assert_eq!(rt.state.source.fallback_reason(), Some("System: unavailable"));
+        assert_eq!(rt.state.source.backend_label(), "Mock");
+        assert_eq!(rt.state.source.peek().hostname, "workstation-01");
+
+        let (x, y) = rt.find("nav-settings").expect("nav-settings");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("settings-fallback").is_some());
     }
 }

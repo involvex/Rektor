@@ -43,6 +43,26 @@ fn live_badge(s: &State, k: &Kit) -> El {
         .child(text(badge_label).font(FONT_LABEL).color(k.c.text_muted))
 }
 
+fn fallback_badge(k: &Kit) -> El {
+    row()
+        .key("fallback-badge")
+        .h(26.0)
+        .px(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(9999.0)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .help("Live counters failed to open. Numbers are sample data.")
+        .child(el().size(6.0, 6.0).radius(3.0).fill(k.c.text_accent))
+        .child(text("Sample data").font(FONT_LABEL).color(k.c.text_accent))
+}
+
+fn sampling_badges(s: &State, k: &Kit) -> El {
+    let badges = row().gap(8.0).center_y().child(live_badge(s, k));
+    if s.source.fallback_reason().is_some() { badges.child(fallback_badge(k)) } else { badges }
+}
+
 fn pause_button(s: &State, k: &Kit) -> El {
     Button::new(if s.paused { "Resume" } else { "Pause Telemetry" })
         .on_press(|s: &mut State| s.toggle_paused())
@@ -146,7 +166,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .child(search)
         .child(chips)
         .child(spacer())
-        .child(live_badge(s, k))
+        .child(sampling_badges(s, k))
         .child(pause_button(s, k))
         .child(copy)
         .child(inspector_toggle)
@@ -165,7 +185,7 @@ pub fn section_toolbar(s: &State, k: &Kit, title: &str) -> El {
         .fill(k.c.bg_deep)
         .child(text(title).font(FONT_UI_SEMI).color(k.c.text_base))
         .child(spacer())
-        .child(live_badge(s, k))
+        .child(sampling_badges(s, k))
         .child(pause_button(s, k))
 }
 
@@ -230,7 +250,7 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
         .child(search)
         .child(chips)
         .child(spacer())
-        .child(live_badge(s, k))
+        .child(sampling_badges(s, k))
         .child(pause_button(s, k))
 }
 
@@ -261,7 +281,7 @@ pub fn services_toolbar(s: &State, k: &Kit) -> El {
         .child(search)
         .child(chips)
         .child(spacer())
-        .child(live_badge(s, k))
+        .child(sampling_badges(s, k))
         .child(pause_button(s, k))
 }
 
@@ -282,6 +302,6 @@ pub fn network_toolbar(s: &State, k: &Kit) -> El {
         .child(text("Network").font(FONT_UI_SEMI).color(k.c.text_base))
         .child(search)
         .child(spacer())
-        .child(live_badge(s, k))
+        .child(sampling_badges(s, k))
         .child(pause_button(s, k))
 }
