@@ -1,6 +1,6 @@
 //! Settings workspace: sample interval, pause, shortcuts, and read-only backend notes.
 
-use rune::{El, Spring, TextStyle, col, el, row, text};
+use rune::{El, ScrollSpec, Spring, TextStyle, col, row, text};
 use rune_kit::{Button, Keybind, Kit};
 
 use crate::State;
@@ -150,18 +150,24 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         shortcuts_body = shortcuts_body.child(shortcut_row(k, action, keys, i));
     }
 
+    let cards = col()
+        .w_full()
+        .gap(12.0)
+        .child(settings_card(k, "settings-sampling", "Sampling", sampling_body))
+        .child(settings_card(k, "settings-shortcuts", "Keyboard shortcuts", shortcuts_body))
+        .child(settings_card(k, "settings-backend", "Telemetry", backend_body))
+        .child(settings_card(k, "settings-impact", "Startup impact bands", impact_body));
+
+    // The cards are taller than the pane. Scroll the stack; keep the title fixed.
     col()
         .key("content")
         .grow(1.0)
         .h_full()
+        .min_h(0.0)
         .padding(16.0)
         .gap(12.0)
         .min_w(0.0)
         .fill(k.c.layer_01)
         .child(text("Settings").font(FONT_UI_SEMI).color(k.c.text_base))
-        .child(settings_card(k, "settings-sampling", "Sampling", sampling_body))
-        .child(settings_card(k, "settings-shortcuts", "Keyboard shortcuts", shortcuts_body))
-        .child(settings_card(k, "settings-backend", "Telemetry", backend_body))
-        .child(settings_card(k, "settings-impact", "Startup impact bands", impact_body))
-        .child(el().grow(1.0))
+        .child(col().key("settings-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(cards))
 }
