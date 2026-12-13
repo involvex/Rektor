@@ -599,7 +599,7 @@ mod tests {
 
     use super::*;
     use rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
-    use telemetry::{ProcessClass, SysinfoInitError};
+    use telemetry::{ProcessClass, ProcessRow, SysinfoInitError};
 
     fn runtime() -> Runtime<State> {
         // Same keymap as desktop (`App::on_key_capture` before focused fields). `State::default`
@@ -1080,6 +1080,41 @@ mod tests {
         assert_eq!(cursor.role, "treeitem");
         assert_eq!(cursor.level, Some(1));
         assert_eq!(cursor.expanded, Some(true));
+    }
+
+    #[test]
+    fn process_table_virtualizes_long_lists() {
+        let mut rt = App::new(desktop_spec())
+            .init(State::default)
+            .on_key_capture(on_key_capture)
+            .headless_runtime((900.0, 320.0), Env::new(true, 2.0));
+        rt.poll = None;
+        rt.state.sort = SortColumn::Pid;
+        rt.state.sort_dir = SortDir::Asc;
+        rt.state.selected_pid = Some(20_000);
+        rt.state.sample.processes = (0..180)
+            .map(|i| ProcessRow {
+                pid: 20_000 + i,
+                name: format!("proc-{i}"),
+                user: "dev".into(),
+                class: ProcessClass::App,
+                cpu: (i % 50) as f32,
+                ram_bytes: 1_000_000,
+                gpu: 0.0,
+                network_bps: 0,
+                cmd: format!("/tmp/proc-{i}"),
+                cwd: "/".into(),
+                parent_pid: 0,
+                threads: 1,
+                fds: None,
+            })
+            .collect();
+        rt.frame(0.0);
+
+        let mounted = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("row-"))).count();
+        assert!(mounted < 180, "expected a virtual window, mounted {mounted}");
+        assert!(rt.find("row-20000").is_some(), "selected first row should stay mounted");
+        assert!(rt.find("row-20179").is_none(), "last row should stay offscreen");
     }
 
     #[test]

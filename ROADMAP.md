@@ -9,7 +9,6 @@
 
 ## Next
 
-- [ ] Virtualize long tables with rune-kit sortable::virtual_rows after measuring frame cost on a 500+ process host
 - [ ] Refresh the Rune pin across rune / rune-kit / rune-theme-opencode and every [patch.crates-io] entry together; verify with rune check --pins-only
 - [ ] Cut v0.1.3 — bump workspace version, tag, and attach `rektor-windows-x64.exe` once this batch is reviewed
 
@@ -17,6 +16,7 @@
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
+- Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; network sockets are the next virtualization candidate
 - If a live refresh fails after startup, keep the last good sample and show the same Sample data badge
 - Set priority on the selected process (Windows `SetPriorityClass`; Mock records it) with the same toast pattern as service actions. Efficiency mode (EcoQoS) waits until priority works
 - Host disk bytes/sec on Performance, plus a per-process disk column with a Measured / Unavailable badge. Use `sysinfo` disk counters where they exist
@@ -39,6 +39,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Virtualize Processes table body with `El::virtual_rows` (rune-kit sortable backend) inside the existing 200-row cap; reveal selected row while scrolling
 - [x] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
 - [x] Process tree beside the flat list, built from `parent_pid` (list stays the default). End Task offers “End tree” through the existing confirm dialog; Mock drops the subtree, live Windows kills children first
 - [x] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
