@@ -1,6 +1,6 @@
 //! Right-hand process & command inspector.
 
-use rune::{El, Spring, TextStyle, col, el, row, spacer, text};
+use rune::{El, Spring, TextStyle, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 use telemetry::{format_bytes, format_pct, format_rate};
 
@@ -66,7 +66,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
     let cmd = proc.cmd.clone();
     let copy = Button::new("Copy Command")
         .variant(ButtonVariant::Outline)
-        .on_press_tx(move |_s: &mut State, tx| {
+        .on_press(move |_s: &mut State, tx: &mut Tx| {
             tx.copy(cmd.clone());
         })
         .build(k)
