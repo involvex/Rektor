@@ -2,22 +2,36 @@
 
 ## Now (v0.1.5)
 
+- [ ] Sortable Network socket table — pure `SocketSortColumn` + `visible_sockets` helper in telemetry, clickable headers in `ui/network.rs`, headless tests. Same UX as the Processes table; filter query still applies first
+- [ ] Keyboard row navigation — Up/Down move the Processes selection through the same capped window used by Copy TSV / End Task, including Tree view (skip collapsed descendants). Enter opens the inspector, Delete keeps its current behavior
+- [ ] Service Restart on the selected service (stop → start, or start when stopped) through the existing SCM seam; reuse `ServiceActionOutcome` and the service Toast
+- [ ] Service startup type as Manual / Automatic / Disabled instead of Enable-only — generalize `services::set_enabled` to `set_start_type`, keep `enable_service` as a thin wrapper so existing callers/tests stay valid
+- [ ] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge rather than silently showing an empty table
+
 ## Next
+
+- [ ] Set process priority on the selected process (Windows `SetPriorityClass` via `OpenProcess(PROCESS_SET_INFORMATION)`, Mock records it) with a small inspector control and the service-style Toast. Add `Win32_System_Threading` to the telemetry Windows features. Efficiency mode (EcoQoS) waits until this path is proven
+- [ ] Startup enable/disable, Windows-only: for Run-key entries move the value into `HKCU\Software\Rektor\DisabledStartup` and restore it on enable; for Startup-folder entries rename to `.disabled` and back. Read-only for HKLM entries (may need elevation). Reuse `ServiceActionOutcome` + Toast; no delete in the first cut
+- [ ] Virtualize the socket table with `El::virtual_rows` (the Processes pattern) plus a "Showing N of M" footer; sockets are the next cap candidate after the process table
+- [ ] Run new task from the toolbar — a small Dialog with a command `TextEdit`; `ShellExecuteW`/`Command::new` on Windows, `std::process::Command` elsewhere; Mock adds a synthetic row so headless tests can assert it
+- [ ] Opt-in short session history — capped on-disk ring of host CPU / memory / disk / network and the top few process names, default off, Settings toggle. Never write command lines, user names, or remote addresses. Pure telemetry module + file tests, same atomic-write pattern as `settings_file.rs`
+- [ ] "Who has this file open" — a path field using Windows Restart Manager (user-mode, no driver) listing the locking processes read-only. Add `Win32_System_RestartManagement` to the Windows features. Drag-and-drop only if the Rune window already accepts drops
 
 ## Later
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
-- Post [SHARE.md](SHARE.md) once the v0.1.4 GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
-- Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; network sockets are the next virtualization candidate
-- If a live refresh fails after startup, keep the last good sample and show the same Sample data badge
-- Set priority on the selected process (Windows `SetPriorityClass`; Mock records it) with the same toast pattern as service actions. Efficiency mode (EcoQoS) waits until priority works
-- Startup enable/disable for a Run-key or Startup-folder entry (Windows-only, service-action outcome and toast). No delete in the first cut. After that: service Restart, and Manual / Automatic / Disabled instead of Enable-only-sets-Automatic
-- “Who has this file open”: a path field using Windows Restart Manager (user-mode, no driver) listing the processes that lock that path. Drag-and-drop only if the Rune window already accepts drops
-- Close one TCP connection from the socket table, behind the same confirm dialog. UDP stays view-only
-- Run new task from the toolbar (`ShellExecute` on Windows, `std::process::Command` elsewhere)
-- Opt-in short session history: a capped on-disk ring of host CPU / memory / disk / network and the top few process names. Default off. No command lines, user names, or remote addresses in the file
-- Tray icon, taskbar monitor, and a global show/hide hotkey (spike; Always on top shipped in v0.1.4)
+- Update SHARE.md to the current cut and post it once the GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
+- Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
+- Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
+- Efficiency mode (EcoQoS / `PROCESS_POWER_THROTTLING_STATE`) for the selected process, after priority works
+- Per-process CPU / RAM history sparkline in the inspector (needs a small per-pid ring alongside the existing host histories)
+- Configurable Processes columns — a column chooser and persisted order, built on the existing sortable header model
+- Persist last-used section, Processes sort/filter, and inspector open/closed in `settings_file.rs` using optional keys so older files still load
+- Export processes as CSV alongside TSV (pure formatter + a second toolbar button)
+- "Open file location" for the selected process executable or startup entry via Explorer
+- Narrow-window layout pass below ~1000px, re-checking the inspector and performance detail panels with headless `Runtime` frames
+- Tray icon, taskbar monitor, and a global show/hide hotkey (spike — first confirm Rune exposes the required window APIs; Always on top shipped in v0.1.4)
 
 ## Explicitly out of scope for now
 
@@ -25,6 +39,8 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 - NPU counters (no data source exists; keep the card explicitly "Not sampled")
 - Cross-platform service/startup control (SCM and Run keys are Windows-only)
 - Kernel sensors (PawnIO, CPU temperature and power, SMART / disk health) and a privileged helper service
+- Closing sockets through an NDIS filter or any kernel driver; editing another process's command line
+- Remote host monitoring / agent
 - Replacing Windows Task Manager or binding Ctrl+Shift+Esc
 - In-app updater, Mica, and a multi-locale UI
 - An MCP server, including a read-only one
@@ -39,7 +55,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 - [x] Refresh the Rune pin to `a75c68af4d2d` across rune / rune-kit / rune-theme-opencode and `[patch.crates-io]` (drop AccessKit patches; keep naga / parley_engine / sctk-adwaita / wgpu-hal / winit); add `.rune-pin.json`; `Button::on_press` now takes optional `&mut Tx` instead of `on_press_tx`
 - [x] Virtualize Processes table body with `El::virtual_rows` (rune-kit sortable backend) inside the existing 200-row cap; reveal selected row while scrolling
 - [x] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
-- [x] Process tree beside the flat list, built from `parent_pid` (list stays the default). End Task offers “End tree” through the existing confirm dialog; Mock drops the subtree, live Windows kills children first
+- [x] Process tree beside the flat list, built from `parent_pid` (list stays the default). End Task offers "End tree" through the existing confirm dialog; Mock drops the subtree, live Windows kills children first
 - [x] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
 - [x] Graceful telemetry fallback: `SysinfoSource::try_new` returns an error instead of panicking; `LiveSource::sysinfo` keeps MockSource and shows a Sample data badge
 - [x] Persist Settings (sample interval, paused) to a user config file with load/save tests and malformed-file fallback
