@@ -182,7 +182,7 @@ pub fn parse_service_description_config(buf: &[u8], offset: usize) -> String {
     String::from_utf16_lossy(&wide).trim().to_string()
 }
 
-/// Result of a Start / Stop / Enable service action.
+/// Result of a Start / Stop / Restart / Enable service action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceActionOutcome {
     /// SCM (or mock) applied the change.
@@ -237,6 +237,19 @@ pub fn stop_service(name: &str) -> ServiceActionOutcome {
     #[cfg(windows)]
     {
         windows::stop(name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        ServiceActionOutcome::Unsupported
+    }
+}
+
+/// Stop then start a Win32 service. Already-stopped services are started.
+pub fn restart_service(name: &str) -> ServiceActionOutcome {
+    #[cfg(windows)]
+    {
+        windows::restart(name)
     }
     #[cfg(not(windows))]
     {
@@ -402,6 +415,7 @@ mod tests {
         {
             assert_eq!(start_service("Fax"), ServiceActionOutcome::Unsupported);
             assert_eq!(stop_service("Fax"), ServiceActionOutcome::Unsupported);
+            assert_eq!(restart_service("Fax"), ServiceActionOutcome::Unsupported);
             assert_eq!(set_service_enabled("Fax", true), ServiceActionOutcome::Unsupported);
         }
     }

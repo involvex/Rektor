@@ -3,10 +3,12 @@
 #![allow(unsafe_code)]
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use std::time::{Duration, Instant};
+
 use windows::Win32::System::Services::{
     ChangeServiceConfigW, CloseServiceHandle, ControlService, ENUM_SERVICE_STATUS_PROCESSW, ENUM_SERVICE_TYPE, EnumServicesStatusExW,
-    OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW, SC_ENUM_PROCESS_INFO,
-    SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_CHANGE_CONFIG,
+    OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW, QueryServiceStatus,
+    SC_ENUM_PROCESS_INFO, SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_AUTO_START, SERVICE_BOOT_START, SERVICE_CHANGE_CONFIG,
     SERVICE_CONFIG_DESCRIPTION, SERVICE_CONTINUE_PENDING, SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_DESCRIPTIONW,
     SERVICE_DISABLED, SERVICE_ERROR, SERVICE_NO_CHANGE, SERVICE_PAUSE_PENDING, SERVICE_PAUSED, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS,
     SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_START_TYPE, SERVICE_STATE_ALL, SERVICE_STATUS,
@@ -183,6 +185,54 @@ pub fn stop(name: &str) -> ServiceActionOutcome {
                 Err(e) => map_win_error(e),
             }
         })
+    }
+}
+
+/// Win32 `ERROR_SERVICE_NOT_ACTIVE` — stop on an already-stopped service.
+const ERROR_SERVICE_NOT_ACTIVE: u32 = 1062;
+
+const RESTART_STOP_WAIT: Duration = Duration::from_secs(15);
+
+/// Stop then start. If the service is already stopped, only start.
+pub fn restart(name: &str) -> ServiceActionOutcome {
+    // SAFETY: control_with opens and closes SCM handles; Query/Control/Start need a valid service handle.
+    unsafe {
+        control_with(name, SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS, |svc| {
+            let mut status = SERVICE_STATUS::default();
+            if QueryServiceStatus(svc, &mut status).is_err() || status.dwCurrentState != SERVICE_STOPPED {
+                match ControlService(svc, SERVICE_CONTROL_STOP, &mut status) {
+                    Ok(()) => {}
+                    Err(e) => {
+                        let code = win32_code(e);
+                        if code != ERROR_SERVICE_NOT_ACTIVE {
+                            return map_scm_error_code(code);
+                        }
+                    }
+                }
+                if !wait_until_stopped(svc, RESTART_STOP_WAIT) {
+                    return ServiceActionOutcome::Failed;
+                }
+            }
+            match StartServiceW(svc, None) {
+                Ok(()) => ServiceActionOutcome::Ok,
+                Err(e) => map_win_error(e),
+            }
+        })
+    }
+}
+
+/// SAFETY: `svc` must stay a valid open service handle with `SERVICE_QUERY_STATUS`.
+unsafe fn wait_until_stopped(svc: windows::Win32::System::Services::SC_HANDLE, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    let mut status = SERVICE_STATUS::default();
+    loop {
+        if QueryServiceStatus(svc, &mut status).is_ok() && status.dwCurrentState == SERVICE_STOPPED {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
