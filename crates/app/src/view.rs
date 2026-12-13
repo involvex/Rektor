@@ -87,7 +87,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         crate::SECTION_SERVICES => services_toolbar(s, k),
         _ => section_toolbar(s, k, "Settings"),
     };
-    let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
     let side = sidebar(k, active);
 
     let content = match active {
@@ -100,6 +99,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         _ => settings_workspace(s, k),
     };
 
+    // Toolbar lives in the content column (design mock), not full-width over the sidebar.
+    let pane = col()
+        .key("pane")
+        .grow(1.0)
+        .h_full()
+        .min_h(0.0)
+        .min_w(0.0)
+        .child(toolbar)
+        .child(el().w_full().h(1.0).fill(k.c.border_muted))
+        .child(content);
+
     let body = row()
         .key("body")
         .w_full()
@@ -108,7 +118,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .min_w(0.0)
         .child(side)
         .child(el().w(1.0).h_full().fill(k.c.border_muted))
-        .child(content);
+        .child(pane);
 
     let shell = col()
         .w_full()
@@ -119,8 +129,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pl(left)
         .fill(k.c.bg_base)
         .child(title_strip)
-        .child(toolbar)
-        .child(hairline)
         .child(body);
 
     let subtree_len = s.selected_pid.map(|pid| telemetry::subtree_pids(&s.sample.processes, pid).len()).unwrap_or(0);
