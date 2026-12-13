@@ -1,4 +1,4 @@
-# Share note — Rektor v0.1.3
+# Share note — Rektor v0.1.4
 
 Status: ready to post. Human posts this; do not automate outbound posts from agents.
 
@@ -8,7 +8,7 @@ Windows users who want a dark, Rune-based process/telemetry monitor, and people 
 
 ## Announcement
 
-Rektor v0.1.3: copy the visible Processes table as TSV, cap huge lists with a “Showing N of M” footer, and browse a live socket table (PID, local/remote, state) filtered by process, IP, or port on Network. Grab `rektor-windows-x64.exe` from the [latest release](https://github.com/involvex/Rektor/releases), or clone and run `rune dev`. Repo: https://github.com/involvex/Rektor
+Rektor v0.1.4: host Disk read/write on Performance, a per-process Disk column (sysinfo I/O; Windows may include non-disk I/O), Always on top in Settings, and a denser Processes toolbar. Grab `rektor-windows-x64.exe` from the [latest release](https://github.com/involvex/Rektor/releases), or clone and run `rune dev`. Repo: https://github.com/involvex/Rektor
 
 ## What works
 
