@@ -18,6 +18,8 @@ const ACTION_SHORTCUTS: &[(&str, &[&str])] = &[
     ("Focus search", &["/"]),
     ("Focus search", &["Ctrl", "K"]),
     ("Pause / Resume", &["Space"]),
+    ("Move selection (Processes)", &["↑", "↓"]),
+    ("Open inspector (Processes)", &["Enter"]),
     ("Clear filter / close dialog", &["Esc"]),
     ("End Task confirm", &["Delete"]),
 ];
@@ -158,7 +160,9 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         );
 
     let mut shortcuts_body = col().w_full().gap(8.0).child(
-        text("Window-wide shortcuts. Typing in a filter leaves digit, Space, /, and Delete alone.").font(FONT_UI).color(k.c.text_muted),
+        text("Window-wide shortcuts. Typing in a filter leaves digit, Space, /, ↑, ↓, Enter, and Delete alone.")
+            .font(FONT_UI)
+            .color(k.c.text_muted),
     );
     let mut shortcut_index = 0usize;
     for (position, section) in crate::visible_nav(cfg!(windows)).enumerate() {

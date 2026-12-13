@@ -303,6 +303,33 @@ impl State {
         later.or_else(|| rows.iter().take(index).rev().find(|p| !skip.contains(&p.pid)).map(|p| p.pid))
     }
 
+    /// Steps `selected_pid` one row in the capped visible Processes window (list or tree).
+    fn move_selected_process(&mut self, down: bool) {
+        let rows = self.visible_process_rows();
+        if rows.is_empty() {
+            return;
+        }
+        let pids: Vec<u32> = rows.iter().map(|p| p.pid).collect();
+        self.selected_pid = match self.selected_pid {
+            Some(pid) => match pids.iter().position(|&p| p == pid) {
+                Some(i) if down && i + 1 < pids.len() => Some(pids[i + 1]),
+                Some(i) if down => Some(pids[i]),
+                Some(i) if i > 0 => Some(pids[i - 1]),
+                Some(i) => Some(pids[i]),
+                None if down => Some(pids[0]),
+                None => pids.last().copied(),
+            },
+            None if down => Some(pids[0]),
+            None => pids.last().copied(),
+        };
+    }
+
+    fn open_process_inspector(&mut self) {
+        if self.selected_pid.is_some() {
+            self.inspector_open = true;
+        }
+    }
+
     pub fn request_end_selected_task(&mut self) {
         if self.selected_pid.is_some() {
             self.end_task_confirm = true;
@@ -448,6 +475,8 @@ impl State {
 /// - Ctrl/Cmd+K — focus search (always; switches to Processes when needed)
 /// - Space — pause / resume (skipped while typing)
 /// - Escape — close End Task dialog, else clear the filter when non-empty
+/// - Up / Down — move the Processes selection through the capped visible window (skipped while typing)
+/// - Enter — open the process inspector on Processes (skipped while typing)
 /// - Delete — open End Task confirm on Processes (skipped while typing)
 ///
 /// While the End Task dialog is open, Escape closes it and the other shortcuts
@@ -457,7 +486,7 @@ fn dialog_owns_shortcut(ev: &KeyEvent) -> bool {
         return true;
     }
     match &ev.key {
-        Key::Delete => true,
+        Key::Delete | Key::Up | Key::Down | Key::Enter => true,
         Key::Text(t) => matches!(t.as_str(), " " | "/" | "1" | "2" | "3" | "4" | "5" | "6" | "7"),
         _ => false,
     }
@@ -496,6 +525,18 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 return s.end_task_confirm;
             }
             false
+        }
+        Key::Up if !tx.text_focused() && s.section == 0 => {
+            s.move_selected_process(false);
+            true
+        }
+        Key::Down if !tx.text_focused() && s.section == 0 => {
+            s.move_selected_process(true);
+            true
+        }
+        Key::Enter if !tx.text_focused() && s.section == 0 => {
+            s.open_process_inspector();
+            true
         }
         Key::Text(t) if !tx.text_focused() => match t.as_str() {
             " " => {
@@ -639,7 +680,7 @@ mod tests {
 
     use super::*;
     use rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
-    use telemetry::{ProcessClass, ProcessRow, SysinfoInitError};
+    use telemetry::{PROCESS_TABLE_CAP, ProcessClass, ProcessRow, ProcessView, SysinfoInitError};
 
     fn runtime() -> Runtime<State> {
         // Same keymap as desktop (`App::on_key_capture` before focused fields). `State::default`
@@ -968,6 +1009,118 @@ mod tests {
     }
 
     #[test]
+    fn process_arrow_keys_move_selection_through_capped_window() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        let order: Vec<u32> = rt.state.visible_process_rows().iter().map(|p| p.pid).collect();
+        assert!(order.len() > 2);
+        let start = order[0];
+        rt.state.selected_pid = Some(start);
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.selected_pid, Some(order[1]));
+        press(&mut rt, Key::Up);
+        assert_eq!(rt.state.selected_pid, Some(start));
+        let last = *order.last().expect("last");
+        rt.state.selected_pid = Some(last);
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.selected_pid, Some(last), "Down at end does not wrap");
+        press(&mut rt, Key::Up);
+        assert_eq!(rt.state.selected_pid, Some(order[order.len() - 2]));
+    }
+
+    #[test]
+    fn process_arrow_keys_skip_collapsed_tree_children() {
+        let mut rt = runtime();
+        rt.state.process_view = ProcessView::Tree;
+        rt.state.collapsed_pids = vec![48210];
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        assert!(!rt.state.visible_process_rows().iter().any(|p| p.pid == 9901));
+        let before = rt.state.selected_pid;
+        press(&mut rt, Key::Down);
+        assert_ne!(rt.state.selected_pid, Some(9901));
+        assert_ne!(rt.state.selected_pid, before);
+    }
+
+    #[test]
+    fn process_arrow_keys_respect_single_row_filter() {
+        let mut rt = runtime();
+        rt.state.process_query.replace_text("48210");
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        assert_eq!(rt.state.visible_process_rows().len(), 1);
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.selected_pid, Some(48210));
+        press(&mut rt, Key::Up);
+        assert_eq!(rt.state.selected_pid, Some(48210));
+    }
+
+    #[test]
+    fn process_arrow_keys_stay_inside_table_cap() {
+        let mut rt = runtime();
+        let base = rt.state.sample.processes[0].clone();
+        let mut many = Vec::with_capacity(PROCESS_TABLE_CAP + 5);
+        for i in 0..PROCESS_TABLE_CAP + 5 {
+            let mut row = base.clone();
+            row.pid = 50_000 + i as u32;
+            row.name = format!("cap-{i}");
+            row.cmd = row.name.clone();
+            row.parent_pid = 0;
+            many.push(row);
+        }
+        rt.state.sample.processes = many;
+        rt.frame(0.0);
+        let visible = rt.state.visible_process_rows();
+        assert_eq!(visible.len(), PROCESS_TABLE_CAP);
+        let last_visible = visible.last().expect("last").pid;
+        let past_cap = 50_000 + PROCESS_TABLE_CAP as u32;
+        assert!(rt.state.sample.process(past_cap).is_some());
+        rt.state.selected_pid = Some(last_visible);
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.selected_pid, Some(last_visible));
+        assert_ne!(rt.state.selected_pid, Some(past_cap));
+    }
+
+    #[test]
+    fn process_enter_opens_inspector() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.state.inspector_open = false;
+        rt.frame(0.0);
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.inspector_open);
+    }
+
+    #[test]
+    fn process_row_keys_blocked_during_end_task_dialog() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.state.inspector_open = false;
+        rt.frame(0.0);
+        press(&mut rt, Key::Delete);
+        assert!(rt.state.end_task_confirm);
+        let pid = rt.state.selected_pid;
+        rt.update(|s, tx| {
+            assert!(on_key_capture(s, &KeyEvent { key: Key::Down, mods: Mods::default() }, tx));
+            assert!(on_key_capture(s, &KeyEvent { key: Key::Enter, mods: Mods::default() }, tx));
+        });
+        assert_eq!(rt.state.selected_pid, pid);
+        assert!(!rt.state.inspector_open);
+    }
+
+    #[test]
+    fn process_row_keys_only_on_processes_section() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        press(&mut rt, Key::Text("2".into()));
+        assert_eq!(rt.state.section, SECTION_PERFORMANCE);
+        let before = rt.state.selected_pid;
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.state.selected_pid, before);
+    }
+
+    #[test]
     fn shortcuts_skipped_while_text_focused() {
         let mut rt = runtime();
         rt.frame(0.0);
@@ -981,6 +1134,8 @@ mod tests {
             assert!(!on_key_capture(s, &KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() }, tx));
             assert!(!on_key_capture(s, &KeyEvent { key: Key::Delete, mods: Mods::default() }, tx));
             assert!(!on_key_capture(s, &KeyEvent { key: Key::Text("/".into()), mods: Mods::default() }, tx));
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Down, mods: Mods::default() }, tx));
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Enter, mods: Mods::default() }, tx));
         });
         assert_eq!(rt.state.section, 0);
         assert!(!rt.state.paused);
