@@ -16,10 +16,72 @@ use telemetry::{
 pub use view::view;
 
 pub const TITLE: &str = "Rektor";
-/// Sidebar sections: 0 Processes … 6 Settings (digits 1–7).
+/// Stable sidebar ids. Digits follow [`visible_nav`]: on Windows, 1–7 map onto these
+/// ids; elsewhere Startup Apps and Services are omitted and Settings is digit 5.
+pub const SECTION_PROCESSES: usize = 0;
+pub const SECTION_PERFORMANCE: usize = 1;
+pub const SECTION_GPU: usize = 2;
+pub const SECTION_NETWORK: usize = 3;
+pub const SECTION_STARTUP: usize = 4;
+pub const SECTION_SERVICES: usize = 5;
+pub const SECTION_SETTINGS: usize = 6;
+/// Full id space, including Windows-only sections.
 pub const SECTION_COUNT: usize = 7;
 const SAMPLE_WAKE: WakeKey = WakeKey::new(1);
 const SERVICE_TOAST_SECS: f64 = 4.0;
+
+/// One sidebar destination. `windows_only` sections are hidden when `cfg!(windows)` is false.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NavSection {
+    pub id: usize,
+    pub label: &'static str,
+    pub key: &'static str,
+    pub windows_only: bool,
+}
+
+pub const NAV_SECTIONS: &[NavSection] = &[
+    NavSection { id: SECTION_PROCESSES, label: "Processes", key: "nav-processes", windows_only: false },
+    NavSection { id: SECTION_PERFORMANCE, label: "Performance", key: "nav-performance", windows_only: false },
+    NavSection { id: SECTION_GPU, label: "GPU & NPU", key: "nav-gpu", windows_only: false },
+    NavSection { id: SECTION_NETWORK, label: "Network", key: "nav-network", windows_only: false },
+    NavSection { id: SECTION_STARTUP, label: "Startup Apps", key: "nav-startup", windows_only: true },
+    NavSection { id: SECTION_SERVICES, label: "Services", key: "nav-services", windows_only: true },
+    NavSection { id: SECTION_SETTINGS, label: "Settings", key: "nav-settings", windows_only: false },
+];
+
+/// Sidebar entries for this host. Order is the digit-key order (1 = first).
+pub fn visible_nav(windows: bool) -> impl Iterator<Item = &'static NavSection> {
+    NAV_SECTIONS.iter().filter(move |section| windows || !section.windows_only)
+}
+
+pub fn section_offered(id: usize, windows: bool) -> bool {
+    visible_nav(windows).any(|section| section.id == id)
+}
+
+/// Section to render. A Windows-only id on another host falls back to Settings.
+pub fn active_section(section: usize, windows: bool) -> usize {
+    if section_offered(section, windows) { section } else { SECTION_SETTINGS }
+}
+
+/// `b'1'..=b'7'` → section id, if that digit is in the visible sidebar.
+pub fn section_for_digit(windows: bool, digit: u8) -> Option<usize> {
+    let index = digit.wrapping_sub(b'1') as usize;
+    visible_nav(windows).nth(index).map(|section| section.id)
+}
+
+/// 0-based visible position → keycap label.
+pub fn digit_key(position: usize) -> &'static str {
+    match position {
+        0 => "1",
+        1 => "2",
+        2 => "3",
+        3 => "4",
+        4 => "5",
+        5 => "6",
+        6 => "7",
+        _ => "?",
+    }
+}
 
 /// Sections that show a toolbar search field (Processes, Network, Startup Apps, Services).
 pub fn section_has_search(section: usize) -> bool {
@@ -281,7 +343,8 @@ impl State {
 
 /// Window-wide keymap (`App::on_key_capture`): hears keys before focus.
 ///
-/// - `1`–`7` — jump to sidebar sections (skipped while a text field has focus)
+/// - `1`–`N` — jump to visible sidebar sections (skipped while a text field has focus).
+///   Windows offers 1–7; other hosts omit Startup Apps and Services, so Settings is 5.
 /// - `/` — focus search when the section has one (skipped while typing)
 /// - Ctrl/Cmd+K — focus search (always; switches to Processes when needed)
 /// - Space — pause / resume (skipped while typing)
@@ -325,15 +388,13 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     false
                 }
             }
-            "1" | "2" | "3" | "4" | "5" | "6" | "7" => {
-                let index = t.as_bytes()[0].wrapping_sub(b'1') as usize;
-                if index < SECTION_COUNT {
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" => match section_for_digit(cfg!(windows), t.as_bytes()[0]) {
+                Some(index) => {
                     s.section = index;
                     true
-                } else {
-                    false
                 }
-            }
+                None => false,
+            },
             _ => false,
         },
         _ => false,
@@ -611,13 +672,21 @@ mod tests {
     fn digit_keys_switch_sections() {
         let mut rt = runtime();
         rt.frame(0.0);
-        press(&mut rt, Key::Text("5".into()));
-        assert_eq!(rt.state.section, 4);
-        press(&mut rt, Key::Text("7".into()));
-        assert_eq!(rt.state.section, 6);
+        press(&mut rt, Key::Text("4".into()));
+        assert_eq!(rt.state.section, SECTION_NETWORK);
+        let settings_digit = if cfg!(windows) { "7" } else { "5" };
+        press(&mut rt, Key::Text(settings_digit.into()));
+        assert_eq!(rt.state.section, SECTION_SETTINGS);
         assert!(rt.find("settings-shortcuts").is_some());
+        if cfg!(windows) {
+            press(&mut rt, Key::Text("5".into()));
+            assert_eq!(rt.state.section, SECTION_STARTUP);
+        } else {
+            press(&mut rt, Key::Text("6".into()));
+            assert_eq!(rt.state.section, SECTION_SETTINGS, "digit 6 is not a section off Windows");
+        }
         press(&mut rt, Key::Text("1".into()));
-        assert_eq!(rt.state.section, 0);
+        assert_eq!(rt.state.section, SECTION_PROCESSES);
     }
 
     #[test]
@@ -684,18 +753,20 @@ mod tests {
         assert!(rt.find("net-sockets").is_some());
         assert_eq!(rt.state.socket_query.text, "2375");
 
-        press(&mut rt, Key::Text("5".into()));
-        assert_eq!(rt.state.section, 4);
-        assert_eq!(rt.state.process_query.text, "48210");
-        assert!(rt.find("search-startup").is_some());
-        assert!(rt.find("startup-hkcu-run:Docker Desktop").is_some());
-        assert!(rt.find("startup-startup-folder:Notion").is_none());
+        if cfg!(windows) {
+            press(&mut rt, Key::Text("5".into()));
+            assert_eq!(rt.state.section, SECTION_STARTUP);
+            assert_eq!(rt.state.process_query.text, "48210");
+            assert!(rt.find("search-startup").is_some());
+            assert!(rt.find("startup-hkcu-run:Docker Desktop").is_some());
+            assert!(rt.find("startup-startup-folder:Notion").is_none());
 
-        press(&mut rt, Key::Text("6".into()));
-        assert_eq!(rt.state.section, 5);
-        assert!(rt.find("search-services").is_some());
-        assert!(rt.find("service-Spooler").is_some());
-        assert!(rt.find("service-Fax").is_none());
+            press(&mut rt, Key::Text("6".into()));
+            assert_eq!(rt.state.section, SECTION_SERVICES);
+            assert!(rt.find("search-services").is_some());
+            assert!(rt.find("service-Spooler").is_some());
+            assert!(rt.find("service-Fax").is_none());
+        }
 
         press(&mut rt, Key::Text("1".into()));
         assert_eq!(rt.state.section, 0);
@@ -868,6 +939,62 @@ mod tests {
     }
 
     #[test]
+    fn windows_only_sections_follow_cfg() {
+        let windows: Vec<_> = visible_nav(true).map(|section| section.id).collect();
+        assert_eq!(
+            windows,
+            vec![SECTION_PROCESSES, SECTION_PERFORMANCE, SECTION_GPU, SECTION_NETWORK, SECTION_STARTUP, SECTION_SERVICES, SECTION_SETTINGS,]
+        );
+        let portable: Vec<_> = visible_nav(false).map(|section| (section.id, section.key)).collect();
+        assert_eq!(
+            portable,
+            vec![
+                (SECTION_PROCESSES, "nav-processes"),
+                (SECTION_PERFORMANCE, "nav-performance"),
+                (SECTION_GPU, "nav-gpu"),
+                (SECTION_NETWORK, "nav-network"),
+                (SECTION_SETTINGS, "nav-settings"),
+            ]
+        );
+        assert!(section_offered(SECTION_STARTUP, true));
+        assert!(!section_offered(SECTION_STARTUP, false));
+        assert!(!section_offered(SECTION_SERVICES, false));
+        assert_eq!(section_for_digit(true, b'5'), Some(SECTION_STARTUP));
+        assert_eq!(section_for_digit(true, b'6'), Some(SECTION_SERVICES));
+        assert_eq!(section_for_digit(true, b'7'), Some(SECTION_SETTINGS));
+        assert_eq!(section_for_digit(false, b'5'), Some(SECTION_SETTINGS));
+        assert_eq!(section_for_digit(false, b'6'), None);
+        assert_eq!(section_for_digit(false, b'7'), None);
+        assert_eq!(active_section(SECTION_STARTUP, false), SECTION_SETTINGS);
+        assert_eq!(active_section(SECTION_SERVICES, false), SECTION_SETTINGS);
+        assert_eq!(active_section(SECTION_NETWORK, false), SECTION_NETWORK);
+        assert_eq!(digit_key(4), "5");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn portable_shell_omits_startup_and_services() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("nav-startup").is_none());
+        assert!(rt.find("nav-services").is_none());
+        assert!(rt.find("nav-settings").is_some());
+        press(&mut rt, Key::Text("5".into()));
+        assert_eq!(rt.state.section, SECTION_SETTINGS);
+        assert!(rt.find("settings-shortcuts").is_some());
+        assert!(rt.find("startup-table").is_none());
+        rt.state.section = SECTION_STARTUP;
+        rt.frame(0.0);
+        assert!(rt.find("startup-table").is_none());
+        assert!(rt.find("settings-sampling").is_some());
+        rt.state.section = SECTION_SERVICES;
+        rt.frame(0.0);
+        assert!(rt.find("services-table").is_none());
+        assert!(rt.find("settings-sampling").is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn startup_section_keys_exist() {
         let mut rt = runtime();
         rt.state.section = 4;
@@ -903,6 +1030,7 @@ mod tests {
         assert_eq!(rt.state.sample.process_gpu_provenance, telemetry::Provenance::Measured);
     }
 
+    #[cfg(windows)]
     #[test]
     fn startup_enabled_chip_filters_rows() {
         let mut rt = runtime();
@@ -917,6 +1045,7 @@ mod tests {
         assert!(rt.find("startup-startup-folder:Notion").is_none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn startup_header_sort_toggles_column_and_direction() {
         let mut rt = runtime();
@@ -938,6 +1067,7 @@ mod tests {
         assert_eq!(rt.state.startup_sort_dir, SortDir::Asc);
     }
 
+    #[cfg(windows)]
     #[test]
     fn services_section_keys_exist() {
         let mut rt = runtime();
@@ -956,6 +1086,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn service_header_sort_toggles_column_and_direction() {
         let mut rt = runtime();
@@ -976,6 +1107,7 @@ mod tests {
         assert_eq!(rt.state.service_sort_dir, SortDir::Asc);
     }
 
+    #[cfg(windows)]
     #[test]
     fn service_query_matches_description() {
         let mut rt = runtime();
@@ -988,6 +1120,7 @@ mod tests {
         assert!(!spooler.description.is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     fn services_stopped_chip_filters_rows() {
         let mut rt = runtime();
@@ -1002,6 +1135,7 @@ mod tests {
         assert!(rt.find("service-Spooler").is_none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn service_start_stop_enable_actions() {
         use telemetry::{ServiceStartType, ServiceStatus};
@@ -1041,6 +1175,7 @@ mod tests {
         assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Enabled")));
     }
 
+    #[cfg(windows)]
     #[test]
     fn service_action_failure_shows_error_toast_without_mutating() {
         use telemetry::ServiceStatus;
@@ -1065,6 +1200,7 @@ mod tests {
         assert!(rt.find("service-toast").is_some());
     }
 
+    #[cfg(windows)]
     #[test]
     fn service_toast_auto_dismisses_on_poll() {
         let mut rt = runtime();

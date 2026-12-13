@@ -9,7 +9,6 @@
 
 ## Next
 
-- [ ] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
 - [ ] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
 - [ ] Virtualize long tables with rune-kit sortable::virtual_rows after measuring frame cost on a 500+ process host
 - [ ] Refresh the Rune pin across rune / rune-kit / rune-theme-opencode and every [patch.crates-io] entry together; verify with rune check --pins-only
@@ -27,6 +26,7 @@
 
 ## Done
 
+- [x] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
 - [x] Graceful telemetry fallback: `SysinfoSource::try_new` returns an error instead of panicking; `LiveSource::sysinfo` keeps MockSource and shows a Sample data badge
 - [x] Persist Settings (sample interval, paused) to a user config file with load/save tests and malformed-file fallback
 - [x] Copy processes as TSV via Tx::copy (capped visible rows, normalized cmd)
