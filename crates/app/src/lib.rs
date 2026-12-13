@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
-    ClassFilter, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SocketSortColumn,
-    SortColumn, SortDir, StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree, subtree_pids,
+    ClassFilter, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SocketSortColumn, SortColumn,
+    SortDir, StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree, subtree_pids,
 };
 
 pub use view::view;

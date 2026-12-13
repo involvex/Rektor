@@ -140,12 +140,7 @@ pub fn filter_sockets<'a>(sockets: &'a [SocketRow], query: &str) -> Vec<&'a Sock
 }
 
 /// Filter + sort for the Network socket table. Pure; does not mutate `sockets`.
-pub fn visible_sockets<'a>(
-    sockets: &'a [SocketRow],
-    query: &str,
-    sort: SocketSortColumn,
-    dir: crate::SortDir,
-) -> Vec<&'a SocketRow> {
+pub fn visible_sockets<'a>(sockets: &'a [SocketRow], query: &str, sort: SocketSortColumn, dir: crate::SortDir) -> Vec<&'a SocketRow> {
     let mut out = filter_sockets(sockets, query);
     out.sort_by(|a, b| {
         let ord = match sort {
