@@ -241,6 +241,8 @@ pub fn process_table(s: &State, k: &Kit) -> El {
         .key("process-table")
         .role(if s.process_view == ProcessView::Tree { "tree" } else { "table" })
         .label("Processes")
+        .help("Sortable process list; use arrow keys to move the selection")
+        .help_keys(["↑", "↓"])
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)

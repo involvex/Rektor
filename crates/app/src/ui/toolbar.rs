@@ -182,7 +182,8 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .on_press(|s: &mut State| s.inspector_open = !s.inspector_open)
         .build(k)
         .key("toggle-inspector")
-        .help(if s.inspector_open { "Hide the process inspector" } else { "Show the process inspector" });
+        .help(if s.inspector_open { "Hide the process inspector" } else { "Show the process inspector" })
+        .help_keys(["Enter"]);
 
     let copy = Button::new("Copy TSV")
         .variant(ButtonVariant::Ghost)

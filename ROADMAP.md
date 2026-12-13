@@ -1,8 +1,6 @@
 # Roadmap
 
 ## Now (v0.1.5)
-
-- [ ] Keyboard row navigation — Up/Down move the Processes selection through the same capped window used by Copy TSV / End Task, including Tree view (skip collapsed descendants). Enter opens the inspector, Delete keeps its current behavior
 - [ ] Service Restart on the selected service (stop → start, or start when stopped) through the existing SCM seam; reuse `ServiceActionOutcome` and the service Toast
 - [ ] Service startup type as Manual / Automatic / Disabled instead of Enable-only — generalize `services::set_enabled` to `set_start_type`, keep `enable_service` as a thin wrapper so existing callers/tests stay valid
 - [ ] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge rather than silently showing an empty table
@@ -46,6 +44,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Keyboard row navigation — Up/Down move the Processes selection through the same capped window used by Copy TSV / End Task, including Tree view (skip collapsed descendants). Enter opens the inspector, Delete keeps its current behavior
 - [x] Sortable Network socket table — pure `SocketSortColumn` + `visible_sockets` helper in telemetry, clickable headers in `ui/network.rs`, headless tests. Same UX as the Processes table; filter query still applies first
 - [x] Cut v0.1.4 — host Disk on Performance, per-process Disk column, Always on top Settings toggle, toolbar polish, SHARE.md retitled for the cut; workspace version bump via `scripts/bump-version.*`
 - [x] Always on top setting (Rune `WindowHandle::set_always_on_top`), persisted with sample interval / pause. Tray / taskbar / global hotkey stay Later spikes
