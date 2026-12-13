@@ -34,7 +34,8 @@
 - On Rune `80faa677`, use `.padding(n)` (not `.p(n)`) and `.grow(1.0)` (not `.grow()`); view takes `Cx<State>`.
 - Lib crate is `rektor` (`[lib] name = "rektor"`); desktop calls `rektor::desktop_spec()`.
 - Prefer `%USERPROFILE%\.cargo\bin\rune.exe` if the Bun-global `rune` fails (`core-js` missing).
-- `End Task` opens a rune-kit confirm Dialog (toolbar + inspector); Escape / Cancel dismisses. Confirm ends the task and selects the next visible table row. `MockSource` only drops rows; `SysinfoSource` calls `process.kill()`.
+- `End Task` opens a rune-kit confirm Dialog (toolbar + inspector); Escape / Cancel dismisses. Confirm ends the task and selects the next visible table row. `MockSource` only drops rows; `SysinfoSource` calls `process.kill()`. When the selection has children, the dialog also offers End tree (children first, then the parent).
+- Processes toolbar List / Tree: List is the flat sort. Tree nests by `parent_pid`, keeps ancestors of a filter match, and collapses on the row twisty. Copy as TSV and End Task next-row follow that same capped window.
 - GPU comes from `sysinfo::Gpus`. Per-process GPU uses Windows PDH `\GPU Engine(*)\Utilization Percentage`.
 - Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
 - Provenance badges (`Measured` / `Estimated` / `Unavailable`) tag per-process network (Estats vs share), GPU (PDH / warm-up), and startup impact (WDI vs NotMeasured).

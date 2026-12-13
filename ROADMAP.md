@@ -16,10 +16,9 @@
 
 ## Later
 
-Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model. `parent_pid` is already sampled and unused as a tree.
+Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
 - If a live refresh fails after startup, keep the last good sample and show the same Sample data badge
-- Process tree beside the flat list, built from `parent_pid` (list stays the default). End Task can offer “end this process and its children” through the existing confirm dialog; Mock drops the subtree, live Windows kills it
 - Set priority on the selected process (Windows `SetPriorityClass`; Mock records it) with the same toast pattern as service actions. Efficiency mode (EcoQoS) waits until priority works
 - Host disk bytes/sec on Performance, plus a per-process disk column with a Measured / Unavailable badge. Use `sysinfo` disk counters where they exist
 - Startup enable/disable for a Run-key or Startup-folder entry (Windows-only, service-action outcome and toast). No delete in the first cut. After that: service Restart, and Manual / Automatic / Disabled instead of Enable-only-sets-Automatic
@@ -41,6 +40,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Process tree beside the flat list, built from `parent_pid` (list stays the default). End Task offers “End tree” through the existing confirm dialog; Mock drops the subtree, live Windows kills children first
 - [x] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
 - [x] Graceful telemetry fallback: `SysinfoSource::try_new` returns an error instead of panicking; `LiveSource::sysinfo` keeps MockSource and shows a Sample data badge
 - [x] Persist Settings (sample interval, paused) to a user config file with load/save tests and malformed-file fallback

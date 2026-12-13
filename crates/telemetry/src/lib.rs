@@ -221,10 +221,28 @@ impl SortDir {
     }
 }
 
+/// Processes table shape. List is the flat sort; Tree nests rows by `parent_pid`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ProcessView {
+    #[default]
+    List,
+    Tree,
+}
+
+/// One flattened tree row. `depth` is 0 for roots.
+#[derive(Clone, Copy, Debug)]
+pub struct TreeRow<'a> {
+    pub process: &'a ProcessRow,
+    pub depth: u16,
+    pub has_children: bool,
+}
+
 /// Provider of host + process samples.
 pub trait TelemetrySource {
     fn sample(&mut self, dt_secs: f32) -> HostSample;
     fn end_task(&mut self, pid: u32);
+    /// Ends every pid, in order. Callers pass children before the parent.
+    fn end_tasks(&mut self, pids: &[u32]);
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn stop_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome;
@@ -293,9 +311,13 @@ impl TelemetrySource for LiveSource {
     }
 
     fn end_task(&mut self, pid: u32) {
+        self.end_tasks(&[pid]);
+    }
+
+    fn end_tasks(&mut self, pids: &[u32]) {
         match self {
-            Self::Mock(s) | Self::Fallback { source: s, .. } => s.end_task(pid),
-            Self::Sysinfo(s) => s.end_task(pid),
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.end_tasks(pids),
+            Self::Sysinfo(s) => s.end_tasks(pids),
         }
     }
 
@@ -456,7 +478,14 @@ impl TelemetrySource for MockSource {
     }
 
     fn end_task(&mut self, pid: u32) {
-        self.processes.retain(|p| p.pid != pid);
+        self.end_tasks(&[pid]);
+    }
+
+    fn end_tasks(&mut self, pids: &[u32]) {
+        if pids.is_empty() {
+            return;
+        }
+        self.processes.retain(|p| !pids.contains(&p.pid));
     }
 
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome {
@@ -687,38 +716,213 @@ fn seed_processes() -> Vec<ProcessRow> {
     ]
 }
 
+fn row_matches(p: &ProcessRow, query: &str, filter: ClassFilter) -> bool {
+    let class_ok = match filter {
+        ClassFilter::All => true,
+        ClassFilter::Only(c) => p.class == c,
+    };
+    if !class_ok {
+        return false;
+    }
+    if query.is_empty() {
+        return true;
+    }
+    p.name.to_ascii_lowercase().contains(query) || p.cmd.to_ascii_lowercase().contains(query) || p.pid.to_string().contains(query)
+}
+
+fn process_ord(a: &ProcessRow, b: &ProcessRow, sort: SortColumn, dir: SortDir) -> std::cmp::Ordering {
+    let ord = match sort {
+        SortColumn::Name => a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()),
+        SortColumn::Pid => a.pid.cmp(&b.pid),
+        SortColumn::Cpu => a.cpu.partial_cmp(&b.cpu).unwrap_or(std::cmp::Ordering::Equal),
+        SortColumn::Ram => a.ram_bytes.cmp(&b.ram_bytes),
+        SortColumn::Gpu => a.gpu.partial_cmp(&b.gpu).unwrap_or(std::cmp::Ordering::Equal),
+        SortColumn::Network => a.network_bps.cmp(&b.network_bps),
+        SortColumn::Cmd => a.cmd.to_ascii_lowercase().cmp(&b.cmd.to_ascii_lowercase()),
+    };
+    match dir {
+        SortDir::Asc => ord,
+        SortDir::Desc => ord.reverse(),
+    }
+}
+
+/// First index of each pid. Later duplicates are ignored by the tree walk.
+fn pid_index(rows: &[ProcessRow]) -> std::collections::HashMap<u32, usize> {
+    let mut by_pid = std::collections::HashMap::with_capacity(rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        by_pid.entry(row.pid).or_insert(i);
+    }
+    by_pid
+}
+
+/// Children keyed by parent pid. A row is a child only when its parent exists
+/// in `by_pid` and is not itself. Cycles are broken by the caller.
+fn child_pids(rows: &[ProcessRow], by_pid: &std::collections::HashMap<u32, usize>) -> std::collections::HashMap<u32, Vec<u32>> {
+    let mut children: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for row in rows {
+        if row.parent_pid == 0 || row.parent_pid == row.pid {
+            continue;
+        }
+        if by_pid.contains_key(&row.parent_pid) && by_pid.contains_key(&row.pid) {
+            children.entry(row.parent_pid).or_default().push(row.pid);
+        }
+    }
+    children
+}
+
+/// Pids to end for `root`, children before the parent. Empty when `root` is absent.
+///
+/// Each pid is emitted once. A parent cycle does not loop.
+pub fn subtree_pids(rows: &[ProcessRow], root: u32) -> Vec<u32> {
+    let by_pid = pid_index(rows);
+    if !by_pid.contains_key(&root) {
+        return Vec::new();
+    }
+    let children = child_pids(rows, &by_pid);
+    let mut out = Vec::new();
+    let mut stack = vec![(root, false)];
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(root);
+    while let Some((pid, children_done)) = stack.pop() {
+        if children_done {
+            out.push(pid);
+            continue;
+        }
+        stack.push((pid, true));
+        if let Some(kids) = children.get(&pid) {
+            for &kid in kids.iter().rev() {
+                if seen.insert(kid) {
+                    stack.push((kid, false));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Filter + sort for the Processes table. Pure; does not mutate `rows`.
 pub fn visible_rows<'a>(rows: &'a [ProcessRow], query: &str, filter: ClassFilter, sort: SortColumn, dir: SortDir) -> Vec<&'a ProcessRow> {
     let q = query.trim().to_ascii_lowercase();
-    let mut out: Vec<&ProcessRow> = rows
-        .iter()
-        .filter(|p| match filter {
-            ClassFilter::All => true,
-            ClassFilter::Only(c) => p.class == c,
-        })
-        .filter(|p| {
-            if q.is_empty() {
-                return true;
+    let mut out: Vec<&ProcessRow> = rows.iter().filter(|p| row_matches(p, &q, filter)).collect();
+    out.sort_by(|a, b| process_ord(a, b, sort, dir));
+    out
+}
+
+/// Flatten a parent/child tree.
+///
+/// A row that fails the query or class filter stays visible when one of its
+/// descendants matches, so the branch does not detach. Siblings use the same
+/// sort as [`visible_rows`]. `collapsed` hides descendants but keeps the parent.
+/// Cycles and missing parents become roots. Duplicate pids keep the first row.
+pub fn visible_tree<'a>(
+    rows: &'a [ProcessRow],
+    query: &str,
+    filter: ClassFilter,
+    sort: SortColumn,
+    dir: SortDir,
+    collapsed: &[u32],
+) -> Vec<TreeRow<'a>> {
+    let q = query.trim().to_ascii_lowercase();
+    let by_pid = pid_index(rows);
+    let mut included: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    for row in rows {
+        if !row_matches(row, &q, filter) || !by_pid.contains_key(&row.pid) {
+            continue;
+        }
+        let mut cursor = row.pid;
+        let mut guard = std::collections::HashSet::new();
+        loop {
+            if !guard.insert(cursor) {
+                break;
             }
-            p.name.to_ascii_lowercase().contains(&q) || p.cmd.to_ascii_lowercase().contains(&q) || p.pid.to_string().contains(&q)
+            included.insert(cursor);
+            let Some(parent) = by_pid.get(&cursor).and_then(|&i| rows.get(i)).map(|p| p.parent_pid) else {
+                break;
+            };
+            if parent == 0 || parent == cursor || !by_pid.contains_key(&parent) {
+                break;
+            }
+            cursor = parent;
+        }
+    }
+
+    let children = child_pids(rows, &by_pid);
+    let mut kids_of = std::collections::HashMap::<u32, Vec<u32>>::new();
+    for (&parent, kids) in &children {
+        if !included.contains(&parent) {
+            continue;
+        }
+        let mut kept: Vec<u32> = kids.iter().copied().filter(|pid| included.contains(pid)).collect();
+        kept.sort_by(|&a, &b| {
+            let left = &rows[by_pid[&a]];
+            let right = &rows[by_pid[&b]];
+            process_ord(left, right, sort, dir)
+        });
+        kept.dedup();
+        if !kept.is_empty() {
+            kids_of.insert(parent, kept);
+        }
+    }
+
+    let mut roots: Vec<u32> = included
+        .iter()
+        .copied()
+        .filter(|&pid| {
+            let parent = rows[by_pid[&pid]].parent_pid;
+            parent == 0 || parent == pid || !included.contains(&parent)
         })
         .collect();
-
-    out.sort_by(|a, b| {
-        let ord = match sort {
-            SortColumn::Name => a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()),
-            SortColumn::Pid => a.pid.cmp(&b.pid),
-            SortColumn::Cpu => a.cpu.partial_cmp(&b.cpu).unwrap_or(std::cmp::Ordering::Equal),
-            SortColumn::Ram => a.ram_bytes.cmp(&b.ram_bytes),
-            SortColumn::Gpu => a.gpu.partial_cmp(&b.gpu).unwrap_or(std::cmp::Ordering::Equal),
-            SortColumn::Network => a.network_bps.cmp(&b.network_bps),
-            SortColumn::Cmd => a.cmd.to_ascii_lowercase().cmp(&b.cmd.to_ascii_lowercase()),
-        };
-        match dir {
-            SortDir::Asc => ord,
-            SortDir::Desc => ord.reverse(),
+    // A parent cycle has no node with a missing parent. Elect the lowest pid
+    // in each leftover component so the walk still terminates.
+    let mut reachable = std::collections::HashSet::new();
+    let mut mark = roots.clone();
+    while let Some(pid) = mark.pop() {
+        if !reachable.insert(pid) {
+            continue;
         }
-    });
+        if let Some(kids) = kids_of.get(&pid) {
+            mark.extend(kids.iter().copied());
+        }
+    }
+    let mut leftover: Vec<u32> = included.iter().copied().filter(|pid| !reachable.contains(pid)).collect();
+    while !leftover.is_empty() {
+        let start = leftover.iter().copied().min().unwrap_or(0);
+        roots.push(start);
+        let mut mark = vec![start];
+        while let Some(pid) = mark.pop() {
+            if !reachable.insert(pid) {
+                continue;
+            }
+            if let Some(kids) = kids_of.get(&pid) {
+                mark.extend(kids.iter().copied());
+            }
+        }
+        leftover.retain(|pid| !reachable.contains(pid));
+    }
+    roots.sort_by(|&a, &b| process_ord(&rows[by_pid[&a]], &rows[by_pid[&b]], sort, dir));
+    roots.dedup();
+
+    let collapsed: std::collections::HashSet<u32> = collapsed.iter().copied().collect();
+    let mut out = Vec::new();
+    let mut stack: Vec<(u32, u16)> = roots.into_iter().rev().map(|pid| (pid, 0u16)).collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some((pid, depth)) = stack.pop() {
+        if !seen.insert(pid) {
+            continue;
+        }
+        let Some(&index) = by_pid.get(&pid) else {
+            continue;
+        };
+        let kids = kids_of.get(&pid).map(Vec::as_slice).unwrap_or(&[]);
+        out.push(TreeRow { process: &rows[index], depth, has_children: !kids.is_empty() });
+        if collapsed.contains(&pid) {
+            continue;
+        }
+        let next_depth = depth.saturating_add(1);
+        for &kid in kids.iter().rev() {
+            stack.push((kid, next_depth));
+        }
+    }
     out
 }
 
@@ -733,6 +937,23 @@ pub fn capped_visible_rows<'a>(
     dir: SortDir,
 ) -> (Vec<&'a ProcessRow>, usize) {
     let all = visible_rows(rows, query, filter, sort, dir);
+    let total = all.len();
+    let shown = if total > PROCESS_TABLE_CAP { all.into_iter().take(PROCESS_TABLE_CAP).collect() } else { all };
+    (shown, total)
+}
+
+/// [`visible_tree`], then keep at most [`PROCESS_TABLE_CAP`] flattened rows.
+///
+/// `total` counts rows after collapse, before the cap, matching the list footer.
+pub fn capped_visible_tree<'a>(
+    rows: &'a [ProcessRow],
+    query: &str,
+    filter: ClassFilter,
+    sort: SortColumn,
+    dir: SortDir,
+    collapsed: &[u32],
+) -> (Vec<TreeRow<'a>>, usize) {
+    let all = visible_tree(rows, query, filter, sort, dir, collapsed);
     let total = all.len();
     let shown = if total > PROCESS_TABLE_CAP { all.into_iter().take(PROCESS_TABLE_CAP).collect() } else { all };
     (shown, total)
@@ -971,5 +1192,81 @@ mod tests {
         let sample = MockSource::new().peek();
         assert!(!sample.sockets.is_empty());
         assert!(sample.sockets.iter().any(|s| s.pid == 48210));
+    }
+
+    fn row_at(pid: u32, parent: u32, name: &str, class: ProcessClass) -> ProcessRow {
+        let mut row = seed_processes().into_iter().next().expect("seed");
+        row.pid = pid;
+        row.parent_pid = parent;
+        row.name = name.into();
+        row.class = class;
+        row.cmd = name.into();
+        row
+    }
+
+    #[test]
+    fn tree_nests_cargo_under_cursor_and_keeps_ancestors_on_search() {
+        let rows = seed_processes();
+        let tree = visible_tree(&rows, "", ClassFilter::All, SortColumn::Name, SortDir::Asc, &[]);
+        let cursor = tree.iter().find(|r| r.process.pid == 48210).expect("cursor");
+        let cargo = tree.iter().find(|r| r.process.pid == 9901).expect("cargo");
+        assert_eq!(cursor.depth, 0);
+        assert!(cursor.has_children);
+        assert_eq!(cargo.depth, 1);
+        assert!(!cargo.has_children);
+        let cursor_at = tree.iter().position(|r| r.process.pid == 48210).expect("cursor idx");
+        let cargo_at = tree.iter().position(|r| r.process.pid == 9901).expect("cargo idx");
+        assert!(cursor_at < cargo_at);
+
+        let found = visible_tree(&rows, "cargo", ClassFilter::All, SortColumn::Name, SortDir::Asc, &[]);
+        let pids: Vec<u32> = found.iter().map(|r| r.process.pid).collect();
+        assert_eq!(pids, vec![48210, 9901]);
+
+        let collapsed = visible_tree(&rows, "", ClassFilter::All, SortColumn::Name, SortDir::Asc, &[48210]);
+        assert!(collapsed.iter().all(|r| r.process.pid != 9901));
+        assert!(collapsed.iter().any(|r| r.process.pid == 48210 && r.has_children));
+    }
+
+    #[test]
+    fn tree_keeps_parent_that_fails_the_class_filter() {
+        let rows = vec![row_at(1, 0, "init", ProcessClass::System), row_at(2, 1, "worker", ProcessClass::Background)];
+        let tree = visible_tree(&rows, "", ClassFilter::Only(ProcessClass::Background), SortColumn::Pid, SortDir::Asc, &[]);
+        let pids: Vec<u32> = tree.iter().map(|r| r.process.pid).collect();
+        assert_eq!(pids, vec![1, 2]);
+        assert_eq!(tree[1].depth, 1);
+    }
+
+    #[test]
+    fn tree_cycle_emits_each_pid_once() {
+        let rows = vec![row_at(2, 1, "b", ProcessClass::App), row_at(1, 2, "a", ProcessClass::App)];
+        let tree = visible_tree(&rows, "", ClassFilter::All, SortColumn::Pid, SortDir::Asc, &[]);
+        let pids: Vec<u32> = tree.iter().map(|r| r.process.pid).collect();
+        assert_eq!(pids, vec![1, 2]);
+        assert_eq!(subtree_pids(&rows, 1), vec![2, 1]);
+    }
+
+    #[test]
+    fn subtree_end_removes_parent_and_child_on_mock() {
+        let mut src = MockSource::new();
+        let pids = subtree_pids(&src.peek().processes, 48210);
+        assert_eq!(pids, vec![9901, 48210]);
+        src.end_tasks(&pids);
+        let sample = src.peek();
+        assert!(sample.process(48210).is_none());
+        assert!(sample.process(9901).is_none());
+        assert!(sample.process(3340).is_some());
+    }
+
+    #[test]
+    fn capped_visible_tree_stops_at_cap() {
+        let mut rows = Vec::new();
+        rows.push(row_at(1, 0, "root", ProcessClass::App));
+        for i in 0..PROCESS_TABLE_CAP {
+            rows.push(row_at(10 + i as u32, 1, "child", ProcessClass::App));
+        }
+        let (shown, total) = capped_visible_tree(&rows, "", ClassFilter::All, SortColumn::Pid, SortDir::Asc, &[]);
+        assert_eq!(total, PROCESS_TABLE_CAP + 1);
+        assert_eq!(shown.len(), PROCESS_TABLE_CAP);
+        assert_eq!(shown[0].process.pid, 1);
     }
 }

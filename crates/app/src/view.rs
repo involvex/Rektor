@@ -120,26 +120,36 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(hairline)
         .child(body);
 
+    let subtree_len = s.selected_pid.map(|pid| telemetry::subtree_pids(&s.sample.processes, pid).len()).unwrap_or(0);
+    let child_count = subtree_len.saturating_sub(1);
     let description = s
         .selected_pid
         .and_then(|pid| s.sample.process(pid).map(|p| format!("End \"{}\" (PID {pid})? This cannot be undone.", p.name)))
         .unwrap_or_else(|| "End the selected process? This cannot be undone.".into());
-    let footer = row()
-        .gap(8.0)
-        .child(
-            Button::new("Cancel")
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut State| s.cancel_end_task())
-                .build(k)
-                .key("end-task-cancel"),
-        )
-        .child(
-            Button::new("End Task")
+    let description = if child_count > 0 {
+        format!("{description} End tree also ends {child_count} child process{}.", if child_count == 1 { "" } else { "es" })
+    } else {
+        description
+    };
+    let mut footer = row().gap(8.0).child(
+        Button::new("Cancel").variant(ButtonVariant::Ghost).on_press(|s: &mut State| s.cancel_end_task()).build(k).key("end-task-cancel"),
+    );
+    if child_count > 0 {
+        footer = footer.child(
+            Button::new("End tree")
                 .variant(ButtonVariant::Danger)
-                .on_press(|s: &mut State| s.end_selected_task())
+                .on_press(|s: &mut State| s.end_selected_tree())
                 .build(k)
-                .key("end-task-confirm"),
+                .key("end-task-tree"),
         );
+    }
+    let footer = footer.child(
+        Button::new("End Task")
+            .variant(ButtonVariant::Danger)
+            .on_press(|s: &mut State| s.end_selected_task())
+            .build(k)
+            .key("end-task-confirm"),
+    );
     Dialog::new("end-task-dialog", "End Task")
         .description(description)
         .open(s.end_task_confirm)

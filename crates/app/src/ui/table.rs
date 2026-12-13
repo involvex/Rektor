@@ -2,7 +2,7 @@
 
 use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{SortColumn, capped_visible_rows, format_bytes, format_pct, format_rate};
+use telemetry::{ProcessView, SortColumn, capped_visible_rows, capped_visible_tree, format_bytes, format_pct, format_rate};
 
 use crate::State;
 
@@ -82,8 +82,49 @@ fn header_row(s: &State, k: &Kit) -> El {
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
 }
 
+fn name_cell(k: &Kit, s: &State, pid: u32, name: &str, depth: u16, has_children: bool) -> El {
+    if s.process_view != ProcessView::Tree {
+        return row().w(COL_NAME).h_full().px(8.0).center_y().child(text(name).font(FONT_UI).color(k.c.text_base).truncate());
+    }
+    let indent = (depth.min(6) as f32) * 10.0;
+    let expanded = !s.collapsed_pids.contains(&pid);
+    let marker = if !has_children {
+        el().w(14.0)
+    } else {
+        row()
+            .key(format!("tree-toggle-{pid}"))
+            .w(14.0)
+            .h_full()
+            .center_y()
+            .on_press(move |st: &mut State| st.toggle_collapsed(pid))
+            .help(if expanded { "Collapse child processes" } else { "Expand child processes" })
+            .child(text(if expanded { "▾" } else { "▸" }).font(FONT_LABEL).color(k.c.text_muted))
+    };
+    row()
+        .w(COL_NAME)
+        .h_full()
+        .px(8.0)
+        .gap(2.0)
+        .center_y()
+        .child(el().w(indent))
+        .child(marker)
+        .child(text(name).font(FONT_UI).color(k.c.text_base).truncate())
+}
+
 #[allow(clippy::too_many_arguments)]
-fn process_row(k: &Kit, s: &State, pid: u32, name: &str, cpu: f32, ram: u64, gpu: f32, net: u64, cmd: &str) -> El {
+fn process_row(
+    k: &Kit,
+    s: &State,
+    pid: u32,
+    name: &str,
+    cpu: f32,
+    ram: u64,
+    gpu: f32,
+    net: u64,
+    cmd: &str,
+    depth: u16,
+    has_children: bool,
+) -> El {
     let selected = s.selected_pid == Some(pid);
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     col()
@@ -98,7 +139,7 @@ fn process_row(k: &Kit, s: &State, pid: u32, name: &str, cpu: f32, ram: u64, gpu
                     st.selected_pid = Some(pid);
                     st.inspector_open = true;
                 })
-                .child(row().w(COL_NAME).h_full().px(8.0).center_y().child(text(name).font(FONT_UI).color(k.c.text_base).truncate()))
+                .child(name_cell(k, s, pid, name, depth, has_children))
                 .child(row().w(COL_PID).h_full().px(8.0).center_y().child(text(format!("{pid}")).font(FONT_MONO).color(k.c.text_muted)))
                 .child(row().w(COL_CPU).h_full().px(8.0).center_y().child(text(format_pct(cpu)).font(FONT_MONO).color(k.c.text_base)))
                 .child(row().w(COL_RAM).h_full().px(8.0).center_y().child(text(format_bytes(ram)).font(FONT_MONO).color(k.c.text_base)))
@@ -119,12 +160,24 @@ fn process_row(k: &Kit, s: &State, pid: u32, name: &str, cpu: f32, ram: u64, gpu
 }
 
 pub fn process_table(s: &State, k: &Kit) -> El {
-    let (rows, total) = capped_visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
+    let (rows, total) = match s.process_view {
+        ProcessView::List => {
+            let (flat, total) = capped_visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
+            let rows = flat.into_iter().map(|p| (p, 0u16, false)).collect::<Vec<_>>();
+            (rows, total)
+        }
+        ProcessView::Tree => {
+            let (tree, total) =
+                capped_visible_tree(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir, &s.collapsed_pids);
+            let rows = tree.into_iter().map(|row| (row.process, row.depth, row.has_children)).collect::<Vec<_>>();
+            (rows, total)
+        }
+    };
     let shown = rows.len();
 
     let mut body = col().key("table-body").w_full();
-    for p in rows {
-        body = body.child(process_row(k, s, p.pid, &p.name, p.cpu, p.ram_bytes, p.gpu, p.network_bps, &p.cmd));
+    for (p, depth, has_children) in rows {
+        body = body.child(process_row(k, s, p.pid, &p.name, p.cpu, p.ram_bytes, p.gpu, p.network_bps, &p.cmd, depth, has_children));
     }
     if s.sample.processes.is_empty() {
         body = body.child(
