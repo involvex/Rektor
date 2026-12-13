@@ -27,15 +27,15 @@ On this machine prefer `C:\Users\lukas\.cargo\bin\rune.exe` if the Bun-global `r
 Bump every crate version from the workspace root (PowerShell on Windows, bash elsewhere), commit, then push a `v*` tag (or run the Release workflow with that tag) to build `desktop` and attach `rektor-windows-x64.exe` to a GitHub Release:
 
 ```powershell
-.\scripts\bump-version.ps1 0.1.2
+.\scripts\bump-version.ps1 0.1.3
 ```
 
 ```sh
-./scripts/bump-version.sh 0.1.2
+./scripts/bump-version.sh 0.1.3
 git add Cargo.toml crates/*/Cargo.toml
-git commit -m "chore: release 0.1.2"
-git tag v0.1.2
-git push origin HEAD v0.1.2
+git commit -m "chore: release 0.1.3"
+git tag v0.1.3
+git push origin HEAD v0.1.3
 ```
 
 ## Layout
