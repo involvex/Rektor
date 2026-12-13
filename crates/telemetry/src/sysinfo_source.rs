@@ -302,11 +302,20 @@ impl TelemetrySource for SysinfoSource {
     }
 
     fn end_task(&mut self, pid: u32) {
-        let pid = Pid::from_u32(pid);
-        if let Some(proc) = self.system.process(pid) {
-            let _ = proc.kill();
+        self.end_tasks(&[pid]);
+    }
+
+    fn end_tasks(&mut self, pids: &[u32]) {
+        if pids.is_empty() {
+            return;
         }
-        self.system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
+        let sys_pids: Vec<Pid> = pids.iter().copied().map(Pid::from_u32).collect();
+        for pid in &sys_pids {
+            if let Some(proc) = self.system.process(*pid) {
+                let _ = proc.kill();
+            }
+        }
+        self.system.refresh_processes_specifics(ProcessesToUpdate::Some(&sys_pids), true, ProcessRefreshKind::nothing());
     }
 
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome {

@@ -16,16 +16,31 @@
 
 ## Later
 
+Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
+
 - If a live refresh fails after startup, keep the last good sample and show the same Sample data badge
+- Set priority on the selected process (Windows `SetPriorityClass`; Mock records it) with the same toast pattern as service actions. Efficiency mode (EcoQoS) waits until priority works
+- Host disk bytes/sec on Performance, plus a per-process disk column with a Measured / Unavailable badge. Use `sysinfo` disk counters where they exist
+- Startup enable/disable for a Run-key or Startup-folder entry (Windows-only, service-action outcome and toast). No delete in the first cut. After that: service Restart, and Manual / Automatic / Disabled instead of Enable-only-sets-Automatic
+- “Who has this file open”: a path field using Windows Restart Manager (user-mode, no driver) listing the processes that lock that path. Drag-and-drop only if the Rune window already accepts drops
+- Close one TCP connection from the socket table, behind the same confirm dialog. UDP stays view-only
+- Run new task from the toolbar (`ShellExecute` on Windows, `std::process::Command` elsewhere)
+- Opt-in short session history: a capped on-disk ring of host CPU / memory / disk / network and the top few process names. Default off. No command lines, user names, or remote addresses in the file
+- Always on top, only if the desktop shell already exposes it. Tray icon, taskbar monitor, and a global show/hide hotkey are a spike, not a committed page
 
 ## Explicitly out of scope for now
 
 - Export PCAP / Export Trace (design mocks only; needs capture infrastructure and elevation)
 - NPU counters (no data source exists; keep the card explicitly "Not sampled")
 - Cross-platform service/startup control (SCM and Run keys are Windows-only)
+- Kernel sensors (PawnIO, CPU temperature and power, SMART / disk health) and a privileged helper service
+- Replacing Windows Task Manager or binding Ctrl+Shift+Esc
+- In-app updater, Mica, and a multi-locale UI
+- An MCP server, including a read-only one
 
 ## Done
 
+- [x] Process tree beside the flat list, built from `parent_pid` (list stays the default). End Task offers “End tree” through the existing confirm dialog; Mock drops the subtree, live Windows kills children first
 - [x] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
 - [x] Graceful telemetry fallback: `SysinfoSource::try_new` returns an error instead of panicking; `LiveSource::sysinfo` keeps MockSource and shows a Sample data badge
 - [x] Persist Settings (sample interval, paused) to a user config file with load/save tests and malformed-file fallback

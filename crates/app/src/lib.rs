@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey};
 use telemetry::{
-    ClassFilter, HostSample, LiveSource, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SortColumn, SortDir, StartupFilter,
-    StartupSortColumn, TelemetrySource, capped_visible_rows,
+    ClassFilter, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SortColumn, SortDir,
+    StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree, subtree_pids,
 };
 
 pub use view::view;
@@ -125,6 +125,10 @@ pub struct State {
     pub startup_query: TextEdit,
     pub service_query: TextEdit,
     pub class_filter: ClassFilter,
+    /// Flat list is the default. Tree nests by `parent_pid`.
+    pub process_view: ProcessView,
+    /// Pids whose children are hidden in tree view.
+    pub collapsed_pids: Vec<u32>,
     pub sort: SortColumn,
     pub sort_dir: SortDir,
     pub selected_pid: Option<u32>,
@@ -173,6 +177,8 @@ impl State {
             startup_query: TextEdit::default(),
             service_query: TextEdit::default(),
             class_filter: ClassFilter::All,
+            process_view: ProcessView::List,
+            collapsed_pids: Vec::new(),
             sort: SortColumn::Cpu,
             sort_dir: SortDir::Desc,
             selected_pid,
@@ -226,6 +232,46 @@ impl State {
         drop(settings_file::save_user_settings(path, &settings));
     }
 
+    pub fn set_process_view(&mut self, view: ProcessView) {
+        self.process_view = view;
+    }
+
+    pub fn toggle_collapsed(&mut self, pid: u32) {
+        if let Some(index) = self.collapsed_pids.iter().position(|p| *p == pid) {
+            self.collapsed_pids.swap_remove(index);
+        } else {
+            self.collapsed_pids.push(pid);
+        }
+    }
+
+    /// Rows in the same order the table paints, after filter, sort, and the 200 cap.
+    fn visible_process_rows(&self) -> Vec<&telemetry::ProcessRow> {
+        match self.process_view {
+            ProcessView::List => {
+                capped_visible_rows(&self.sample.processes, &self.process_query.text, self.class_filter, self.sort, self.sort_dir).0
+            }
+            ProcessView::Tree => capped_visible_tree(
+                &self.sample.processes,
+                &self.process_query.text,
+                self.class_filter,
+                self.sort,
+                self.sort_dir,
+                &self.collapsed_pids,
+            )
+            .0
+            .into_iter()
+            .map(|row| row.process)
+            .collect(),
+        }
+    }
+
+    fn next_visible_pid(&self, pid: u32, skip: &[u32]) -> Option<u32> {
+        let rows = self.visible_process_rows();
+        let index = rows.iter().position(|p| p.pid == pid)?;
+        let later = rows.iter().skip(index + 1).find(|p| !skip.contains(&p.pid)).map(|p| p.pid);
+        later.or_else(|| rows.iter().take(index).rev().find(|p| !skip.contains(&p.pid)).map(|p| p.pid))
+    }
+
     pub fn request_end_selected_task(&mut self) {
         if self.selected_pid.is_some() {
             self.end_task_confirm = true;
@@ -243,13 +289,26 @@ impl State {
             self.end_task_confirm = false;
             return;
         };
-        let (rows, _) = capped_visible_rows(&self.sample.processes, &self.process_query.text, self.class_filter, self.sort, self.sort_dir);
-        let next_pid = rows
-            .iter()
-            .position(|p| p.pid == pid)
-            .and_then(|i| rows.get(i + 1).or_else(|| if i > 0 { rows.get(i - 1) } else { None }).map(|p| p.pid));
+        let next_pid = self.next_visible_pid(pid, &[]);
         self.source.end_task(pid);
         self.sample = self.source.peek();
+        self.collapsed_pids.retain(|p| self.sample.process(*p).is_some());
+        self.selected_pid = next_pid.filter(|&p| self.sample.process(p).is_some()).or_else(|| self.sample.processes.first().map(|p| p.pid));
+        self.end_task_confirm = false;
+    }
+
+    /// Ends the selected process and every descendant. Same next-row rule as
+    /// [`Self::end_selected_task`], skipping pids that were part of the subtree.
+    pub fn end_selected_tree(&mut self) {
+        let Some(pid) = self.selected_pid else {
+            self.end_task_confirm = false;
+            return;
+        };
+        let killed = subtree_pids(&self.sample.processes, pid);
+        let next_pid = self.next_visible_pid(pid, &killed);
+        self.source.end_tasks(&killed);
+        self.sample = self.source.peek();
+        self.collapsed_pids.retain(|p| self.sample.process(*p).is_some());
         self.selected_pid = next_pid.filter(|&p| self.sample.process(p).is_some()).or_else(|| self.sample.processes.first().map(|p| p.pid));
         self.end_task_confirm = false;
     }
@@ -647,6 +706,43 @@ mod tests {
         assert!(rt.state.sample.process(48210).is_none());
         assert_eq!(rt.state.selected_pid, expected_next);
         assert_ne!(rt.state.selected_pid, Some(48210));
+    }
+
+    #[test]
+    fn tree_toggle_collapses_cargo_under_cursor() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("tree-toggle-48210").is_none());
+        let (x, y) = rt.find("view-tree").expect("view-tree");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.process_view, ProcessView::Tree);
+        let (x, y) = rt.find("tree-toggle-48210").expect("tree-toggle-48210");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.collapsed_pids.contains(&48210));
+        assert!(rt.find("row-9901").is_none());
+    }
+
+    #[test]
+    fn end_tree_drops_cursor_and_cargo() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        let (x, y) = rt.find("end-task").expect("end-task");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt.find("end-task-tree").expect("end-task-tree");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.end_task_confirm);
+        assert!(rt.state.sample.process(48210).is_none());
+        assert!(rt.state.sample.process(9901).is_none());
+        assert!(rt.state.sample.process(3340).is_some());
     }
 
     #[test]

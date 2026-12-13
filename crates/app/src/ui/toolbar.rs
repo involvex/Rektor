@@ -2,7 +2,7 @@
 
 use rune::{El, HelpKey, Spring, TextEdit, TextStyle, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
-use telemetry::{ClassFilter, ProcessClass, ServiceFilter, StartupFilter};
+use telemetry::{ClassFilter, ProcessClass, ProcessView, ServiceFilter, StartupFilter};
 
 use crate::State;
 
@@ -25,6 +25,23 @@ pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Clas
         .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
         .motion(CHIP_SPRING)
         .on_press(move |s: &mut State| s.class_filter = filter)
+        .child(text(label).font(FONT_LABEL).color(fg))
+}
+
+fn view_chip(k: &Kit, label: &str, key: &str, selected: bool, view: ProcessView) -> El {
+    let bg = if selected { k.c.bg_accent } else { k.c.bg_deep };
+    let fg = if selected { k.c.text_inverse } else { k.c.text_muted };
+    row()
+        .key(key)
+        .h(26.0)
+        .px(12.0)
+        .center_y()
+        .radius(9999.0)
+        .fill(bg)
+        .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
+        .motion(CHIP_SPRING)
+        .on_press(move |s: &mut State| s.set_process_view(view))
+        .help(if view == ProcessView::Tree { "Show processes by parent" } else { "Show a flat process list" })
         .child(text(label).font(FONT_LABEL).color(fg))
 }
 
@@ -139,7 +156,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
     let copy = Button::new("Copy as TSV")
         .variant(ButtonVariant::Ghost)
         .on_press_tx(|s: &mut State, tx| {
-            let (rows, _) = telemetry::capped_visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
+            let rows = s.visible_process_rows();
             tx.copy(telemetry::processes_tsv(&rows));
         })
         .build(k)
@@ -165,6 +182,8 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .child(search)
         .child(chips)
+        .child(view_chip(k, "List", "view-list", s.process_view == ProcessView::List, ProcessView::List))
+        .child(view_chip(k, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree))
         .child(spacer())
         .child(sampling_badges(s, k))
         .child(pause_button(s, k))
