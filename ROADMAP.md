@@ -1,6 +1,6 @@
 # Roadmap
 
-## Now (v0.1.4)
+## Now (v0.1.5)
 
 ## Next
 
@@ -8,8 +8,7 @@
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
-- Post [SHARE.md](SHARE.md) once the v0.1.3 GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
-- Refresh [SHARE.md](SHARE.md) for the next cut to mention host Disk on Performance, the per-process Disk column (sysinfo I/O; Windows may include non-disk I/O), and the Always on top Settings toggle
+- Post [SHARE.md](SHARE.md) once the v0.1.4 GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; network sockets are the next virtualization candidate
 - If a live refresh fails after startup, keep the last good sample and show the same Sample data badge
 - Set priority on the selected process (Windows `SetPriorityClass`; Mock records it) with the same toast pattern as service actions. Efficiency mode (EcoQoS) waits until priority works
@@ -18,7 +17,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 - Close one TCP connection from the socket table, behind the same confirm dialog. UDP stays view-only
 - Run new task from the toolbar (`ShellExecute` on Windows, `std::process::Command` elsewhere)
 - Opt-in short session history: a capped on-disk ring of host CPU / memory / disk / network and the top few process names. Default off. No command lines, user names, or remote addresses in the file
-- Tray icon, taskbar monitor, and a global show/hide hotkey (spike; Always on top is Now)
+- Tray icon, taskbar monitor, and a global show/hide hotkey (spike; Always on top shipped in v0.1.4)
 
 ## Explicitly out of scope for now
 
@@ -32,6 +31,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Cut v0.1.4 — host Disk on Performance, per-process Disk column, Always on top Settings toggle, toolbar polish, SHARE.md retitled for the cut; workspace version bump via `scripts/bump-version.*`
 - [x] Always on top setting (Rune `WindowHandle::set_always_on_top`), persisted with sample interval / pause. Tray / taskbar / global hotkey stay Later spikes
 - [x] Host disk bytes/sec on Performance, plus a per-process disk column with a Measured / Unavailable badge. Use `sysinfo` disk counters where they exist
 - [x] Polish header / filter bar: content-column toolbar (not over sidebar), denser Processes actions (`Pause` / `Copy TSV` / `Inspector`), lighter toolbar surface
