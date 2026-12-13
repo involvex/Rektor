@@ -167,6 +167,7 @@ mod tests {
             ram_bytes: 1,
             gpu: 0.0,
             network_bps: 0,
+            disk_bps: 0,
             cmd: "demo".into(),
             cwd: "/".into(),
             parent_pid: 1,

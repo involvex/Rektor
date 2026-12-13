@@ -105,6 +105,7 @@ pub enum PerfFocus {
     Memory,
     Gpu,
     Network,
+    Disk,
 }
 
 /// Transient Toast payload for a service Start / Stop / Enable result.
@@ -1102,6 +1103,7 @@ mod tests {
                 ram_bytes: 1_000_000,
                 gpu: 0.0,
                 network_bps: 0,
+                disk_bps: 0,
                 cmd: format!("/tmp/proc-{i}"),
                 cwd: "/".into(),
                 parent_pid: 0,
@@ -1147,7 +1149,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.section = 1;
         rt.frame(0.0);
-        for key in ["nav-performance", "perf-card-cpu", "perf-chart", "perf-hardware", "live-badge", "pause"] {
+        for key in ["nav-performance", "perf-card-cpu", "perf-card-disk", "perf-chart", "perf-hardware", "live-badge", "pause"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
     }
@@ -1215,6 +1217,11 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.perf_focus, PerfFocus::Memory);
+        let (x, y) = rt.find("perf-card-disk").expect("perf-card-disk");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.perf_focus, PerfFocus::Disk);
     }
 
     #[test]
@@ -1316,7 +1323,7 @@ mod tests {
         let mut rt = runtime();
         rt.state.selected_pid = Some(48210);
         rt.frame(0.0);
-        for key in ["inspector-provenance", "inspector-gpu-provenance", "inspector-net-provenance"] {
+        for key in ["inspector-provenance", "inspector-gpu-provenance", "inspector-net-provenance", "inspector-disk-provenance"] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
         let (x, y) = rt.find("nav-settings").expect("nav-settings");
@@ -1327,6 +1334,7 @@ mod tests {
         assert!(rt.find("settings-provenance").is_some());
         assert_eq!(rt.state.sample.process_network_provenance, telemetry::Provenance::Measured);
         assert_eq!(rt.state.sample.process_gpu_provenance, telemetry::Provenance::Measured);
+        assert_eq!(rt.state.sample.process_disk_provenance, telemetry::Provenance::Measured);
     }
 
     #[cfg(windows)]

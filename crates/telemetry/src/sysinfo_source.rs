@@ -6,7 +6,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use sysinfo::{
-    CpuRefreshKind, Gpus, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind, Users,
+    CpuRefreshKind, Disks, Gpus, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind,
+    Users,
 };
 
 use crate::process_gpu::ProcessGpuTracker;
@@ -27,10 +28,12 @@ struct GpuSnapshot {
     memory_total: u64,
 }
 
-/// Real OS sampler for CPU, RAM, cmd lines, GPU, interfaces, and per-process network.
+/// Real OS sampler for CPU, RAM, cmd lines, GPU, interfaces, disk, and per-process network.
 pub struct SysinfoSource {
     system: System,
     networks: Networks,
+    /// Soft-fail: a disks open error does not force the whole session onto Mock.
+    disks: Option<Disks>,
     users: Users,
     gpus: Gpus,
     process_net: ProcessNetTracker,
@@ -39,6 +42,7 @@ pub struct SysinfoSource {
     last_gpu_rates: HashMap<u32, f32>,
     last_net_provenance: Provenance,
     last_gpu_provenance: Provenance,
+    last_disk_provenance: Provenance,
     last_gpu: GpuSnapshot,
     startup_apps: Vec<StartupApp>,
     services: Vec<ServiceRow>,
@@ -48,6 +52,7 @@ pub struct SysinfoSource {
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
     network_history: [f32; HISTORY_LEN],
+    disk_history: [f32; HISTORY_LEN],
     last_refresh: Instant,
 }
 
@@ -84,11 +89,13 @@ impl SysinfoSource {
             .with_processes(ProcessRefreshKind::nothing());
         let system = open_component("System", System::new_with_specifics(refresh), System::new)?;
         let networks = open_component("Networks", Networks::new_with_refreshed_list(), Networks::new)?;
+        let disks = Disks::new_with_refreshed_list().or_else(|_| Disks::new()).ok();
         let users = open_component("Users", Users::new_with_refreshed_list(), Users::new)?;
         let gpus = open_component("Gpus", Gpus::new_with_refreshed_list(), Gpus::new)?;
         let mut src = Self {
             system,
             networks,
+            disks,
             users,
             gpus,
             process_net: ProcessNetTracker::new(),
@@ -97,6 +104,7 @@ impl SysinfoSource {
             last_gpu_rates: HashMap::new(),
             last_net_provenance: Provenance::Unavailable,
             last_gpu_provenance: Provenance::Unavailable,
+            last_disk_provenance: Provenance::Measured,
             last_gpu: GpuSnapshot::default(),
             startup_apps: Vec::new(),
             services: Vec::new(),
@@ -106,6 +114,7 @@ impl SysinfoSource {
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
             network_history: [0.0; HISTORY_LEN],
+            disk_history: [0.0; HISTORY_LEN],
             last_refresh: Instant::now(),
         };
         src.refresh_inner(true);
@@ -124,15 +133,20 @@ impl SysinfoSource {
         let kind = ProcessRefreshKind::nothing()
             .with_cpu()
             .with_memory()
+            .with_disk_usage()
             .with_cmd(UpdateKind::OnlyIfNotSet)
             .with_exe(UpdateKind::OnlyIfNotSet)
             .with_cwd(UpdateKind::OnlyIfNotSet)
             .with_user(UpdateKind::OnlyIfNotSet);
         self.system.refresh_processes_specifics(ProcessesToUpdate::All, remove_dead, kind);
         self.networks.refresh(true);
+        if let Some(disks) = self.disks.as_mut() {
+            disks.refresh(true);
+        }
         self.users.refresh();
         self.gpus.refresh(true);
         self.last_gpu = read_gpu(&self.gpus);
+        self.last_disk_provenance = Provenance::Measured;
         self.last_refresh = Instant::now();
     }
 
@@ -187,6 +201,16 @@ impl SysinfoSource {
         }
         interfaces.sort_by(|a, b| b.total_bps().cmp(&a.total_bps()).then_with(|| a.name.cmp(&b.name)));
 
+        let mut disk_read_bps = 0u64;
+        let mut disk_write_bps = 0u64;
+        if let Some(disks) = self.disks.as_ref() {
+            for disk in disks.iter() {
+                let usage = disk.usage();
+                disk_read_bps = disk_read_bps.saturating_add(usage.read_bytes);
+                disk_write_bps = disk_write_bps.saturating_add(usage.written_bytes);
+            }
+        }
+
         let mut user_cache: HashMap<String, String> = HashMap::new();
         let mut processes: Vec<ProcessRow> = self
             .system
@@ -218,6 +242,8 @@ impl SysinfoSource {
                 };
                 let pid_u = pid.as_u32();
                 let class = classify_process(&name, &user, &exe);
+                let du = proc.disk_usage();
+                let disk_bps = du.read_bytes.saturating_add(du.written_bytes);
                 Some(ProcessRow {
                     pid: pid_u,
                     name,
@@ -227,6 +253,7 @@ impl SysinfoSource {
                     ram_bytes: proc.memory(),
                     gpu: self.last_gpu_rates.get(&pid_u).copied().unwrap_or(0.0).clamp(0.0, 400.0),
                     network_bps: self.last_net_rates.get(&pid_u).copied().unwrap_or(0),
+                    disk_bps,
                     cmd,
                     cwd,
                     parent_pid: proc.parent().map(|p| p.as_u32()).unwrap_or(0),
@@ -248,10 +275,13 @@ impl SysinfoSource {
             gpu: self.last_gpu.usage,
             network_up_bps,
             network_down_bps,
+            disk_read_bps,
+            disk_write_bps,
             cpu_history: self.cpu_history,
             memory_history: self.memory_history,
             gpu_history: self.gpu_history,
             network_history: self.network_history,
+            disk_history: self.disk_history,
             processes,
             cpu_brand,
             cpu_cores,
@@ -271,6 +301,7 @@ impl SysinfoSource {
             sockets,
             process_network_provenance: self.last_net_provenance,
             process_gpu_provenance: self.last_gpu_provenance,
+            process_disk_provenance: self.last_disk_provenance,
         }
     }
 
@@ -280,6 +311,8 @@ impl SysinfoSource {
         shift_push(&mut self.gpu_history, sample.gpu);
         let net_mbps = sample.network_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.network_history, net_mbps);
+        let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
+        shift_push(&mut self.disk_history, disk_mbps);
     }
 }
 

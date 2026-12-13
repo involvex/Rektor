@@ -67,6 +67,18 @@ impl Provenance {
             Self::Unavailable => "no per-process GPU engines",
         }
     }
+
+    /// Caption for per-process disk / I/O rates.
+    ///
+    /// On Windows, sysinfo process counters cover all read/write I/O (including
+    /// network), not disk-only traffic.
+    pub fn disk_detail(self) -> &'static str {
+        match self {
+            Self::Measured => "sysinfo process I/O counters",
+            Self::Estimated => "sysinfo process I/O counters",
+            Self::Unavailable => "no per-process disk rates",
+        }
+    }
 }
 
 /// Process category used by the All / Apps / Background / System chips.
@@ -99,6 +111,8 @@ pub struct ProcessRow {
     pub ram_bytes: u64,
     pub gpu: f32,
     pub network_bps: u64,
+    /// Combined read+write bytes/sec (sysinfo process I/O; includes non-disk I/O on Windows).
+    pub disk_bps: u64,
     pub cmd: String,
     pub cwd: String,
     pub parent_pid: u32,
@@ -133,10 +147,13 @@ pub struct HostSample {
     pub gpu: f32,
     pub network_up_bps: u64,
     pub network_down_bps: u64,
+    pub disk_read_bps: u64,
+    pub disk_write_bps: u64,
     pub cpu_history: [f32; HISTORY_LEN],
     pub memory_history: [f32; HISTORY_LEN],
     pub gpu_history: [f32; HISTORY_LEN],
     pub network_history: [f32; HISTORY_LEN],
+    pub disk_history: [f32; HISTORY_LEN],
     pub processes: Vec<ProcessRow>,
     pub cpu_brand: String,
     pub cpu_cores: usize,
@@ -159,6 +176,8 @@ pub struct HostSample {
     pub process_network_provenance: Provenance,
     /// Provenance of per-process `ProcessRow::gpu` for this sample.
     pub process_gpu_provenance: Provenance,
+    /// Provenance of per-process `ProcessRow::disk_bps` for this sample.
+    pub process_disk_provenance: Provenance,
 }
 
 impl HostSample {
@@ -168,6 +187,10 @@ impl HostSample {
 
     pub fn network_total_bps(&self) -> u64 {
         self.network_up_bps.saturating_add(self.network_down_bps)
+    }
+
+    pub fn disk_total_bps(&self) -> u64 {
+        self.disk_read_bps.saturating_add(self.disk_write_bps)
     }
 
     pub fn process(&self, pid: u32) -> Option<&ProcessRow> {
@@ -203,6 +226,7 @@ pub enum SortColumn {
     Ram,
     Gpu,
     Network,
+    Disk,
     Cmd,
 }
 
@@ -354,6 +378,9 @@ pub struct MockSource {
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
     network_history: [f32; HISTORY_LEN],
+    disk_history: [f32; HISTORY_LEN],
+    disk_read_bps: u64,
+    disk_write_bps: u64,
     memory_total: u64,
     interfaces: Vec<NetIface>,
 }
@@ -376,6 +403,9 @@ impl MockSource {
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
             network_history: [0.0; HISTORY_LEN],
+            disk_history: [0.0; HISTORY_LEN],
+            disk_read_bps: 18_000_000,
+            disk_write_bps: 4_200_000,
             memory_total: 32 * 1024 * 1024 * 1024,
             interfaces: seed_interfaces(),
         };
@@ -412,10 +442,13 @@ impl MockSource {
             gpu,
             network_up_bps,
             network_down_bps,
+            disk_read_bps: self.disk_read_bps,
+            disk_write_bps: self.disk_write_bps,
             cpu_history: self.cpu_history,
             memory_history: self.memory_history,
             gpu_history: self.gpu_history,
             network_history: self.network_history,
+            disk_history: self.disk_history,
             processes: self.processes.clone(),
             cpu_brand: "Mock Ryzen 9 7900X".into(),
             cpu_cores: per_core.len(),
@@ -435,6 +468,7 @@ impl MockSource {
             sockets: self.sockets.clone(),
             process_network_provenance: Provenance::Measured,
             process_gpu_provenance: Provenance::Measured,
+            process_disk_provenance: Provenance::Measured,
         }
     }
 
@@ -444,6 +478,8 @@ impl MockSource {
         shift_push(&mut self.gpu_history, sample.gpu);
         let net_mbps = sample.network_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.network_history, net_mbps);
+        let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
+        shift_push(&mut self.disk_history, disk_mbps);
     }
 
     fn drift(&mut self) {
@@ -455,6 +491,8 @@ impl MockSource {
             p.gpu = (p.gpu + phase * 0.2).clamp(0.0, 96.0);
             let net_delta = ((phase + 1.0) * 40_000.0) as u64;
             p.network_bps = p.network_bps.saturating_add(net_delta) / 2 + 12_000;
+            let disk_delta = ((phase + 1.0) * 80_000.0) as u64;
+            p.disk_bps = p.disk_bps.saturating_add(disk_delta) / 2 + 24_000;
         }
         for (i, iface) in self.interfaces.iter_mut().enumerate() {
             let phase = (t * 0.21 + i as f32 * 1.3).sin();
@@ -465,6 +503,9 @@ impl MockSource {
             iface.total_received = iface.total_received.saturating_add(rx);
             iface.total_transmitted = iface.total_transmitted.saturating_add(tx);
         }
+        let disk_phase = (t * 0.19).sin();
+        self.disk_read_bps = ((disk_phase + 1.4) * 8_000_000.0) as u64;
+        self.disk_write_bps = ((disk_phase + 1.1) * 2_500_000.0) as u64;
     }
 }
 
@@ -572,6 +613,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 1_845_000_000,
             gpu: 8.4,
             network_bps: 420_000,
+            disk_bps: 2_400_000,
             cmd: "/usr/lib/cursor/cursor --type=renderer --no-sandbox".into(),
             cwd: "/home/dev/repos/rektor".into(),
             parent_pid: 48100,
@@ -587,6 +629,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 28_000_000,
             gpu: 0.0,
             network_bps: 0,
+            disk_bps: 12_000,
             cmd: "/sbin/init".into(),
             cwd: "/".into(),
             parent_pid: 0,
@@ -602,6 +645,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 980_000_000,
             gpu: 12.1,
             network_bps: 1_250_000,
+            disk_bps: 890_000,
             cmd: "/usr/lib/firefox/firefox -P default".into(),
             cwd: "/home/dev".into(),
             parent_pid: 2100,
@@ -617,6 +661,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 640_000_000,
             gpu: 2.0,
             network_bps: 85_000,
+            disk_bps: 120_000,
             cmd: "/usr/share/code/code --unity-launch".into(),
             cwd: "/home/dev/work".into(),
             parent_pid: 2100,
@@ -632,6 +677,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 42_000_000,
             gpu: 0.0,
             network_bps: 0,
+            disk_bps: 0,
             cmd: "/usr/bin/pipewire".into(),
             cwd: "/run/user/1000".into(),
             parent_pid: 810,
@@ -647,6 +693,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 18_000_000,
             gpu: 0.0,
             network_bps: 0,
+            disk_bps: 0,
             cmd: "/usr/bin/wireplumber".into(),
             cwd: "/run/user/1000".into(),
             parent_pid: 810,
@@ -662,6 +709,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 210_000_000,
             gpu: 0.0,
             network_bps: 55_000,
+            disk_bps: 340_000,
             cmd: "/usr/bin/dockerd -H fd://".into(),
             cwd: "/".into(),
             parent_pid: 1,
@@ -677,6 +725,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 310_000_000,
             gpu: 0.0,
             network_bps: 210_000,
+            disk_bps: 95_000,
             cmd: "node /home/dev/.local/share/pnpm/store/server.js".into(),
             cwd: "/home/dev".into(),
             parent_pid: 2100,
@@ -692,6 +741,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 520_000_000,
             gpu: 0.0,
             network_bps: 12_000,
+            disk_bps: 4_800_000,
             cmd: "cargo test -p app".into(),
             cwd: "/home/dev/repos/rektor".into(),
             parent_pid: 48210,
@@ -707,6 +757,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             ram_bytes: 22_000_000,
             gpu: 0.0,
             network_bps: 8_000,
+            disk_bps: 15_000,
             cmd: "/usr/sbin/NetworkManager --no-daemon".into(),
             cwd: "/".into(),
             parent_pid: 1,
@@ -738,6 +789,7 @@ fn process_ord(a: &ProcessRow, b: &ProcessRow, sort: SortColumn, dir: SortDir) -
         SortColumn::Ram => a.ram_bytes.cmp(&b.ram_bytes),
         SortColumn::Gpu => a.gpu.partial_cmp(&b.gpu).unwrap_or(std::cmp::Ordering::Equal),
         SortColumn::Network => a.network_bps.cmp(&b.network_bps),
+        SortColumn::Disk => a.disk_bps.cmp(&b.disk_bps),
         SortColumn::Cmd => a.cmd.to_ascii_lowercase().cmp(&b.cmd.to_ascii_lowercase()),
     };
     match dir {
@@ -964,17 +1016,18 @@ pub fn capped_visible_tree<'a>(
 /// Uses the same columns as the Processes table. `cmd` is normalized and tabs/newlines stripped
 /// so each process stays on one TSV line.
 pub fn processes_tsv(rows: &[&ProcessRow]) -> String {
-    let mut out = String::from("Process\tPID\tCPU\tRAM\tGPU\tNetwork\tCommand\n");
+    let mut out = String::from("Process\tPID\tCPU\tRAM\tGPU\tNetwork\tDisk\tCommand\n");
     for p in rows {
         let cmd = tsv_cell(&normalize_cmd(&p.cmd));
         out.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             tsv_cell(&p.name),
             p.pid,
             format_pct(p.cpu),
             format_bytes(p.ram_bytes),
             format_pct(p.gpu),
             format_rate(p.network_bps),
+            format_rate(p.disk_bps),
             cmd
         ));
     }
@@ -1077,6 +1130,23 @@ mod tests {
     }
 
     #[test]
+    fn sort_disk_desc_puts_cargo_first() {
+        let rows = seed_processes();
+        let sorted = visible_rows(&rows, "", ClassFilter::All, SortColumn::Disk, SortDir::Desc);
+        assert_eq!(sorted[0].pid, 9901);
+        assert!(sorted[0].disk_bps >= sorted[1].disk_bps);
+    }
+
+    #[test]
+    fn mock_exposes_disk_rates_and_measured_provenance() {
+        let sample = MockSource::new().peek();
+        assert!(sample.disk_total_bps() > 0);
+        assert_eq!(sample.process_disk_provenance, Provenance::Measured);
+        assert_eq!(sample.process_disk_provenance.disk_detail(), "sysinfo process I/O counters");
+        assert!(sample.processes.iter().any(|p| p.disk_bps > 0));
+    }
+
+    #[test]
     fn failed_sysinfo_init_keeps_mock_sample_and_reason() {
         let err = SysinfoInitError { component: "Gpus", message: "no adapter".into() };
         assert_eq!(err.to_string(), "Gpus: no adapter");
@@ -1148,7 +1218,7 @@ mod tests {
         let rows = seed_processes();
         let visible = visible_rows(&rows, "cursor", ClassFilter::All, SortColumn::Name, SortDir::Asc);
         let tsv = processes_tsv(&visible);
-        assert!(tsv.starts_with("Process\tPID\tCPU\tRAM\tGPU\tNetwork\tCommand\n"));
+        assert!(tsv.starts_with("Process\tPID\tCPU\tRAM\tGPU\tNetwork\tDisk\tCommand\n"));
         assert!(tsv.contains("cursor\t48210\t"));
         assert!(tsv.contains("/usr/lib/cursor/cursor --type=renderer --no-sandbox"));
         assert_eq!(tsv.lines().count(), 2);
