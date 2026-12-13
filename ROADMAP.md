@@ -32,6 +32,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Polish header / filter bar: content-column toolbar (not over sidebar), denser Processes actions (`Pause` / `Copy TSV` / `Inspector`), lighter toolbar surface
 - [x] Cut v0.1.3 — TSV copy, process list cap + Showing N of M, network socket table, SHARE.md, Rune pin `a75c68af4d2d`, virtualized Processes, a11y pass, process tree / End tree, Windows-only nav gate, graceful Mock fallback, persisted Settings; workspace version bump via `scripts/bump-version.*`
 - [x] Refresh the Rune pin to `a75c68af4d2d` across rune / rune-kit / rune-theme-opencode and `[patch.crates-io]` (drop AccessKit patches; keep naga / parley_engine / sctk-adwaita / wgpu-hal / winit); add `.rune-pin.json`; `Button::on_press` now takes optional `&mut Tx` instead of `on_press_tx`
 - [x] Virtualize Processes table body with `El::virtual_rows` (rune-kit sortable backend) inside the existing 200-row cap; reveal selected row while scrolling

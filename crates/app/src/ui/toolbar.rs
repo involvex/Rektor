@@ -92,7 +92,8 @@ fn sampling_badges(s: &State, k: &Kit) -> El {
 }
 
 fn pause_button(s: &State, k: &Kit) -> El {
-    Button::new(if s.paused { "Resume" } else { "Pause Telemetry" })
+    // Short label keeps the filter bar dense; Settings still says "Pause Telemetry".
+    Button::new(if s.paused { "Resume" } else { "Pause" })
         .on_press(|s: &mut State| s.toggle_paused())
         .build(k)
         .key("pause")
@@ -123,6 +124,11 @@ fn search_field(
         .help_keys(["/"])
         .help_row("Focus filter")
         .help_keys([HelpKey::cmd(), HelpKey::text("K")])
+}
+
+fn toolbar_shell(k: &Kit) -> El {
+    // One step lighter than the title strip so the filter bar reads as content chrome.
+    row().key("toolbar").w_full().h(TOOLBAR_H).px(12.0).gap(10.0).center_y().fill(k.c.layer_01)
 }
 
 pub fn processes_toolbar(s: &State, k: &Kit) -> El {
@@ -160,13 +166,25 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
             ClassFilter::Only(ProcessClass::System),
         ));
 
-    let inspector_toggle = Button::new(if s.inspector_open { "Hide Inspector" } else { "Show Inspector" })
+    let view = row()
+        .key("view-chips")
+        .role("radiogroup")
+        .label("Process view")
+        .gap(6.0)
+        .center_y()
+        .child(view_chip(k, "List", "view-list", s.process_view == ProcessView::List, ProcessView::List))
+        .child(view_chip(k, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree));
+
+    let filters = row().key("toolbar-filters").gap(10.0).center_y().min_w(0.0).child(search).child(chips).child(view);
+
+    let inspector_toggle = Button::new(if s.inspector_open { "Hide" } else { "Inspector" })
         .variant(ButtonVariant::Ghost)
         .on_press(|s: &mut State| s.inspector_open = !s.inspector_open)
         .build(k)
-        .key("toggle-inspector");
+        .key("toggle-inspector")
+        .help(if s.inspector_open { "Hide the process inspector" } else { "Show the process inspector" });
 
-    let copy = Button::new("Copy as TSV")
+    let copy = Button::new("Copy TSV")
         .variant(ButtonVariant::Ghost)
         .on_press(|s: &mut State, tx: &mut Tx| {
             let rows = s.visible_process_rows();
@@ -185,44 +203,22 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .help("End the selected process")
         .help_keys(["Delete"]);
 
-    row()
-        .key("toolbar")
-        .w_full()
-        .h(TOOLBAR_H)
-        .px(12.0)
-        .gap(10.0)
+    let actions = row()
+        .key("toolbar-actions")
+        .gap(8.0)
         .center_y()
-        .fill(k.c.bg_deep)
-        .child(search)
-        .child(chips)
-        .child(
-            row()
-                .key("view-chips")
-                .role("radiogroup")
-                .label("Process view")
-                .gap(6.0)
-                .center_y()
-                .child(view_chip(k, "List", "view-list", s.process_view == ProcessView::List, ProcessView::List))
-                .child(view_chip(k, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree)),
-        )
-        .child(spacer())
         .child(sampling_badges(s, k))
         .child(pause_button(s, k))
         .child(copy)
         .child(inspector_toggle)
-        .child(end)
+        .child(end);
+
+    toolbar_shell(k).child(filters).child(spacer()).child(actions)
 }
 
-/// Shared sampling toolbar for Performance / Network (and later sections).
+/// Shared sampling toolbar for Performance / GPU / Settings.
 pub fn section_toolbar(s: &State, k: &Kit, title: &str) -> El {
-    row()
-        .key("toolbar")
-        .w_full()
-        .h(TOOLBAR_H)
-        .px(12.0)
-        .gap(10.0)
-        .center_y()
-        .fill(k.c.bg_deep)
+    toolbar_shell(k)
         .child(text(title).font(FONT_UI_SEMI).color(k.c.text_base))
         .child(spacer())
         .child(sampling_badges(s, k))
@@ -287,19 +283,7 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
         .child(startup_chip(k, "Enabled", "chip-startup-enabled", s.startup_filter == StartupFilter::Enabled, StartupFilter::Enabled))
         .child(startup_chip(k, "Disabled", "chip-startup-disabled", s.startup_filter == StartupFilter::Disabled, StartupFilter::Disabled));
 
-    row()
-        .key("toolbar")
-        .w_full()
-        .h(TOOLBAR_H)
-        .px(12.0)
-        .gap(10.0)
-        .center_y()
-        .fill(k.c.bg_deep)
-        .child(search)
-        .child(chips)
-        .child(spacer())
-        .child(sampling_badges(s, k))
-        .child(pause_button(s, k))
+    toolbar_shell(k).child(search).child(chips).child(spacer()).child(sampling_badges(s, k)).child(pause_button(s, k))
 }
 
 pub fn services_toolbar(s: &State, k: &Kit) -> El {
@@ -320,19 +304,7 @@ pub fn services_toolbar(s: &State, k: &Kit) -> El {
         .child(service_chip(k, "Automatic", "chip-service-auto", s.service_filter == ServiceFilter::Automatic, ServiceFilter::Automatic))
         .child(service_chip(k, "Manual", "chip-service-manual", s.service_filter == ServiceFilter::Manual, ServiceFilter::Manual));
 
-    row()
-        .key("toolbar")
-        .w_full()
-        .h(TOOLBAR_H)
-        .px(12.0)
-        .gap(10.0)
-        .center_y()
-        .fill(k.c.bg_deep)
-        .child(search)
-        .child(chips)
-        .child(spacer())
-        .child(sampling_badges(s, k))
-        .child(pause_button(s, k))
+    toolbar_shell(k).child(search).child(chips).child(spacer()).child(sampling_badges(s, k)).child(pause_button(s, k))
 }
 
 pub fn network_toolbar(s: &State, k: &Kit) -> El {
@@ -341,14 +313,7 @@ pub fn network_toolbar(s: &State, k: &Kit) -> El {
             &mut s.socket_query
         });
 
-    row()
-        .key("toolbar")
-        .w_full()
-        .h(TOOLBAR_H)
-        .px(12.0)
-        .gap(10.0)
-        .center_y()
-        .fill(k.c.bg_deep)
+    toolbar_shell(k)
         .child(text("Network").font(FONT_UI_SEMI).color(k.c.text_base))
         .child(search)
         .child(spacer())
