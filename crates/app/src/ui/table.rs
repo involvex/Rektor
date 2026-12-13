@@ -164,7 +164,9 @@ fn process_row(
                 .child(row().w(COL_RAM).h_full().px(8.0).center_y().child(text(format_bytes(ram)).font(FONT_MONO).color(k.c.text_base)))
                 .child(row().w(COL_GPU).h_full().px(8.0).center_y().child(text(format_pct(gpu)).font(FONT_MONO).color(k.c.text_base)))
                 .child(row().w(COL_NET).h_full().px(8.0).center_y().child(text(format_rate(net)).font(FONT_MONO_SM).color(k.c.text_muted)))
-                .child(row().w(COL_DISK).h_full().px(8.0).center_y().child(text(format_rate(disk)).font(FONT_MONO_SM).color(k.c.text_muted)))
+                .child(
+                    row().w(COL_DISK).h_full().px(8.0).center_y().child(text(format_rate(disk)).font(FONT_MONO_SM).color(k.c.text_muted)),
+                )
                 .child(
                     row()
                         .grow(1.0)
