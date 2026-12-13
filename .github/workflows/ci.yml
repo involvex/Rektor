@@ -21,22 +21,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Involvex Rust CI
+        uses: involvex/rust-ci@v1
         with:
           components: clippy, rustfmt
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+          test-args: "--workspace"
+          clippy-args: "--workspace --all-targets -- -D warnings"
 
       - name: Format
         run: cargo fmt --all -- --check
-
-      - name: Test telemetry
-        run: cargo test -p telemetry
-
-      - name: Test app
-        run: cargo test -p app
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
