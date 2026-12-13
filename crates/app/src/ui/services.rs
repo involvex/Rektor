@@ -138,6 +138,7 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
         Some(svc) => {
             let can_start = matches!(svc.status, ServiceStatus::Stopped | ServiceStatus::Paused);
             let can_stop = matches!(svc.status, ServiceStatus::Running | ServiceStatus::Paused);
+            let can_restart = matches!(svc.status, ServiceStatus::Running | ServiceStatus::Paused | ServiceStatus::Stopped);
             let can_enable = svc.start_type != ServiceStartType::Automatic;
             let start = Button::new("Start")
                 .disabled(!can_start)
@@ -150,13 +151,18 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
                 .on_press(|s: &mut State| s.stop_selected_service())
                 .build(k)
                 .key("service-stop");
+            let restart = Button::new("Restart")
+                .disabled(!can_restart)
+                .on_press(|s: &mut State| s.restart_selected_service())
+                .build(k)
+                .key("service-restart");
             let enable = Button::new("Enable")
                 .variant(ButtonVariant::Outline)
                 .disabled(!can_enable)
                 .on_press(|s: &mut State| s.enable_selected_service(true))
                 .build(k)
                 .key("service-enable");
-            col().key("services-actions").w_full().gap(8.0).child(start).child(stop).child(enable)
+            col().key("services-actions").w_full().gap(8.0).child(start).child(stop).child(restart).child(enable)
         }
         None => col().key("services-actions").w_full(),
     };

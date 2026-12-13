@@ -108,7 +108,7 @@ pub enum PerfFocus {
     Disk,
 }
 
-/// Transient Toast payload for a service Start / Stop / Enable result.
+/// Transient Toast payload for a service Start / Stop / Restart / Enable result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServiceToast {
     pub title: String,
@@ -397,6 +397,17 @@ impl State {
         self.service_toast = Some(service_toast_for("stop", &name, outcome));
     }
 
+    pub fn restart_selected_service(&mut self) {
+        let Some(name) = self.selected_service.clone() else {
+            return;
+        };
+        let outcome = self.source.restart_service(&name);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+        }
+        self.service_toast = Some(service_toast_for("restart", &name, outcome));
+    }
+
     pub fn enable_selected_service(&mut self, enabled: bool) {
         let Some(name) = self.selected_service.clone() else {
             return;
@@ -577,6 +588,7 @@ fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) ->
             let (title, description) = match action {
                 "start" => (format!("Started {name}"), "Service is now Running.".into()),
                 "stop" => (format!("Stopped {name}"), "Service is now Stopped.".into()),
+                "restart" => (format!("Restarted {name}"), "Service is now Running.".into()),
                 "enable" => (format!("Enabled {name}"), "Startup type set to Automatic.".into()),
                 "disable" => (format!("Disabled {name}"), "Startup type set to Disabled.".into()),
                 _ => (format!("Updated {name}"), "Service change applied.".into()),
@@ -599,6 +611,7 @@ fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) ->
             let verb = match action {
                 "start" => "start",
                 "stop" => "stop",
+                "restart" => "restart",
                 "enable" => "enable",
                 "disable" => "disable",
                 _ => "update",
@@ -1700,6 +1713,76 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.sample.service("RemoteRegistry").map(|s| s.start_type), Some(ServiceStartType::Automatic));
         assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Enabled")));
+    }
+
+    #[test]
+    fn restart_selected_service_running_and_stopped() {
+        use telemetry::ServiceStatus;
+
+        let mut s = State { selected_service: Some("Spooler".into()), ..Default::default() };
+        let before_pid = s.sample.service("Spooler").and_then(|row| row.pid);
+        s.restart_selected_service();
+        let after = s.sample.service("Spooler").expect("Spooler");
+        assert_eq!(after.status, ServiceStatus::Running);
+        assert_ne!(after.pid, before_pid);
+        let toast = s.service_toast.as_ref().expect("success toast");
+        assert!(!toast.is_error);
+        assert!(toast.title.contains("Restarted"));
+        assert!(toast.description.contains("Running"));
+
+        s.selected_service = Some("Fax".into());
+        s.restart_selected_service();
+        assert_eq!(s.sample.service("Fax").map(|row| row.status), Some(ServiceStatus::Running));
+        assert!(s.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Restarted")));
+    }
+
+    #[test]
+    fn restart_selected_service_none_is_noop() {
+        let mut s = State { selected_service: None, ..Default::default() };
+        s.restart_selected_service();
+        assert!(s.service_toast.is_none());
+        assert_eq!(s.sample.service("Fax").map(|row| row.status), Some(telemetry::ServiceStatus::Stopped));
+    }
+
+    #[test]
+    fn restart_unknown_service_error_toast_without_mutating() {
+        let mut s = State { selected_service: Some("missing-svc".into()), ..Default::default() };
+        let before = s.sample.clone();
+        s.restart_selected_service();
+        assert_eq!(s.sample, before);
+        let toast = s.service_toast.as_ref().expect("failure toast");
+        assert!(toast.is_error);
+        assert!(toast.title.contains("Could not restart"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn service_restart_action() {
+        use telemetry::ServiceStatus;
+
+        let mut rt = runtime();
+        rt.state.section = 5;
+        rt.state.selected_service = Some("Spooler".into());
+        rt.frame(0.0);
+        let before_pid = rt.state.sample.service("Spooler").and_then(|row| row.pid);
+        let (x, y) = rt.find("service-restart").expect("service-restart");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::Running));
+        assert_ne!(rt.state.sample.service("Spooler").and_then(|row| row.pid), before_pid);
+        assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Restarted")));
+
+        rt.state.selected_service = Some("Fax".into());
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt.find("service-restart").expect("service-restart");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.sample.service("Fax").map(|row| row.status), Some(ServiceStatus::Running));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("service-toast").is_some());
     }
 
     #[cfg(windows)]

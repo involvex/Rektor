@@ -15,7 +15,7 @@ mod sysinfo_source;
 
 pub use services::{
     ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, collect_services, filter_services,
-    map_scm_error_code, parse_service_description_config, seed_services, set_service_enabled, start_service, stop_service,
+    map_scm_error_code, parse_service_description_config, restart_service, seed_services, set_service_enabled, start_service, stop_service,
     visible_services,
 };
 pub use sockets::{
@@ -271,6 +271,7 @@ pub trait TelemetrySource {
     fn end_tasks(&mut self, pids: &[u32]);
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn stop_service(&mut self, name: &str) -> ServiceActionOutcome;
+    fn restart_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome;
 }
 
@@ -358,6 +359,13 @@ impl TelemetrySource for LiveSource {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.stop_service(name),
             Self::Sysinfo(s) => s.stop_service(name),
+        }
+    }
+
+    fn restart_service(&mut self, name: &str) -> ServiceActionOutcome {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.restart_service(name),
+            Self::Sysinfo(s) => s.restart_service(name),
         }
     }
 
@@ -551,6 +559,23 @@ impl TelemetrySource for MockSource {
             return ServiceActionOutcome::Ok;
         }
         ServiceActionOutcome::Failed
+    }
+
+    fn restart_service(&mut self, name: &str) -> ServiceActionOutcome {
+        let Some(status) = self.services.iter().find(|s| s.name == name).map(|s| s.status) else {
+            return ServiceActionOutcome::Failed;
+        };
+        match status {
+            ServiceStatus::Stopped => self.start_service(name),
+            ServiceStatus::Running | ServiceStatus::Paused => {
+                let stop = self.stop_service(name);
+                if stop != ServiceActionOutcome::Ok {
+                    return stop;
+                }
+                self.start_service(name)
+            }
+            _ => ServiceActionOutcome::Failed,
+        }
     }
 
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
@@ -1181,6 +1206,22 @@ mod tests {
         assert_eq!(src.enable_service("RemoteRegistry", true), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().service("RemoteRegistry").map(|s| s.start_type), Some(ServiceStartType::Automatic));
         assert_eq!(src.enable_service("missing-svc", true), ServiceActionOutcome::Failed);
+    }
+
+    #[test]
+    fn mock_service_restart_running_and_stopped() {
+        let mut src = MockSource::new();
+        let before_pid = src.peek().service("Spooler").and_then(|s| s.pid);
+        assert_eq!(src.restart_service("Spooler"), ServiceActionOutcome::Ok);
+        let after = src.peek();
+        let spooler = after.service("Spooler").expect("Spooler");
+        assert_eq!(spooler.status, ServiceStatus::Running);
+        assert!(spooler.pid.is_some());
+        assert_ne!(spooler.pid, before_pid);
+
+        assert_eq!(src.restart_service("Fax"), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().service("Fax").map(|s| s.status), Some(ServiceStatus::Running));
+        assert_eq!(src.restart_service("missing-svc"), ServiceActionOutcome::Failed);
     }
 
     #[test]
