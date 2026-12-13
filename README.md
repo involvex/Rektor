@@ -46,7 +46,7 @@ git push origin HEAD v0.1.2
 
 ## Rune pin
 
-Pinned to Rune `dev` revision `80faa677952c`. Update `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry together, then run `rune check --pins-only`.
+Pinned to Rune `dev` revision `a75c68af4d2d` (see `.rune-pin.json`). Update with `rune pins sync --rev <sha>` (or bump every `rev` together), then `rune check --pins-only`.
 
 ## Agent skills
 

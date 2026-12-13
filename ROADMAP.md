@@ -9,7 +9,6 @@
 
 ## Next
 
-- [ ] Refresh the Rune pin across rune / rune-kit / rune-theme-opencode and every [patch.crates-io] entry together; verify with rune check --pins-only
 - [ ] Cut v0.1.3 — bump workspace version, tag, and attach `rektor-windows-x64.exe` once this batch is reviewed
 
 ## Later
@@ -39,6 +38,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Refresh the Rune pin to `a75c68af4d2d` across rune / rune-kit / rune-theme-opencode and `[patch.crates-io]` (drop AccessKit patches; keep naga / parley_engine / sctk-adwaita / wgpu-hal / winit); add `.rune-pin.json`; `Button::on_press` now takes optional `&mut Tx` instead of `on_press_tx`
 - [x] Virtualize Processes table body with `El::virtual_rows` (rune-kit sortable backend) inside the existing 200-row cap; reveal selected row while scrolling
 - [x] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
 - [x] Process tree beside the flat list, built from `parent_pid` (list stays the default). End Task offers “End tree” through the existing confirm dialog; Mock drops the subtree, live Windows kills children first

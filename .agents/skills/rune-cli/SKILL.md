@@ -26,9 +26,10 @@ On Windows, stock `dx` 0.7.10 often falls back to watch-and-restart. Prefer that
 
 When bumping:
 
-1. Change every `rev` together.
-2. Refresh the patch crate list from that revision's root `Cargo.toml`.
-3. Run `rune check --pins-only`.
+1. Prefer `rune pins sync --rev <sha>` (updates every `rev`, refreshes `[patch.crates-io]`, refreshes `Cargo.lock`, writes `.rune-pin.json`).
+2. Or change every `rev` together and refresh the patch crate list from that revision's root `Cargo.toml`.
+3. Run `rune check --pins-only` (offline via `.rune-pin.json` when present).
+4. Keep the installed `rune` CLI on the same rev as the workspace pin when possible.
 
 ## Config
 

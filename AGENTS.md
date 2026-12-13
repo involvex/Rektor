@@ -21,7 +21,7 @@
 
 ## Conventions
 
-- Keep `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry on one URL + rev.
+- Keep `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry on one URL + rev; prefer `rune pins sync --rev <sha>` and keep `.rune-pin.json` committed.
 - Prefer `rune_theme_opencode::kit` semantic colors over raw hex; force dark with `kit(true)`.
 - Pad with `Cx::safe_area()` and `bottom.max(cx.keyboard_inset())`.
 - Springs stay critically damped (`Spring::new(duration, 0.0)`).
@@ -31,7 +31,7 @@
 ## Gotchas
 
 - Stock `dx` 0.7.10 on Windows often falls back to watch-and-restart.
-- On Rune `80faa677`, use `.padding(n)` (not `.p(n)`) and `.grow(1.0)` (not `.grow()`); view takes `Cx<State>`.
+- On Rune `a75c68af`, use `.padding(n)` (not `.p(n)`) and `.grow(1.0)` (not `.grow()`); view takes `Cx<State>`. Clipboard buttons use `Button::on_press(|s, tx: &mut Tx| …)` (no `on_press_tx`).
 - Lib crate is `rektor` (`[lib] name = "rektor"`); desktop calls `rektor::desktop_spec()`.
 - Prefer `%USERPROFILE%\.cargo\bin\rune.exe` if the Bun-global `rune` fails (`core-js` missing).
 - `End Task` opens a rune-kit confirm Dialog (toolbar + inspector); Escape / Cancel dismisses. Confirm ends the task and selects the next visible table row. `MockSource` only drops rows; `SysinfoSource` calls `process.kill()`. When the selection has children, the dialog also offers End tree (children first, then the parent).
@@ -40,7 +40,7 @@
 - Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
 - Provenance badges (`Measured` / `Estimated` / `Unavailable`) tag per-process network (Estats vs share), GPU (PDH / warm-up), and startup impact (WDI vs NotMeasured).
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
-- Processes table caps at `PROCESS_TABLE_CAP` (200) after filter/sort; footer shows `Showing N of M`. The body uses `El::virtual_rows` (fixed `ROW_STRIDE`, reveal selected) so only the scroll window mounts. Copy as TSV / End Task next-row use the same capped window (`Tx::copy` via `on_press_tx`).
+- Processes table caps at `PROCESS_TABLE_CAP` (200) after filter/sort; footer shows `Showing N of M`. The body uses `El::virtual_rows` (fixed `ROW_STRIDE`, reveal selected) so only the scroll window mounts. Copy as TSV / End Task next-row use the same capped window (`Tx::copy` via `on_press` with `&mut Tx`).
 - Network socket table comes from `netstat2` on `HostSample::sockets` (Mock seeds; live empty on collect failure). Filter with `socket_query` (process / IP / port). Row keys include protocol and a `#N` suffix because two UDP sockets can share a PID and local address.
 - Settings cards scroll inside `settings-scroll`. The stack is taller than the pane.
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.

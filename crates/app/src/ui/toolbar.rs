@@ -1,6 +1,6 @@
 //! Shell toolbars: Processes filters plus shared sampling controls.
 
-use rune::{El, HelpKey, Spring, TextEdit, TextStyle, el, row, spacer, text};
+use rune::{El, HelpKey, Spring, TextEdit, TextStyle, Tx, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 use telemetry::{ClassFilter, ProcessClass, ProcessView, ServiceFilter, StartupFilter};
 
@@ -168,7 +168,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
 
     let copy = Button::new("Copy as TSV")
         .variant(ButtonVariant::Ghost)
-        .on_press_tx(|s: &mut State, tx| {
+        .on_press(|s: &mut State, tx: &mut Tx| {
             let rows = s.visible_process_rows();
             tx.copy(telemetry::processes_tsv(&rows));
         })
