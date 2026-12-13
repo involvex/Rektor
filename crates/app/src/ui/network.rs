@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, NetIface, SocketRow, filter_sockets, format_bytes, format_rate, history_ago_label};
+use telemetry::{HISTORY_LEN, NetIface, SocketRow, SocketSortColumn, format_bytes, format_rate, history_ago_label, visible_sockets};
 
 use crate::State;
 use crate::ui::provenance::provenance_footer;
@@ -86,6 +86,50 @@ fn talker_row(k: &Kit, name: &str, pid: u32, rate: u64, selected: bool) -> El {
         .child(row().w(72.0).child(text(format!("{pid}")).font(FONT_MONO).color(k.c.text_muted)))
         .child(el().grow(1.0))
         .child(text(format_rate(rate)).font(FONT_MONO).color(k.c.text_base))
+}
+
+fn sort_header(k: &Kit, label: &str, key: &str, col: SocketSortColumn, s: &State, width: f32) -> El {
+    let active = s.socket_sort == col;
+    let mark = if active {
+        match s.socket_sort_dir {
+            telemetry::SortDir::Asc => " ↑",
+            telemetry::SortDir::Desc => " ↓",
+        }
+    } else {
+        ""
+    };
+    let title = format!("{label}{mark}");
+    row()
+        .key(key)
+        .w(width)
+        .h(ROW_H)
+        .center_y()
+        .on_press(move |st: &mut State| st.set_socket_sort(col))
+        .role("columnheader")
+        .help(format!("Sort by {label}"))
+        .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
+}
+
+fn sort_header_grow(k: &Kit, label: &str, key: &str, col: SocketSortColumn, s: &State) -> El {
+    let active = s.socket_sort == col;
+    let title = if active {
+        match s.socket_sort_dir {
+            telemetry::SortDir::Asc => format!("{label} ↑"),
+            telemetry::SortDir::Desc => format!("{label} ↓"),
+        }
+    } else {
+        label.to_string()
+    };
+    row()
+        .key(key)
+        .grow(1.0)
+        .h(ROW_H)
+        .min_w(0.0)
+        .center_y()
+        .on_press(move |st: &mut State| st.set_socket_sort(col))
+        .role("columnheader")
+        .help(format!("Sort by {label}"))
+        .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
 /// Identity shared by every socket on the same protocol and endpoints.
@@ -269,7 +313,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
             "net-provenance",
         ));
 
-    let sockets = filter_sockets(&sample.sockets, &s.socket_query.text);
+    let sockets = visible_sockets(&sample.sockets, &s.socket_query.text, s.socket_sort, s.socket_sort_dir);
     let mut socket_list = col().key("socket-list").w_full();
     if sockets.is_empty() {
         let empty =
@@ -307,12 +351,12 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                     .gap(8.0)
                     .center_y()
                     .fill(k.c.layer_01)
-                    .child(row().w(120.0).child(text("Process").font(FONT_LABEL).color(k.c.text_muted)))
-                    .child(row().w(64.0).child(text("PID").font(FONT_LABEL).color(k.c.text_muted)))
-                    .child(row().w(48.0).child(text("Proto").font(FONT_LABEL).color(k.c.text_muted)))
-                    .child(row().w(170.0).child(text("Local").font(FONT_LABEL).color(k.c.text_muted)))
-                    .child(row().w(170.0).child(text("Remote").font(FONT_LABEL).color(k.c.text_muted)))
-                    .child(el().grow(1.0).child(text("State").font(FONT_LABEL).color(k.c.text_muted))),
+                    .child(sort_header(k, "Process", "socket-sort-process", SocketSortColumn::Process, s, 120.0))
+                    .child(sort_header(k, "PID", "socket-sort-pid", SocketSortColumn::Pid, s, 64.0))
+                    .child(sort_header(k, "Proto", "socket-sort-protocol", SocketSortColumn::Protocol, s, 48.0))
+                    .child(sort_header(k, "Local", "socket-sort-local", SocketSortColumn::Local, s, 170.0))
+                    .child(sort_header(k, "Remote", "socket-sort-remote", SocketSortColumn::Remote, s, 170.0))
+                    .child(sort_header_grow(k, "State", "socket-sort-state", SocketSortColumn::State, s)),
             ),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))

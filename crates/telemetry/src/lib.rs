@@ -18,7 +18,9 @@ pub use services::{
     map_scm_error_code, parse_service_description_config, seed_services, set_service_enabled, start_service, stop_service,
     visible_services,
 };
-pub use sockets::{SocketRow, attach_socket_process_names, collect_sockets, filter_sockets, seed_sockets};
+pub use sockets::{
+    SocketRow, SocketSortColumn, attach_socket_process_names, collect_sockets, filter_sockets, seed_sockets, visible_sockets,
+};
 pub use startup::{
     StartupApp, StartupFilter, StartupImpact, StartupMeasure, StartupSortColumn, apply_startup_impact, classify_startup_impact,
     collect_startup_apps, filter_startup, parse_startup_info_xml, seed_startup_apps, visible_startup,

@@ -2,7 +2,6 @@
 
 ## Now (v0.1.5)
 
-- [ ] Sortable Network socket table — pure `SocketSortColumn` + `visible_sockets` helper in telemetry, clickable headers in `ui/network.rs`, headless tests. Same UX as the Processes table; filter query still applies first
 - [ ] Keyboard row navigation — Up/Down move the Processes selection through the same capped window used by Copy TSV / End Task, including Tree view (skip collapsed descendants). Enter opens the inspector, Delete keeps its current behavior
 - [ ] Service Restart on the selected service (stop → start, or start when stopped) through the existing SCM seam; reuse `ServiceActionOutcome` and the service Toast
 - [ ] Service startup type as Manual / Automatic / Disabled instead of Enable-only — generalize `services::set_enabled` to `set_start_type`, keep `enable_service` as a thin wrapper so existing callers/tests stay valid
@@ -47,6 +46,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Sortable Network socket table — pure `SocketSortColumn` + `visible_sockets` helper in telemetry, clickable headers in `ui/network.rs`, headless tests. Same UX as the Processes table; filter query still applies first
 - [x] Cut v0.1.4 — host Disk on Performance, per-process Disk column, Always on top Settings toggle, toolbar polish, SHARE.md retitled for the cut; workspace version bump via `scripts/bump-version.*`
 - [x] Always on top setting (Rune `WindowHandle::set_always_on_top`), persisted with sample interval / pause. Tray / taskbar / global hotkey stay Later spikes
 - [x] Host disk bytes/sec on Performance, plus a per-process disk column with a Measured / Unavailable badge. Use `sysinfo` disk counters where they exist

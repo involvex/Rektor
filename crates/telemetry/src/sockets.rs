@@ -18,6 +18,17 @@ pub struct SocketRow {
     pub state: String,
 }
 
+/// Sortable Network socket table columns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SocketSortColumn {
+    Process,
+    Pid,
+    Protocol,
+    Local,
+    Remote,
+    State,
+}
+
 /// Seeded sockets for headless tests / MockSource.
 pub fn seed_sockets() -> Vec<SocketRow> {
     vec![
@@ -128,6 +139,30 @@ pub fn filter_sockets<'a>(sockets: &'a [SocketRow], query: &str) -> Vec<&'a Sock
         .collect()
 }
 
+/// Filter + sort for the Network socket table. Pure; does not mutate `sockets`.
+pub fn visible_sockets<'a>(sockets: &'a [SocketRow], query: &str, sort: SocketSortColumn, dir: crate::SortDir) -> Vec<&'a SocketRow> {
+    let mut out = filter_sockets(sockets, query);
+    out.sort_by(|a, b| {
+        let ord = match sort {
+            SocketSortColumn::Process => a.process_name.to_ascii_lowercase().cmp(&b.process_name.to_ascii_lowercase()),
+            SocketSortColumn::Pid => a.pid.cmp(&b.pid),
+            SocketSortColumn::Protocol => a.protocol.to_ascii_lowercase().cmp(&b.protocol.to_ascii_lowercase()),
+            SocketSortColumn::Local => a.local_addr.to_ascii_lowercase().cmp(&b.local_addr.to_ascii_lowercase()),
+            SocketSortColumn::Remote => a.remote_addr.to_ascii_lowercase().cmp(&b.remote_addr.to_ascii_lowercase()),
+            SocketSortColumn::State => a.state.to_ascii_lowercase().cmp(&b.state.to_ascii_lowercase()),
+        };
+        match dir {
+            crate::SortDir::Asc => ord,
+            crate::SortDir::Desc => ord.reverse(),
+        }
+        .then_with(|| a.pid.cmp(&b.pid))
+        .then_with(|| a.local_addr.cmp(&b.local_addr))
+        .then_with(|| a.remote_addr.cmp(&b.remote_addr))
+        .then_with(|| a.protocol.cmp(b.protocol))
+    });
+    out
+}
+
 fn format_endpoint(addr: IpAddr, port: u16) -> String {
     match addr {
         IpAddr::V4(v4) => format!("{v4}:{port}"),
@@ -149,6 +184,38 @@ mod tests {
         assert!(filter_sockets(&rows, "93.184.216.34").iter().any(|s| s.pid == 3340));
         assert!(filter_sockets(&rows, "2375").iter().any(|s| s.pid == 2048));
         assert!(filter_sockets(&rows, "udp").iter().all(|s| s.protocol == "UDP"));
+    }
+
+    #[test]
+    fn sort_process_asc_is_alphabetical() {
+        let rows = seed_sockets();
+        let sorted = visible_sockets(&rows, "", SocketSortColumn::Process, crate::SortDir::Asc);
+        let names: Vec<_> = sorted.iter().map(|s| s.process_name.as_str()).collect();
+        assert_eq!(names, ["cursor", "dockerd", "firefox", "NetworkManager", "node"]);
+    }
+
+    #[test]
+    fn sort_pid_desc_puts_cursor_first() {
+        let rows = seed_sockets();
+        let sorted = visible_sockets(&rows, "", SocketSortColumn::Pid, crate::SortDir::Desc);
+        assert_eq!(sorted[0].pid, 48210);
+        assert_eq!(sorted.last().map(|s| s.pid), Some(441));
+    }
+
+    #[test]
+    fn sort_protocol_asc_puts_tcp_before_udp() {
+        let rows = seed_sockets();
+        let sorted = visible_sockets(&rows, "", SocketSortColumn::Protocol, crate::SortDir::Asc);
+        assert!(sorted.iter().position(|s| s.protocol == "TCP").unwrap() < sorted.iter().position(|s| s.protocol == "UDP").unwrap());
+    }
+
+    #[test]
+    fn visible_sockets_applies_filter_before_sort() {
+        let rows = seed_sockets();
+        let sorted = visible_sockets(&rows, "tcp", SocketSortColumn::Pid, crate::SortDir::Asc);
+        assert!(!sorted.is_empty());
+        assert!(sorted.iter().all(|s| s.protocol == "TCP"));
+        assert!(sorted.windows(2).all(|w| w[0].pid <= w[1].pid));
     }
 
     #[test]
