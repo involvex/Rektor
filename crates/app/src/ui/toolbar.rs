@@ -283,12 +283,7 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
         .child(startup_chip(k, "Enabled", "chip-startup-enabled", s.startup_filter == StartupFilter::Enabled, StartupFilter::Enabled))
         .child(startup_chip(k, "Disabled", "chip-startup-disabled", s.startup_filter == StartupFilter::Disabled, StartupFilter::Disabled));
 
-    toolbar_shell(k)
-        .child(search)
-        .child(chips)
-        .child(spacer())
-        .child(sampling_badges(s, k))
-        .child(pause_button(s, k))
+    toolbar_shell(k).child(search).child(chips).child(spacer()).child(sampling_badges(s, k)).child(pause_button(s, k))
 }
 
 pub fn services_toolbar(s: &State, k: &Kit) -> El {
@@ -309,12 +304,7 @@ pub fn services_toolbar(s: &State, k: &Kit) -> El {
         .child(service_chip(k, "Automatic", "chip-service-auto", s.service_filter == ServiceFilter::Automatic, ServiceFilter::Automatic))
         .child(service_chip(k, "Manual", "chip-service-manual", s.service_filter == ServiceFilter::Manual, ServiceFilter::Manual));
 
-    toolbar_shell(k)
-        .child(search)
-        .child(chips)
-        .child(spacer())
-        .child(sampling_badges(s, k))
-        .child(pause_button(s, k))
+    toolbar_shell(k).child(search).child(chips).child(spacer()).child(sampling_badges(s, k)).child(pause_button(s, k))
 }
 
 pub fn network_toolbar(s: &State, k: &Kit) -> El {

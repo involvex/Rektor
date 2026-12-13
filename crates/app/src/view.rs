@@ -120,16 +120,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(el().w(1.0).h_full().fill(k.c.border_muted))
         .child(pane);
 
-    let shell = col()
-        .w_full()
-        .h_full()
-        .pt(top)
-        .pr(right)
-        .pb(bottom_pad)
-        .pl(left)
-        .fill(k.c.bg_base)
-        .child(title_strip)
-        .child(body);
+    let shell = col().w_full().h_full().pt(top).pr(right).pb(bottom_pad).pl(left).fill(k.c.bg_base).child(title_strip).child(body);
 
     let subtree_len = s.selected_pid.map(|pid| telemetry::subtree_pids(&s.sample.processes, pid).len()).unwrap_or(0);
     let child_count = subtree_len.saturating_sub(1);
