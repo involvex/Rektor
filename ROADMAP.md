@@ -9,10 +9,10 @@
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
 - Post [SHARE.md](SHARE.md) once the v0.1.3 GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
+- Refresh [SHARE.md](SHARE.md) for the next cut to mention host Disk on Performance and the per-process Disk column (sysinfo I/O; Windows may include non-disk I/O)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; network sockets are the next virtualization candidate
 - If a live refresh fails after startup, keep the last good sample and show the same Sample data badge
 - Set priority on the selected process (Windows `SetPriorityClass`; Mock records it) with the same toast pattern as service actions. Efficiency mode (EcoQoS) waits until priority works
-- Host disk bytes/sec on Performance, plus a per-process disk column with a Measured / Unavailable badge. Use `sysinfo` disk counters where they exist
 - Startup enable/disable for a Run-key or Startup-folder entry (Windows-only, service-action outcome and toast). No delete in the first cut. After that: service Restart, and Manual / Automatic / Disabled instead of Enable-only-sets-Automatic
 - “Who has this file open”: a path field using Windows Restart Manager (user-mode, no driver) listing the processes that lock that path. Drag-and-drop only if the Rune window already accepts drops
 - Close one TCP connection from the socket table, behind the same confirm dialog. UDP stays view-only
@@ -32,6 +32,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Host disk bytes/sec on Performance, plus a per-process disk column with a Measured / Unavailable badge. Use `sysinfo` disk counters where they exist
 - [x] Polish header / filter bar: content-column toolbar (not over sidebar), denser Processes actions (`Pause` / `Copy TSV` / `Inspector`), lighter toolbar surface
 - [x] Cut v0.1.3 — TSV copy, process list cap + Showing N of M, network socket table, SHARE.md, Rune pin `a75c68af4d2d`, virtualized Processes, a11y pass, process tree / End tree, Windows-only nav gate, graceful Mock fallback, persisted Settings; workspace version bump via `scripts/bump-version.*`
 - [x] Refresh the Rune pin to `a75c68af4d2d` across rune / rune-kit / rune-theme-opencode and `[patch.crates-io]` (drop AccessKit patches; keep naga / parley_engine / sctk-adwaita / wgpu-hal / winit); add `.rune-pin.json`; `Button::on_press` now takes optional `&mut Tx` instead of `on_press_tx`

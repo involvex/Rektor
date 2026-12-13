@@ -39,7 +39,8 @@
 - Processes toolbar List / Tree: List is the flat sort. Tree nests by `parent_pid`, keeps ancestors of a filter match, and collapses on the row twisty. Copy TSV and End Task next-row follow that same capped window.
 - GPU comes from `sysinfo::Gpus`. Per-process GPU uses Windows PDH `\GPU Engine(*)\Utilization Percentage`.
 - Per-process network prefers Windows TCP Estats bytes, else connection-weighted host share via `netstat2`.
-- Provenance badges (`Measured` / `Estimated` / `Unavailable`) tag per-process network (Estats vs share), GPU (PDH / warm-up), and startup impact (WDI vs NotMeasured).
+- Provenance badges (`Measured` / `Estimated` / `Unavailable`) tag per-process network (Estats vs share), GPU (PDH / warm-up), disk I/O (`sysinfo` process counters; Windows includes non-disk I/O), and startup impact (WDI vs NotMeasured).
+- Host disk read/write bytes/sec come from soft-fail `sysinfo::Disks` on Performance; per-process Disk uses `Process::disk_usage` with `.with_disk_usage()`.
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
 - Processes table caps at `PROCESS_TABLE_CAP` (200) after filter/sort; footer shows `Showing N of M`. The body uses `El::virtual_rows` (fixed `ROW_STRIDE`, reveal selected) so only the scroll window mounts. Copy as TSV / End Task next-row use the same capped window (`Tx::copy` via `on_press` with `&mut Tx`).
 - Network socket table comes from `netstat2` on `HostSample::sockets` (Mock seeds; live empty on collect failure). Filter with `socket_query` (process / IP / port). Row keys include protocol and a `#N` suffix because two UDP sockets can share a PID and local address.

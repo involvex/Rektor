@@ -120,6 +120,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
             format_rate(proc.network_bps),
             true,
         )))
+        .child(row().w_full().gap(8.0).child(breakdown(k, "Disk", format_rate(proc.disk_bps), true)).child(el().grow(1.0)))
         .child(
             row()
                 .key("inspector-provenance")
@@ -130,7 +131,10 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .child(provenance_badge(k, s.sample.process_gpu_provenance, "inspector-gpu-provenance"))
                 .child(el().grow(1.0))
                 .child(text("Net").font(FONT_LABEL).color(k.c.text_muted))
-                .child(provenance_badge(k, s.sample.process_network_provenance, "inspector-net-provenance")),
+                .child(provenance_badge(k, s.sample.process_network_provenance, "inspector-net-provenance"))
+                .child(el().grow(1.0))
+                .child(text("Disk").font(FONT_LABEL).color(k.c.text_muted))
+                .child(provenance_badge(k, s.sample.process_disk_provenance, "inspector-disk-provenance")),
         )
         .child(
             col()

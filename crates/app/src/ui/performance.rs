@@ -77,6 +77,7 @@ fn focus_history(sample: &HostSample, focus: PerfFocus) -> &[f32; HISTORY_LEN] {
         PerfFocus::Memory => &sample.memory_history,
         PerfFocus::Gpu => &sample.gpu_history,
         PerfFocus::Network => &sample.network_history,
+        PerfFocus::Disk => &sample.disk_history,
     }
 }
 
@@ -86,6 +87,7 @@ fn focus_title(focus: PerfFocus) -> &'static str {
         PerfFocus::Memory => "Memory Utilization",
         PerfFocus::Gpu => "GPU Utilization",
         PerfFocus::Network => "Host Throughput",
+        PerfFocus::Disk => "Host Disk Throughput",
     }
 }
 
@@ -107,6 +109,9 @@ fn focus_subtitle(sample: &HostSample, focus: PerfFocus) -> String {
         }
         PerfFocus::Network => {
             format!("{} · ↓ {}  ↑ {}", sample.hostname, format_rate(sample.network_down_bps), format_rate(sample.network_up_bps))
+        }
+        PerfFocus::Disk => {
+            format!("{} · R {}  W {}", sample.hostname, format_rate(sample.disk_read_bps), format_rate(sample.disk_write_bps))
         }
     }
 }
@@ -180,7 +185,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
     let mint = rune_theme_opencode::scale("mint", true, 8);
     let focus = s.perf_focus;
     let accent = match focus {
-        PerfFocus::Gpu | PerfFocus::Network => mint,
+        PerfFocus::Gpu | PerfFocus::Network | PerfFocus::Disk => mint,
         _ => cobalt,
     };
 
@@ -234,6 +239,17 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
             &sample.network_history,
             PerfFocus::Network,
             focus == PerfFocus::Network,
+            mint,
+        ))
+        .child(subsystem_card(
+            k,
+            "perf-card-disk",
+            "Disk",
+            format_rate(sample.disk_total_bps()),
+            format!("R {} · W {}", format_rate(sample.disk_read_bps), format_rate(sample.disk_write_bps)),
+            &sample.disk_history,
+            PerfFocus::Disk,
+            focus == PerfFocus::Disk,
             mint,
         ));
 

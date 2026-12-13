@@ -18,6 +18,7 @@ const COL_CPU: f32 = 64.0;
 const COL_RAM: f32 = 80.0;
 const COL_GPU: f32 = 64.0;
 const COL_NET: f32 = 88.0;
+const COL_DISK: f32 = 88.0;
 const COL_NAME: f32 = 140.0;
 
 const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
@@ -63,6 +64,7 @@ fn header_row(s: &State, k: &Kit) -> El {
                 .child(sort_header(k, "RAM", "sort-ram", SortColumn::Ram, s, COL_RAM))
                 .child(sort_header(k, "GPU", "sort-gpu", SortColumn::Gpu, s, COL_GPU))
                 .child(sort_header(k, "Network", "sort-network", SortColumn::Network, s, COL_NET))
+                .child(sort_header(k, "Disk", "sort-disk", SortColumn::Disk, s, COL_DISK))
                 .child(
                     row()
                         .key("sort-cmd")
@@ -130,6 +132,7 @@ fn process_row(
     ram: u64,
     gpu: f32,
     net: u64,
+    disk: u64,
     cmd: &str,
     depth: u16,
     has_children: bool,
@@ -161,6 +164,9 @@ fn process_row(
                 .child(row().w(COL_RAM).h_full().px(8.0).center_y().child(text(format_bytes(ram)).font(FONT_MONO).color(k.c.text_base)))
                 .child(row().w(COL_GPU).h_full().px(8.0).center_y().child(text(format_pct(gpu)).font(FONT_MONO).color(k.c.text_base)))
                 .child(row().w(COL_NET).h_full().px(8.0).center_y().child(text(format_rate(net)).font(FONT_MONO_SM).color(k.c.text_muted)))
+                .child(
+                    row().w(COL_DISK).h_full().px(8.0).center_y().child(text(format_rate(disk)).font(FONT_MONO_SM).color(k.c.text_muted)),
+                )
                 .child(
                     row()
                         .grow(1.0)
@@ -224,7 +230,7 @@ pub fn process_table(s: &State, k: &Kit) -> El {
                     let Some(p) = s.sample.process(pid) else {
                         return el();
                     };
-                    process_row(&kit, s, p.pid, &p.name, p.cpu, p.ram_bytes, p.gpu, p.network_bps, &p.cmd, depth, has_children)
+                    process_row(&kit, s, p.pid, &p.name, p.cpu, p.ram_bytes, p.gpu, p.network_bps, p.disk_bps, &p.cmd, depth, has_children)
                 },
             )
             .virtual_rows_version(order.as_slice())

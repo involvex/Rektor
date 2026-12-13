@@ -116,7 +116,8 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(info_row(k, "Sample interval", format!("{:.1}s", s.sample_secs)))
         .child(info_row(k, "Paused", if s.paused { "Yes".into() } else { "No".into() }))
         .child(info_row(k, "Process network", s.sample.process_network_provenance.as_str().into()))
-        .child(info_row(k, "Process GPU", s.sample.process_gpu_provenance.as_str().into()));
+        .child(info_row(k, "Process GPU", s.sample.process_gpu_provenance.as_str().into()))
+        .child(info_row(k, "Process disk", s.sample.process_disk_provenance.as_str().into()));
     if let Some(reason) = s.source.fallback_reason() {
         backend_body = backend_body.child(info_row(k, "Sampler", format!("Sample data — {reason}")).key("settings-fallback"));
     }
@@ -124,7 +125,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         backend_body = backend_body.child(settings_path_row(k, &path.display().to_string()));
     }
     let backend_body = backend_body.child(
-        text("Measured · Estats / PDH / WDI · Estimated · share or PDH warm-up · Unavailable · no counter")
+        text("Measured · Estats / PDH / WDI / sysinfo I/O · Estimated · share or PDH warm-up · Unavailable · no counter")
             .font(FONT_UI)
             .color(k.c.text_muted),
     );
