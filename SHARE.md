@@ -16,7 +16,7 @@ Rektor v0.1.3: copy the visible Processes table as TSV, cap huge lists with a â€
 - Performance / GPU cards with honest sparkline windows (HISTORY_LEN Ã— sample interval); host Disk read/write throughput card
 - Network: host throughput charts, top talkers, socket table from `netstat2`
 - Startup Apps and Services (Windows): sortable tables, service Start/Stop/Enable with toasts, live service descriptions
-- Settings: sample interval (0.5 / 1.0 / 2.0) and pause; keyboard shortcuts listed there
+- Settings: sample interval (0.5 / 1.0 / 2.0), pause, and Always on top (Rune window stacking); keyboard shortcuts listed there
 
 ## Caveats (say these plainly)
 

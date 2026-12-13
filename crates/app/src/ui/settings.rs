@@ -1,4 +1,4 @@
-//! Settings workspace: sample interval, pause, shortcuts, and read-only backend notes.
+//! Settings workspace: sample interval, pause, always-on-top, shortcuts, and backend notes.
 
 use rune::{El, ScrollSpec, Spring, TextStyle, col, row, text};
 use rune_kit::{Button, Keybind, Kit};
@@ -108,6 +108,20 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(interval)
         .child(pause);
 
+    let always_on_top = Button::new(if s.always_on_top { "Disable Always on Top" } else { "Enable Always on Top" })
+        .on_press(|s: &mut State| s.toggle_always_on_top())
+        .build(k)
+        .key("settings-always-on-top")
+        .role("switch")
+        .checked(s.always_on_top)
+        .help(if s.always_on_top { "Keep window in normal stacking order" } else { "Keep window above other windows" });
+
+    let window_body = col()
+        .w_full()
+        .gap(10.0)
+        .child(text("Desktop window stacking. Uses Rune WindowHandle::set_always_on_top.").font(FONT_UI).color(k.c.text_muted))
+        .child(always_on_top);
+
     let mut backend_body = col()
         .key("settings-provenance")
         .w_full()
@@ -115,6 +129,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(info_row(k, "Backend", s.source.backend_label().into()))
         .child(info_row(k, "Sample interval", format!("{:.1}s", s.sample_secs)))
         .child(info_row(k, "Paused", if s.paused { "Yes".into() } else { "No".into() }))
+        .child(info_row(k, "Always on top", if s.always_on_top { "Yes".into() } else { "No".into() }))
         .child(info_row(k, "Process network", s.sample.process_network_provenance.as_str().into()))
         .child(info_row(k, "Process GPU", s.sample.process_gpu_provenance.as_str().into()))
         .child(info_row(k, "Process disk", s.sample.process_disk_provenance.as_str().into()));
@@ -159,6 +174,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .w_full()
         .gap(12.0)
         .child(settings_card(k, "settings-sampling", "Sampling", sampling_body))
+        .child(settings_card(k, "settings-window", "Window", window_body))
         .child(settings_card(k, "settings-shortcuts", "Keyboard shortcuts", shortcuts_body))
         .child(settings_card(k, "settings-backend", "Telemetry", backend_body))
         .child(settings_card(k, "settings-impact", "Startup impact bands", impact_body));

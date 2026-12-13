@@ -7,7 +7,7 @@ mod view;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey};
+use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
     ClassFilter, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SortColumn, SortDir,
     StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree, subtree_pids,
@@ -136,10 +136,14 @@ pub struct State {
     /// When true, the End Task confirm dialog is open.
     pub end_task_confirm: bool,
     pub paused: bool,
+    /// Keep the desktop window above others (`WindowHandle::set_always_on_top`).
+    pub always_on_top: bool,
     /// Live sample interval in seconds (Settings chips: 0.5 / 1.0 / 2.0).
     pub sample_secs: f64,
     /// Desktop config path. `None` in headless tests so they never read or write the user file.
     pub settings_path: Option<PathBuf>,
+    /// Native window for always-on-top. Set from desktop `App::on_window`; stays `None` headless.
+    pub window: Option<WindowHandle>,
     pub inspector_open: bool,
     pub sample: HostSample,
     pub source: LiveSource,
@@ -185,8 +189,10 @@ impl State {
             selected_pid,
             end_task_confirm: false,
             paused: false,
+            always_on_top: false,
             sample_secs: 1.0,
             settings_path: None,
+            window: None,
             inspector_open: true,
             sample,
             source,
@@ -210,6 +216,7 @@ impl State {
         let loaded = settings_file::load_user_settings(&path);
         state.sample_secs = loaded.sample_secs;
         state.paused = loaded.paused;
+        state.always_on_top = loaded.always_on_top;
         state.settings_path = Some(path);
         state
     }
@@ -224,11 +231,30 @@ impl State {
         self.persist_settings();
     }
 
+    pub fn toggle_always_on_top(&mut self) {
+        self.set_always_on_top(!self.always_on_top);
+    }
+
+    pub fn set_always_on_top(&mut self, on: bool) {
+        self.always_on_top = on;
+        if let Some(window) = &self.window {
+            window.set_always_on_top(on);
+        }
+        self.persist_settings();
+    }
+
+    /// Desktop `App::on_window`: remember the handle and apply the persisted stacking flag.
+    pub fn attach_window(&mut self, window: WindowHandle) {
+        window.set_always_on_top(self.always_on_top);
+        self.window = Some(window);
+    }
+
     fn persist_settings(&self) {
         let Some(path) = &self.settings_path else {
             return;
         };
-        let settings = settings_file::UserSettings { sample_secs: self.sample_secs, paused: self.paused };
+        let settings =
+            settings_file::UserSettings { sample_secs: self.sample_secs, paused: self.paused, always_on_top: self.always_on_top };
         // A failed write keeps the in-memory setting. The next change tries again.
         drop(settings_file::save_user_settings(path, &settings));
     }
@@ -1530,10 +1556,13 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.section, 6);
         assert!(rt.find("settings-sampling").is_some());
+        assert!(rt.find("settings-window").is_some());
+        assert!(rt.find("settings-always-on-top").is_some());
         assert!(rt.find("settings-shortcuts").is_some());
         assert!(rt.find("settings-shortcut-0").is_some());
         assert!(rt.find("settings-interval-1").is_some());
         assert_eq!(rt.state.sample_secs, 1.0);
+        assert!(!rt.state.always_on_top);
 
         let (x, y) = rt.find("settings-interval-2").expect("settings-interval-2");
         rt.pointer_down(x, y);
@@ -1541,6 +1570,13 @@ mod tests {
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.sample_secs, 2.0);
         assert_eq!(rt.state.source.backend_label(), "Mock");
+
+        let (x, y) = rt.find("settings-always-on-top").expect("settings-always-on-top");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.always_on_top);
+        assert!(rt.state.window.is_none(), "headless keeps no WindowHandle");
     }
 
     fn temp_settings_path(name: &str) -> std::path::PathBuf {
@@ -1559,7 +1595,7 @@ mod tests {
         assert_eq!(missing, settings_file::UserSettings::default());
         assert!(!path.exists(), "loading a missing file must not create it");
 
-        let written = settings_file::UserSettings { sample_secs: 2.0, paused: true };
+        let written = settings_file::UserSettings { sample_secs: 2.0, paused: true, always_on_top: true };
         settings_file::save_user_settings(&path, &written).expect("save");
         assert_eq!(settings_file::load_user_settings(&path), written);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
@@ -1580,25 +1616,44 @@ mod tests {
 
         std::fs::write(&path, "sample_secs=0.5\npaused=yes\n").expect("write");
         assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+
+        std::fs::write(&path, "sample_secs=0.5\npaused=false\nalways_on_top=maybe\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 
     #[test]
-    fn state_persists_interval_and_pause_only_when_path_is_set() {
+    fn settings_file_accepts_legacy_without_always_on_top() {
+        let path = temp_settings_path("legacy");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=0.5\npaused=true\n").expect("write");
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded.sample_secs, 0.5);
+        assert!(loaded.paused);
+        assert!(!loaded.always_on_top);
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn state_persists_interval_pause_and_always_on_top_only_when_path_is_set() {
         let path = temp_settings_path("state");
         let mut state = State::default();
         state.set_sample_secs(2.0);
         state.toggle_paused();
+        state.toggle_always_on_top();
         assert!(!path.exists(), "default state must not write a settings file");
         assert_eq!(state.sample_secs, 2.0);
         assert!(state.paused);
+        assert!(state.always_on_top);
 
         state.settings_path = Some(path.clone());
         state.set_sample_secs(0.5);
         state.toggle_paused();
+        state.toggle_always_on_top();
         let loaded = settings_file::load_user_settings(&path);
         assert_eq!(loaded.sample_secs, 0.5);
         assert!(!loaded.paused);
+        assert!(!loaded.always_on_top);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 
