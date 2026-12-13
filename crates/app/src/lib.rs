@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
-    ClassFilter, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SortColumn, SortDir,
-    StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree, subtree_pids,
+    ClassFilter, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SocketSortColumn,
+    SortColumn, SortDir, StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree, subtree_pids,
 };
 
 pub use view::view;
@@ -149,6 +149,8 @@ pub struct State {
     pub source: LiveSource,
     pub perf_focus: PerfFocus,
     pub selected_iface: Option<String>,
+    pub socket_sort: SocketSortColumn,
+    pub socket_sort_dir: SortDir,
     pub startup_filter: StartupFilter,
     pub startup_sort: StartupSortColumn,
     pub startup_sort_dir: SortDir,
@@ -198,6 +200,8 @@ impl State {
             source,
             perf_focus: PerfFocus::Cpu,
             selected_iface,
+            socket_sort: SocketSortColumn::Process,
+            socket_sort_dir: SortDir::Asc,
             startup_filter: StartupFilter::All,
             startup_sort: StartupSortColumn::Name,
             startup_sort_dir: SortDir::Asc,
@@ -402,6 +406,15 @@ impl State {
         } else {
             self.service_sort = col;
             self.service_sort_dir = SortDir::Desc;
+        }
+    }
+
+    pub fn set_socket_sort(&mut self, col: SocketSortColumn) {
+        if self.socket_sort == col {
+            self.socket_sort_dir = self.socket_sort_dir.toggle();
+        } else {
+            self.socket_sort = col;
+            self.socket_sort_dir = SortDir::Desc;
         }
     }
 
@@ -1063,9 +1076,12 @@ mod tests {
         press(&mut rt, Key::Text("4".into()));
         assert_eq!(keyed(&rt, "net-sockets").role, "table");
         assert_eq!(keyed(&rt, "socket-header").role, "row");
+        assert_eq!(keyed(&rt, "socket-sort-process").role, "columnheader");
         let socket = rt.elements().into_iter().find(|e| {
             e.key.as_deref().is_some_and(|k| {
-                k.starts_with("socket-") && !matches!(k, "socket-header" | "socket-scroll" | "socket-list" | "socket-empty")
+                k.starts_with("socket-")
+                    && !k.starts_with("socket-sort-")
+                    && !matches!(k, "socket-header" | "socket-scroll" | "socket-list" | "socket-empty")
             })
         });
         let socket = socket.expect("socket row");
@@ -1193,6 +1209,8 @@ mod tests {
             "net-talkers",
             "net-sockets",
             "socket-header",
+            "socket-sort-process",
+            "socket-sort-pid",
             "search-sockets",
             "net-provenance",
             "net-provenance-badge",
@@ -1201,6 +1219,27 @@ mod tests {
         }
         assert_eq!(rt.state.sample.process_network_provenance, telemetry::Provenance::Measured);
         assert!(!rt.state.sample.sockets.is_empty());
+    }
+
+    #[test]
+    fn socket_header_sort_toggles_column_and_direction() {
+        let mut rt = runtime();
+        rt.state.section = 3;
+        rt.frame(0.0);
+        assert_eq!(rt.state.socket_sort, SocketSortColumn::Process);
+        assert_eq!(rt.state.socket_sort_dir, SortDir::Asc);
+        assert!(rt.find("socket-sort-process").is_some());
+        let (x, y) = rt.find("socket-sort-pid").expect("socket-sort-pid");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.socket_sort, SocketSortColumn::Pid);
+        assert_eq!(rt.state.socket_sort_dir, SortDir::Desc);
+        let (x, y) = rt.find("socket-sort-pid").expect("socket-sort-pid");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.socket_sort_dir, SortDir::Asc);
     }
 
     #[test]
