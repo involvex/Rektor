@@ -46,6 +46,8 @@ fn sort_header(k: &Kit, label: &str, key: &str, col: StartupSortColumn, s: &Stat
         .h(ROW_H)
         .center_y()
         .on_press(move |st: &mut State| st.set_startup_sort(col))
+        .role("columnheader")
+        .help(format!("Sort by {label}"))
         .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
@@ -66,46 +68,55 @@ fn sort_header_grow(k: &Kit, label: &str, key: &str, col: StartupSortColumn, s: 
         .min_w(0.0)
         .center_y()
         .on_press(move |st: &mut State| st.set_startup_sort(col))
+        .role("columnheader")
+        .help(format!("Sort by {label}"))
         .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
 fn startup_row(k: &Kit, app: &StartupApp, selected: bool) -> El {
     let id = app.id.clone();
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
-    row()
+    col()
         .key(format!("startup-{}", app.id))
         .w_full()
-        .h(ROW_H)
-        .px(10.0)
-        .gap(8.0)
-        .center_y()
-        .fill(bg)
-        .on_press(move |s: &mut State| s.selected_startup = Some(id.clone()))
+        .role("row")
+        .label(app.name.clone())
+        .help(format!("{}, {}", app.name, if app.enabled { "enabled" } else { "disabled" }))
         .child(
             row()
-                .w(160.0)
-                .clip_rounded(0.0)
-                .child(text(app.name.clone()).font(FONT_UI).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
-        )
-        .child(row().w(72.0).child(text(if app.enabled { "On" } else { "Off" }).font(FONT_MONO).color(if app.enabled {
-            rune_theme_opencode::scale("mint", true, 8)
-        } else {
-            k.c.text_muted
-        })))
-        .child(row().w(72.0).child(text(app.impact.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
-        .child(row().w(110.0).child(provenance_badge(k, app.impact.provenance(), &format!("startup-prov-{}", app.id))))
-        .child(
-            row()
-                .w(140.0)
-                .clip_rounded(0.0)
-                .child(text(app.location.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
-        )
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .clip_rounded(0.0)
-                .child(text(app.command.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
+                .w_full()
+                .h(ROW_H)
+                .px(10.0)
+                .gap(8.0)
+                .center_y()
+                .fill(bg)
+                .on_press(move |s: &mut State| s.selected_startup = Some(id.clone()))
+                .child(
+                    row()
+                        .w(160.0)
+                        .clip_rounded(0.0)
+                        .child(text(app.name.clone()).font(FONT_UI).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
+                )
+                .child(row().w(72.0).child(text(if app.enabled { "On" } else { "Off" }).font(FONT_MONO).color(if app.enabled {
+                    rune_theme_opencode::scale("mint", true, 8)
+                } else {
+                    k.c.text_muted
+                })))
+                .child(row().w(72.0).child(text(app.impact.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
+                .child(row().w(110.0).child(provenance_badge(k, app.impact.provenance(), &format!("startup-prov-{}", app.id))))
+                .child(
+                    row()
+                        .w(140.0)
+                        .clip_rounded(0.0)
+                        .child(text(app.location.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
+                )
+                .child(
+                    row()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .clip_rounded(0.0)
+                        .child(text(app.command.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
+                ),
         )
 }
 
@@ -181,6 +192,8 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
 
     let table = col()
         .key("startup-table")
+        .role("table")
+        .label("Startup apps")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)

@@ -409,7 +409,30 @@ impl State {
 /// - Space — pause / resume (skipped while typing)
 /// - Escape — close End Task dialog, else clear the filter when non-empty
 /// - Delete — open End Task confirm on Processes (skipped while typing)
+///
+/// While the End Task dialog is open, Escape closes it and the other shortcuts
+/// above are swallowed so the confirm stays put.
+fn dialog_owns_shortcut(ev: &KeyEvent) -> bool {
+    if ev.is_command('k') {
+        return true;
+    }
+    match &ev.key {
+        Key::Delete => true,
+        Key::Text(t) => matches!(t.as_str(), " " | "/" | "1" | "2" | "3" | "4" | "5" | "6" | "7"),
+        _ => false,
+    }
+}
+
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.end_task_confirm {
+        if matches!(ev.key, Key::Escape) {
+            s.cancel_end_task();
+            return true;
+        }
+        // The confirm dialog stays up. Other shortcuts wait until it closes.
+        return dialog_owns_shortcut(ev);
+    }
+
     if ev.is_command('k') {
         focus_search(s, tx);
         return true;
@@ -575,19 +598,29 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+    use rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
     use telemetry::{ProcessClass, SysinfoInitError};
 
     fn runtime() -> Runtime<State> {
-        let mut rt = Runtime::new(State::default(), view::view, (1280.0, 800.0), Env::new(true, 2.0));
-        // Mirror AppSpec::on_key so unfocused rt.key shortcuts work in headless tests.
-        rt.on_key = Some(on_key_capture);
+        // Same keymap as desktop (`App::on_key_capture` before focused fields). `State::default`
+        // keeps MockSource; `desktop_spec` would otherwise open sysinfo.
+        let mut rt = App::new(desktop_spec())
+            .init(State::default)
+            .on_key_capture(on_key_capture)
+            .headless_runtime((1280.0, 800.0), Env::new(true, 2.0));
+        // Spec poll resamples every frame and would wipe a seeded sample. Shell tests
+        // expect that seed to survive `frame`; the one poll test installs it itself.
+        rt.poll = None;
         rt
     }
 
     fn press(rt: &mut Runtime<State>, key: Key) {
         rt.key(KeyEvent { key, mods: Mods::default() });
         rt.frame(1.0 / 60.0);
+    }
+
+    fn keyed(rt: &Runtime<State>, key: &str) -> ElementInfo {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing {key}"))
     }
 
     #[test]
@@ -912,6 +945,141 @@ mod tests {
         assert_eq!(rt.state.section, 0);
         assert!(!rt.state.paused);
         assert!(!rt.state.end_task_confirm);
+    }
+
+    #[test]
+    fn key_covers_shortcuts_and_dialog_states() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        for (index, section) in visible_nav(cfg!(windows)).enumerate() {
+            press(&mut rt, Key::Text(digit_key(index).into()));
+            assert_eq!(rt.state.section, section.id, "digit {}", digit_key(index));
+        }
+
+        press(&mut rt, Key::Text("2".into()));
+        assert_eq!(rt.state.section, SECTION_PERFORMANCE);
+        press(&mut rt, Key::Text("/".into()));
+        assert_eq!(rt.state.section, SECTION_PERFORMANCE, "Performance has no search");
+
+        press(&mut rt, Key::Text("4".into()));
+        press(&mut rt, Key::Text("/".into()));
+        assert_eq!(focused_key(&rt).as_deref(), Some("input"));
+
+        let (x, y) = rt.find("nav-processes").expect("nav-processes");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.section, SECTION_PROCESSES);
+        press(&mut rt, Key::Text(" ".into()));
+        assert!(rt.state.paused);
+        press(&mut rt, Key::Text(" ".into()));
+        assert!(!rt.state.paused);
+
+        rt.state.process_query.replace_text("cursor");
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        press(&mut rt, Key::Delete);
+        assert!(rt.state.end_task_confirm);
+        assert_eq!(keyed(&rt, "end-task-dialog-dialog").role, "dialog");
+        let section = rt.state.section;
+        let paused = rt.state.paused;
+        press(&mut rt, Key::Text("2".into()));
+        assert!(rt.state.end_task_confirm, "a section digit does not dismiss the confirm dialog");
+        assert_eq!(rt.state.section, section);
+        assert_eq!(rt.state.paused, paused);
+        press(&mut rt, Key::Escape);
+        assert!(!rt.state.end_task_confirm);
+        assert_eq!(rt.state.process_query.text, "cursor");
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.process_query.text.is_empty());
+
+        press(&mut rt, Key::Text("2".into()));
+        press(&mut rt, Key::Delete);
+        assert!(!rt.state.end_task_confirm);
+
+        press(&mut rt, Key::Text("1".into()));
+        rt.state.selected_pid = None;
+        rt.frame(0.0);
+        press(&mut rt, Key::Delete);
+        assert!(!rt.state.end_task_confirm);
+
+        press(&mut rt, Key::Text("3".into()));
+        rt.key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.section, SECTION_PROCESSES);
+        assert_eq!(focused_key(&rt).as_deref(), Some("input"));
+    }
+
+    #[test]
+    fn controls_expose_role_and_help() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        let nav = keyed(&rt, "sidebar");
+        assert_eq!(nav.role, "navigation");
+        let processes = keyed(&rt, "nav-processes");
+        assert_eq!(processes.role, "tab");
+        assert!(processes.help.as_deref().is_some_and(|h| h.contains("Open Processes")));
+        let chip = keyed(&rt, "chip-all");
+        assert_eq!(chip.role, "radio");
+        assert!(chip.help.as_deref().is_some_and(|h| h.contains("Show every process")));
+        assert_eq!(keyed(&rt, "filter-chips").role, "radiogroup");
+        assert_eq!(keyed(&rt, "view-chips").role, "radiogroup");
+        assert_eq!(keyed(&rt, "view-list").role, "radio");
+        let header = keyed(&rt, "sort-cpu");
+        assert_eq!(header.role, "columnheader");
+        assert!(header.help.as_deref().is_some_and(|h| h.contains("Sort by CPU")));
+        assert_eq!(keyed(&rt, "process-table").role, "table");
+        let row = keyed(&rt, "row-48210");
+        assert_eq!(row.role, "row");
+        assert!(row.help.as_deref().is_some_and(|h| h.contains("48210")));
+
+        press(&mut rt, Key::Text("4".into()));
+        assert_eq!(keyed(&rt, "net-sockets").role, "table");
+        assert_eq!(keyed(&rt, "socket-header").role, "row");
+        let socket = rt.elements().into_iter().find(|e| {
+            e.key.as_deref().is_some_and(|k| {
+                k.starts_with("socket-") && !matches!(k, "socket-header" | "socket-scroll" | "socket-list" | "socket-empty")
+            })
+        });
+        let socket = socket.expect("socket row");
+        assert_eq!(socket.role, "row");
+        assert!(socket.help.is_some());
+
+        if cfg!(windows) {
+            press(&mut rt, Key::Text("5".into()));
+            assert_eq!(keyed(&rt, "startup-table").role, "table");
+            assert_eq!(keyed(&rt, "startup-filter-chips").role, "radiogroup");
+            assert_eq!(keyed(&rt, "startup-sort-name").role, "columnheader");
+            let startup = rt.elements().into_iter().find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("startup-hkcu")));
+            assert_eq!(startup.expect("startup row").role, "row");
+
+            press(&mut rt, Key::Text("6".into()));
+            assert_eq!(keyed(&rt, "services-table").role, "table");
+            assert_eq!(keyed(&rt, "service-filter-chips").role, "radiogroup");
+            assert_eq!(keyed(&rt, "service-sort-name").role, "columnheader");
+            assert_eq!(keyed(&rt, "service-Spooler").role, "row");
+            assert_eq!(keyed(&rt, "chip-service-running").role, "radio");
+        }
+
+        press(&mut rt, Key::Text("7".into()));
+        if !cfg!(windows) {
+            press(&mut rt, Key::Text("5".into()));
+        }
+        assert_eq!(rt.state.section, SECTION_SETTINGS);
+        assert_eq!(keyed(&rt, "settings-intervals").role, "radiogroup");
+        assert_eq!(keyed(&rt, "settings-interval-1").role, "radio");
+        assert!(keyed(&rt, "settings-interval-1").help.as_deref().is_some_and(|h| h.contains("Sample every 1.0s")));
+
+        press(&mut rt, Key::Text("1".into()));
+        let (x, y) = rt.find("view-tree").expect("view-tree");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(keyed(&rt, "process-table").role, "tree");
+        let cursor = keyed(&rt, "row-48210");
+        assert_eq!(cursor.role, "treeitem");
+        assert_eq!(cursor.level, Some(1));
+        assert_eq!(cursor.expanded, Some(true));
     }
 
     #[test]

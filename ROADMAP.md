@@ -9,7 +9,6 @@
 
 ## Next
 
-- [ ] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
 - [ ] Virtualize long tables with rune-kit sortable::virtual_rows after measuring frame cost on a 500+ process host
 - [ ] Refresh the Rune pin across rune / rune-kit / rune-theme-opencode and every [patch.crates-io] entry together; verify with rune check --pins-only
 - [ ] Cut v0.1.3 — bump workspace version, tag, and attach `rektor-windows-x64.exe` once this batch is reviewed
@@ -40,6 +39,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
 - [x] Process tree beside the flat list, built from `parent_pid` (list stays the default). End Task offers “End tree” through the existing confirm dialog; Mock drops the subtree, live Windows kills children first
 - [x] Gate Windows-only sections (Startup Apps, Services) behind cfg!(windows) instead of showing empty tables elsewhere
 - [x] Graceful telemetry fallback: `SysinfoSource::try_new` returns an error instead of panicking; `LiveSource::sysinfo` keeps MockSource and shows a Sample data badge

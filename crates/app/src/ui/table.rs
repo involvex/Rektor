@@ -38,6 +38,8 @@ fn sort_header(k: &Kit, label: &str, key: &str, col: SortColumn, s: &State, widt
         .px(8.0)
         .center_y()
         .on_press(move |st: &mut State| st.set_sort(col))
+        .role("columnheader")
+        .help(format!("Sort by {label}"))
         .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
@@ -65,6 +67,8 @@ fn header_row(s: &State, k: &Kit) -> El {
                         .center_y()
                         .min_w(0.0)
                         .on_press(|st: &mut State| st.set_sort(SortColumn::Cmd))
+                        .role("columnheader")
+                        .help("Sort by Command")
                         .child(
                             text(if s.sort == SortColumn::Cmd {
                                 match s.sort_dir {
@@ -127,9 +131,16 @@ fn process_row(
 ) -> El {
     let selected = s.selected_pid == Some(pid);
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
-    col()
-        .key(format!("row-{pid}"))
-        .w_full()
+    let tree = s.process_view == ProcessView::Tree;
+    let mut row_el =
+        col().key(format!("row-{pid}")).w_full().role(if tree { "treeitem" } else { "row" }).label(name).help(format!("{name}, PID {pid}"));
+    if tree {
+        row_el = row_el.level(u32::from(depth) + 1);
+        if has_children {
+            row_el = row_el.expanded(!s.collapsed_pids.contains(&pid));
+        }
+    }
+    row_el
         .child(
             row()
                 .w_full()
@@ -187,6 +198,8 @@ pub fn process_table(s: &State, k: &Kit) -> El {
 
     let mut table = col()
         .key("process-table")
+        .role(if s.process_view == ProcessView::Tree { "tree" } else { "table" })
+        .label("Processes")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)

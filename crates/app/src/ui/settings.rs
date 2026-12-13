@@ -48,6 +48,9 @@ fn interval_chip(k: &Kit, label: &str, key: &str, secs: f64, selected: bool) -> 
         .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
         .motion(CHIP_SPRING)
         .on_press(move |s: &mut State| s.set_sample_secs(secs))
+        .role("radio")
+        .checked(selected)
+        .help(format!("Sample every {label}"))
         .child(text(label).font(FONT_LABEL).color(fg))
 }
 
@@ -83,6 +86,8 @@ fn shortcut_row(k: &Kit, action: &str, keys: &[&str], index: usize) -> El {
 pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let interval = row()
         .key("settings-intervals")
+        .role("radiogroup")
+        .label("Sample interval")
         .gap(8.0)
         .center_y()
         .child(interval_chip(k, "0.5s", "settings-interval-05", 0.5, (s.sample_secs - 0.5).abs() < 0.01))

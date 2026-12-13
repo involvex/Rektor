@@ -25,6 +25,15 @@ pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Clas
         .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
         .motion(CHIP_SPRING)
         .on_press(move |s: &mut State| s.class_filter = filter)
+        .role("radio")
+        .checked(selected)
+        .help(match label {
+            "All" => "Show every process",
+            "Apps" => "Show apps",
+            "Background" => "Show background processes",
+            "System" => "Show system processes",
+            _ => "Filter processes",
+        })
         .child(text(label).font(FONT_LABEL).color(fg))
 }
 
@@ -41,6 +50,8 @@ fn view_chip(k: &Kit, label: &str, key: &str, selected: bool, view: ProcessView)
         .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
         .motion(CHIP_SPRING)
         .on_press(move |s: &mut State| s.set_process_view(view))
+        .role("radio")
+        .checked(selected)
         .help(if view == ProcessView::Tree { "Show processes by parent" } else { "Show a flat process list" })
         .child(text(label).font(FONT_LABEL).color(fg))
 }
@@ -122,6 +133,8 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
 
     let chips = row()
         .key("filter-chips")
+        .role("radiogroup")
+        .label("Process class")
         .gap(6.0)
         .center_y()
         .child(filter_chip(k, "All", "chip-all", s.class_filter == ClassFilter::All, ClassFilter::All))
@@ -182,8 +195,16 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .child(search)
         .child(chips)
-        .child(view_chip(k, "List", "view-list", s.process_view == ProcessView::List, ProcessView::List))
-        .child(view_chip(k, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree))
+        .child(
+            row()
+                .key("view-chips")
+                .role("radiogroup")
+                .label("Process view")
+                .gap(6.0)
+                .center_y()
+                .child(view_chip(k, "List", "view-list", s.process_view == ProcessView::List, ProcessView::List))
+                .child(view_chip(k, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree)),
+        )
         .child(spacer())
         .child(sampling_badges(s, k))
         .child(pause_button(s, k))
@@ -221,6 +242,9 @@ fn startup_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Startup
         .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
         .motion(CHIP_SPRING)
         .on_press(move |s: &mut State| s.startup_filter = filter)
+        .role("radio")
+        .checked(selected)
+        .help(format!("Show {label} startup apps"))
         .child(text(label).font(FONT_LABEL).color(fg))
 }
 
@@ -237,6 +261,9 @@ fn service_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Service
         .border(1.0, if selected { k.c.bg_accent } else { k.c.border_muted })
         .motion(CHIP_SPRING)
         .on_press(move |s: &mut State| s.service_filter = filter)
+        .role("radio")
+        .checked(selected)
+        .help(format!("Show {label} services"))
         .child(text(label).font(FONT_LABEL).color(fg))
 }
 
@@ -252,6 +279,8 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
 
     let chips = row()
         .key("startup-filter-chips")
+        .role("radiogroup")
+        .label("Startup filter")
         .gap(6.0)
         .center_y()
         .child(startup_chip(k, "All", "chip-startup-all", s.startup_filter == StartupFilter::All, StartupFilter::All))
@@ -281,6 +310,8 @@ pub fn services_toolbar(s: &State, k: &Kit) -> El {
 
     let chips = row()
         .key("service-filter-chips")
+        .role("radiogroup")
+        .label("Service filter")
         .gap(6.0)
         .center_y()
         .child(service_chip(k, "All", "chip-service-all", s.service_filter == ServiceFilter::All, ServiceFilter::All))
