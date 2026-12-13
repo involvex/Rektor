@@ -30,7 +30,10 @@ fn nav_item(k: &Kit, section: &crate::NavSection, selected: bool, position: usiz
         .fill(bg)
         .motion(NAV_SPRING)
         .on_press(move |s: &mut State| s.section = id)
-        .help(section.label)
+        .role("tab")
+        .checked(selected)
+        .label(section.label)
+        .help(format!("Open {}", section.label))
         .help_keys([crate::digit_key(position)])
         .child(el().size(8.0, 8.0).radius(4.0).fill(if selected { k.c.bg_accent } else { k.c.border_base }))
         .child(text(section.label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(if selected {
@@ -41,7 +44,7 @@ fn nav_item(k: &Kit, section: &crate::NavSection, selected: bool, position: usiz
 }
 
 fn sidebar(k: &Kit, active: usize) -> El {
-    let mut side = col().key("sidebar").w(SIDEBAR_W).h_full().padding(8.0).gap(4.0).fill(k.c.bg_base);
+    let mut side = col().key("sidebar").w(SIDEBAR_W).h_full().padding(8.0).gap(4.0).fill(k.c.bg_base).role("navigation").label("Sections");
     for (position, section) in crate::visible_nav(cfg!(windows)).enumerate() {
         side = side.child(nav_item(k, section, active == section.id, position));
     }

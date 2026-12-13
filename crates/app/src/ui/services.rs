@@ -45,6 +45,8 @@ fn sort_header(k: &Kit, label: &str, key: &str, col: ServiceSortColumn, s: &Stat
         .h(ROW_H)
         .center_y()
         .on_press(move |st: &mut State| st.set_service_sort(col))
+        .role("columnheader")
+        .help(format!("Sort by {label}"))
         .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
@@ -56,40 +58,47 @@ fn service_row(k: &Kit, svc: &ServiceRow, selected: bool) -> El {
         ServiceStatus::Stopped => k.c.text_muted,
         _ => k.c.text_base,
     };
-    row()
+    col()
         .key(format!("service-{}", svc.name))
         .w_full()
-        .h(ROW_H)
-        .px(10.0)
-        .gap(8.0)
-        .center_y()
-        .fill(bg)
-        .on_press(move |s: &mut State| s.selected_service = Some(name.clone()))
+        .role("row")
+        .label(svc.display_name.clone())
+        .help(format!("{}, {}", svc.display_name, svc.status.as_str()))
         .child(
             row()
-                .w(180.0)
-                .clip_rounded(0.0)
-                .child(text(svc.display_name.clone()).font(FONT_UI).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
+                .w_full()
+                .h(ROW_H)
+                .px(10.0)
+                .gap(8.0)
+                .center_y()
+                .fill(bg)
+                .on_press(move |s: &mut State| s.selected_service = Some(name.clone()))
+                .child(
+                    row()
+                        .w(180.0)
+                        .clip_rounded(0.0)
+                        .child(text(svc.display_name.clone()).font(FONT_UI).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
+                )
+                .child(
+                    row()
+                        .w(120.0)
+                        .clip_rounded(0.0)
+                        .child(text(svc.name.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
+                )
+                .child(row().w(88.0).child(text(svc.status.as_str()).font(FONT_MONO).color(status_color)))
+                .child(row().w(96.0).child(text(svc.start_type.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
+                .child(
+                    row().w(72.0).child(
+                        text(match svc.pid {
+                            Some(pid) => format!("{pid}"),
+                            None => "—".into(),
+                        })
+                        .font(FONT_MONO)
+                        .color(k.c.text_muted),
+                    ),
+                )
+                .child(el().grow(1.0)),
         )
-        .child(
-            row()
-                .w(120.0)
-                .clip_rounded(0.0)
-                .child(text(svc.name.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
-        )
-        .child(row().w(88.0).child(text(svc.status.as_str()).font(FONT_MONO).color(status_color)))
-        .child(row().w(96.0).child(text(svc.start_type.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
-        .child(
-            row().w(72.0).child(
-                text(match svc.pid {
-                    Some(pid) => format!("{pid}"),
-                    None => "—".into(),
-                })
-                .font(FONT_MONO)
-                .color(k.c.text_muted),
-            ),
-        )
-        .child(el().grow(1.0))
 }
 
 pub fn services_workspace(s: &State, k: &Kit) -> El {
@@ -189,6 +198,8 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
 
     let table = col()
         .key("services-table")
+        .role("table")
+        .label("Services")
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)

@@ -102,25 +102,26 @@ fn socket_row(k: &Kit, sock: &SocketRow, selected: bool, key: String) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let pid = sock.pid;
     let name = if sock.process_name.is_empty() { "—".to_string() } else { sock.process_name.clone() };
-    row()
-        .key(key)
-        .w_full()
-        .h(ROW_H)
-        .px(10.0)
-        .gap(8.0)
-        .center_y()
-        .fill(bg)
-        .on_press(move |s: &mut State| {
-            if pid != 0 {
-                s.selected_pid = Some(pid);
-            }
-        })
-        .child(row().w(120.0).child(text(name).font(FONT_UI).color(k.c.text_base).truncate()))
-        .child(row().w(64.0).child(text(if pid == 0 { "—".into() } else { format!("{pid}") }).font(FONT_MONO).color(k.c.text_muted)))
-        .child(row().w(48.0).child(text(sock.protocol).font(FONT_MONO_SM).color(k.c.text_muted)))
-        .child(row().w(170.0).child(text(sock.local_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
-        .child(row().w(170.0).child(text(sock.remote_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
-        .child(el().grow(1.0).min_w(0.0).child(text(sock.state.clone()).font(FONT_MONO_SM).color(k.c.text_muted).truncate()))
+    col().key(key).w_full().role("row").label(name.clone()).help(format!("{name}, {pid}, {}", sock.local_addr)).child(
+        row()
+            .w_full()
+            .h(ROW_H)
+            .px(10.0)
+            .gap(8.0)
+            .center_y()
+            .fill(bg)
+            .on_press(move |s: &mut State| {
+                if pid != 0 {
+                    s.selected_pid = Some(pid);
+                }
+            })
+            .child(row().w(120.0).child(text(name).font(FONT_UI).color(k.c.text_base).truncate()))
+            .child(row().w(64.0).child(text(if pid == 0 { "—".into() } else { format!("{pid}") }).font(FONT_MONO).color(k.c.text_muted)))
+            .child(row().w(48.0).child(text(sock.protocol).font(FONT_MONO_SM).color(k.c.text_muted)))
+            .child(row().w(170.0).child(text(sock.local_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
+            .child(row().w(170.0).child(text(sock.remote_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
+            .child(el().grow(1.0).min_w(0.0).child(text(sock.state.clone()).font(FONT_MONO_SM).color(k.c.text_muted).truncate())),
+    )
 }
 
 pub fn network_workspace(s: &State, k: &Kit) -> El {
@@ -288,6 +289,8 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
 
     let sockets_panel = col()
         .key("net-sockets")
+        .role("table")
+        .label("Sockets")
         .w_full()
         .grow(1.0)
         .min_w(0.0)
@@ -296,20 +299,21 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
         .child(
-            row()
-                .key("socket-header")
-                .w_full()
-                .h(ROW_H)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
-                .fill(k.c.layer_01)
-                .child(row().w(120.0).child(text("Process").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(64.0).child(text("PID").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(48.0).child(text("Proto").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(170.0).child(text("Local").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(170.0).child(text("Remote").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(el().grow(1.0).child(text("State").font(FONT_LABEL).color(k.c.text_muted))),
+            col().key("socket-header").w_full().role("row").help("Socket columns").child(
+                row()
+                    .w_full()
+                    .h(ROW_H)
+                    .px(10.0)
+                    .gap(8.0)
+                    .center_y()
+                    .fill(k.c.layer_01)
+                    .child(row().w(120.0).child(text("Process").font(FONT_LABEL).color(k.c.text_muted)))
+                    .child(row().w(64.0).child(text("PID").font(FONT_LABEL).color(k.c.text_muted)))
+                    .child(row().w(48.0).child(text("Proto").font(FONT_LABEL).color(k.c.text_muted)))
+                    .child(row().w(170.0).child(text("Local").font(FONT_LABEL).color(k.c.text_muted)))
+                    .child(row().w(170.0).child(text("Remote").font(FONT_LABEL).color(k.c.text_muted)))
+                    .child(el().grow(1.0).child(text("State").font(FONT_LABEL).color(k.c.text_muted))),
+            ),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(col().key("socket-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(socket_list));
