@@ -13,15 +13,8 @@ const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
 
-/// Keyboard shortcut rows shown in Settings (action, keycap labels).
-const SHORTCUTS: &[(&str, &[&str])] = &[
-    ("Processes", &["1"]),
-    ("Performance", &["2"]),
-    ("GPU & NPU", &["3"]),
-    ("Network", &["4"]),
-    ("Startup Apps", &["5"]),
-    ("Services", &["6"]),
-    ("Settings", &["7"]),
+/// Shortcuts that are not a sidebar section. Section rows come from [`crate::visible_nav`].
+const ACTION_SHORTCUTS: &[(&str, &[&str])] = &[
     ("Focus search", &["/"]),
     ("Focus search", &["Ctrl", "K"]),
     ("Pause / Resume", &["Space"]),
@@ -146,8 +139,14 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let mut shortcuts_body = col().w_full().gap(8.0).child(
         text("Window-wide shortcuts. Typing in a filter leaves digit, Space, /, and Delete alone.").font(FONT_UI).color(k.c.text_muted),
     );
-    for (i, (action, keys)) in SHORTCUTS.iter().enumerate() {
-        shortcuts_body = shortcuts_body.child(shortcut_row(k, action, keys, i));
+    let mut shortcut_index = 0usize;
+    for (position, section) in crate::visible_nav(cfg!(windows)).enumerate() {
+        shortcuts_body = shortcuts_body.child(shortcut_row(k, section.label, &[crate::digit_key(position)], shortcut_index));
+        shortcut_index += 1;
+    }
+    for (action, keys) in ACTION_SHORTCUTS {
+        shortcuts_body = shortcuts_body.child(shortcut_row(k, action, keys, shortcut_index));
+        shortcut_index += 1;
     }
 
     let cards = col()

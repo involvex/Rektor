@@ -16,21 +16,11 @@ const NAV_SPRING: Spring = Spring::new(0.16, 0.0);
 const FONT_UI: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
 const FONT_UI_SEMIBOLD: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 
-const NAV: &[(&str, &str)] = &[
-    ("Processes", "nav-processes"),
-    ("Performance", "nav-performance"),
-    ("GPU & NPU", "nav-gpu"),
-    ("Network", "nav-network"),
-    ("Startup Apps", "nav-startup"),
-    ("Services", "nav-services"),
-    ("Settings", "nav-settings"),
-];
-
-fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
+fn nav_item(k: &Kit, section: &crate::NavSection, selected: bool, position: usize) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_base.alpha(0.0) };
-    let digit = char::from_digit((index as u32) + 1, 10).unwrap_or('?');
+    let id = section.id;
     row()
-        .key(key)
+        .key(section.key)
         .w_full()
         .h(32.0)
         .px(10.0)
@@ -39,21 +29,21 @@ fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El
         .radius(RADIUS)
         .fill(bg)
         .motion(NAV_SPRING)
-        .on_press(move |s: &mut State| s.section = index)
-        .help(label)
-        .help_keys([digit.to_string()])
+        .on_press(move |s: &mut State| s.section = id)
+        .help(section.label)
+        .help_keys([crate::digit_key(position)])
         .child(el().size(8.0, 8.0).radius(4.0).fill(if selected { k.c.bg_accent } else { k.c.border_base }))
-        .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(if selected {
+        .child(text(section.label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(if selected {
             k.c.text_base
         } else {
             k.c.text_muted
         }))
 }
 
-fn sidebar(s: &State, k: &Kit) -> El {
+fn sidebar(k: &Kit, active: usize) -> El {
     let mut side = col().key("sidebar").w(SIDEBAR_W).h_full().padding(8.0).gap(4.0).fill(k.c.bg_base);
-    for (i, (label, key)) in NAV.iter().enumerate() {
-        side = side.child(nav_item(k, label, key, s.section == i, i));
+    for (position, section) in crate::visible_nav(cfg!(windows)).enumerate() {
+        side = side.child(nav_item(k, section, active == section.id, position));
     }
     side
 }
@@ -83,25 +73,27 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let title_strip = titlebar.build(k);
 
-    let toolbar = match s.section {
-        0 => processes_toolbar(s, k),
-        1 => section_toolbar(s, k, "Performance"),
-        2 => section_toolbar(s, k, "GPU & NPU"),
-        3 => network_toolbar(s, k),
-        4 => startup_toolbar(s, k),
-        5 => services_toolbar(s, k),
+    // Startup Apps and Services are Windows-only; a stale id falls back to Settings.
+    let active = crate::active_section(s.section, cfg!(windows));
+    let toolbar = match active {
+        crate::SECTION_PROCESSES => processes_toolbar(s, k),
+        crate::SECTION_PERFORMANCE => section_toolbar(s, k, "Performance"),
+        crate::SECTION_GPU => section_toolbar(s, k, "GPU & NPU"),
+        crate::SECTION_NETWORK => network_toolbar(s, k),
+        crate::SECTION_STARTUP => startup_toolbar(s, k),
+        crate::SECTION_SERVICES => services_toolbar(s, k),
         _ => section_toolbar(s, k, "Settings"),
     };
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
-    let side = sidebar(s, k);
+    let side = sidebar(k, active);
 
-    let content = match s.section {
-        0 => processes_workspace(s, k),
-        1 => performance_workspace(s, k),
-        2 => gpu_workspace(s, k),
-        3 => network_workspace(s, k),
-        4 => startup_workspace(s, k),
-        5 => services_workspace(s, k),
+    let content = match active {
+        crate::SECTION_PROCESSES => processes_workspace(s, k),
+        crate::SECTION_PERFORMANCE => performance_workspace(s, k),
+        crate::SECTION_GPU => gpu_workspace(s, k),
+        crate::SECTION_NETWORK => network_workspace(s, k),
+        crate::SECTION_STARTUP => startup_workspace(s, k),
+        crate::SECTION_SERVICES => services_workspace(s, k),
         _ => settings_workspace(s, k),
     };
 

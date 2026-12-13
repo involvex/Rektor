@@ -168,7 +168,7 @@ Built on a **Fluid Desktop Grid** tailored to Rune's OpenCode desktop shell:
 
 - **Title strip:** ~28px top window bar with window controls and app title.
 - **Toolbar:** 50px fixed-height action bar with search, filter chips, sampling rate, and primary task actions.
-- **Sidebar:** ~200px left navigation rail (`Processes`, `Performance`, `GPU & NPU`, `Network`, `Startup`, `Services`, `Settings`).
+- **Sidebar:** ~200px left navigation rail (`Processes`, `Performance`, `GPU & NPU`, `Network`, `Startup`, `Services`, `Settings`). Startup and Services are Windows-only; other hosts show the five remaining sections.
 - **Workspace split:** Main content uses a compact 4-card telemetry summary bar (CPU, RAM, GPU, Network) above a split view: sortable process table on the left and a collapsible `cmd` & process inspector drawer on the right.
 - **Row density:** Balanced workstation density with 34px table rows and 16px/20px panel padding.
 
