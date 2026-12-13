@@ -1,12 +1,17 @@
 //! Sortable process table with 34px rows.
 
-use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
+use std::borrow::Cow;
+use std::rc::Rc;
+
+use rune::{El, GrowthSpec, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
 use telemetry::{ProcessView, SortColumn, capped_visible_rows, capped_visible_tree, format_bytes, format_pct, format_rate};
 
 use crate::State;
 
 const ROW_H: f32 = 34.0;
+/// Fixed row + 1px hairline. Virtual rows use this as the height estimate.
+const ROW_STRIDE: f32 = ROW_H + 1.0;
 const RADIUS: f32 = 6.0;
 const COL_PID: f32 = 72.0;
 const COL_CPU: f32 = 64.0;
@@ -185,16 +190,46 @@ pub fn process_table(s: &State, k: &Kit) -> El {
         }
     };
     let shown = rows.len();
+    // Paint order for virtual key/build (handlers capture pid, never index).
+    let order: Rc<Vec<(u32, u16, bool)>> = Rc::new(rows.iter().map(|(p, depth, has_children)| (p.pid, *depth, *has_children)).collect());
+    let order_keys = Rc::clone(&order);
+    let order_build = Rc::clone(&order);
+    let kit = k.clone();
+    let selected_key = s.selected_pid.map(|pid| format!("row-{pid}"));
 
-    let mut body = col().key("table-body").w_full();
-    for (p, depth, has_children) in rows {
-        body = body.child(process_row(k, s, p.pid, &p.name, p.cpu, p.ram_bytes, p.gpu, p.network_bps, &p.cmd, depth, has_children));
-    }
-    if s.sample.processes.is_empty() {
-        body = body.child(
+    let body = if s.sample.processes.is_empty() {
+        col().key("table-body").w_full().child(
             row().key("table-empty").w_full().h(48.0).px(12.0).center_y().child(text("No processes").font(FONT_UI).color(k.c.text_muted)),
-        );
-    }
+        )
+    } else {
+        // El::virtual_rows (same backend as rune-kit sortable::virtual_rows) mounts only the
+        // scroll window inside the existing PROCESS_TABLE_CAP list.
+        col()
+            .key("table-body")
+            .w_full()
+            .growth(GrowthSpec::default())
+            .reveal_selected(true)
+            .virtual_selected_row(selected_key.as_deref())
+            .virtual_rows(
+                shown,
+                ROW_STRIDE,
+                move |_s: &State, i| {
+                    let pid = order_keys.get(i).map(|(pid, _, _)| *pid).unwrap_or(0);
+                    Cow::Owned(format!("row-{pid}"))
+                },
+                move |s: &State, i| {
+                    let Some(&(pid, depth, has_children)) = order_build.get(i) else {
+                        return el();
+                    };
+                    let Some(p) = s.sample.process(pid) else {
+                        return el();
+                    };
+                    process_row(&kit, s, p.pid, &p.name, p.cpu, p.ram_bytes, p.gpu, p.network_bps, &p.cmd, depth, has_children)
+                },
+            )
+            .virtual_rows_version(order.as_slice())
+            .virtual_overscan(0.5, 0.25)
+    };
 
     let mut table = col()
         .key("process-table")
