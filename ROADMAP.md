@@ -1,20 +1,14 @@
 # Roadmap
 
-## Now (v0.1.3)
-
-- [x] "Copy processes as TSV" in the Processes toolbar (header + visible filtered/sorted rows, normalized cmd) via Tx::copy
-- [x] Cap very large process lists (first 200 after sort/filter) with a "Showing N of M" footer
-- [x] Network socket table from the existing netstat2 dependency: PID, local/remote address, state; filter by process/IP/port
-- [x] Publish SHARE.md as a real share note (what works, elevation/estimated-rate caveats) and close the existing draft item
+## Now (v0.1.4)
 
 ## Next
-
-- [ ] Cut v0.1.3 — bump workspace version, tag, and attach `rektor-windows-x64.exe` once this batch is reviewed
 
 ## Later
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
+- Post [SHARE.md](SHARE.md) once the v0.1.3 GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; network sockets are the next virtualization candidate
 - If a live refresh fails after startup, keep the last good sample and show the same Sample data badge
 - Set priority on the selected process (Windows `SetPriorityClass`; Mock records it) with the same toast pattern as service actions. Efficiency mode (EcoQoS) waits until priority works
@@ -38,6 +32,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Cut v0.1.3 — TSV copy, process list cap + Showing N of M, network socket table, SHARE.md, Rune pin `a75c68af4d2d`, virtualized Processes, a11y pass, process tree / End tree, Windows-only nav gate, graceful Mock fallback, persisted Settings; workspace version bump via `scripts/bump-version.*`
 - [x] Refresh the Rune pin to `a75c68af4d2d` across rune / rune-kit / rune-theme-opencode and `[patch.crates-io]` (drop AccessKit patches; keep naga / parley_engine / sctk-adwaita / wgpu-hal / winit); add `.rune-pin.json`; `Button::on_press` now takes optional `&mut Tx` instead of `on_press_tx`
 - [x] Virtualize Processes table body with `El::virtual_rows` (rune-kit sortable backend) inside the existing 200-row cap; reveal selected row while scrolling
 - [x] Accessibility pass: roles/help text on nav, chips, headers and rows; headless rt.key(...) coverage for every shortcut and dialog state
