@@ -1,8 +1,8 @@
-//! Desktop user settings: sample interval and pause.
+//! Desktop user settings: sample interval, pause, and always-on-top.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
-//! keeps the defaults (`1.0` seconds, not paused) and is not created until a
-//! setting changes.
+//! keeps the defaults (`1.0` seconds, not paused, not always on top) and is not
+//! created until a setting changes.
 
 use std::fs;
 use std::io;
@@ -12,11 +12,12 @@ use std::path::{Path, PathBuf};
 pub struct UserSettings {
     pub sample_secs: f64,
     pub paused: bool,
+    pub always_on_top: bool,
 }
 
 impl Default for UserSettings {
     fn default() -> Self {
-        Self { sample_secs: 1.0, paused: false }
+        Self { sample_secs: 1.0, paused: false, always_on_top: false }
     }
 }
 
@@ -49,13 +50,16 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
         _ => "1.0",
     };
     let paused = if settings.paused { "true" } else { "false" };
-    format!("sample_secs={secs}\npaused={paused}\n")
+    let always_on_top = if settings.always_on_top { "true" } else { "false" };
+    format!("sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\n")
 }
 
-/// `None` when a key is missing, duplicated, unknown, or has a value outside the chip set.
+/// `None` when a required key is missing, duplicated, unknown, or has a value outside the chip set.
+/// `always_on_top` is optional so pre-v0.1.4 files still load (`false`).
 pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
     let mut paused = None;
+    let mut always_on_top = None;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -75,10 +79,17 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
                     _ => return None,
                 };
             }
+            "always_on_top" if always_on_top.is_none() => {
+                always_on_top = match value {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => return None,
+                };
+            }
             _ => return None,
         }
     }
-    Some(UserSettings { sample_secs: sample_secs?, paused: paused? })
+    Some(UserSettings { sample_secs: sample_secs?, paused: paused?, always_on_top: always_on_top.unwrap_or(false) })
 }
 
 /// Missing, unreadable, or malformed files return [`UserSettings::default`].
