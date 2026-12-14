@@ -73,6 +73,7 @@ impl StartupOrigin {
 }
 
 /// Task Manager's StartupApproved blob. Missing or any byte other than `0x01` / `0x03` means enabled.
+#[cfg(any(windows, test))]
 pub fn decode_startup_approved(bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return true;
@@ -81,6 +82,7 @@ pub fn decode_startup_approved(bytes: &[u8]) -> bool {
 }
 
 /// 12-byte StartupApproved value. Disabled entries store `disabled_filetime` at offset 4.
+#[cfg(any(windows, test))]
 pub fn encode_startup_approved(enabled: bool, disabled_filetime: u64) -> [u8; 12] {
     let mut bytes = [0u8; 12];
     if enabled {
