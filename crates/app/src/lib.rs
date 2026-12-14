@@ -1812,6 +1812,8 @@ mod tests {
         assert_ne!(rt.state.sample.service("Spooler").and_then(|row| row.pid), before_pid);
         assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Restarted")));
 
+        // The result toast sits over the detail actions once it has settled.
+        rt.state.dismiss_service_toast();
         rt.state.selected_service = Some("Fax".into());
         rt.frame(1.0 / 60.0);
         let (x, y) = rt.find("service-restart").expect("service-restart");
