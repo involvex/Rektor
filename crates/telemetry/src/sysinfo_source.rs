@@ -18,7 +18,9 @@ use crate::services::{
 };
 use crate::sockets::{SocketRow, attach_socket_process_names, collect_sockets};
 use crate::startup::{StartupApp, collect_startup_apps};
-use crate::{HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, normalize_cmd, shift_push};
+use crate::{
+    HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, keep_last_nonempty, normalize_cmd, shift_push,
+};
 
 #[derive(Clone, Debug, Default)]
 struct GpuSnapshot {
@@ -47,6 +49,9 @@ pub struct SysinfoSource {
     startup_apps: Vec<StartupApp>,
     services: Vec<ServiceRow>,
     sockets: Vec<SocketRow>,
+    startup_stale: bool,
+    services_stale: bool,
+    sockets_stale: bool,
     last_lists_refresh: Instant,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
@@ -109,6 +114,9 @@ impl SysinfoSource {
             startup_apps: Vec::new(),
             services: Vec::new(),
             sockets: Vec::new(),
+            startup_stale: false,
+            services_stale: false,
+            sockets_stale: false,
             last_lists_refresh: Instant::now(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
@@ -155,13 +163,19 @@ impl SysinfoSource {
         if !force && !due {
             return;
         }
-        self.startup_apps = collect_startup_apps();
-        self.services = collect_services();
+        let (startup, startup_stale) = keep_last_nonempty(std::mem::take(&mut self.startup_apps), collect_startup_apps());
+        let (services, services_stale) = keep_last_nonempty(std::mem::take(&mut self.services), collect_services());
+        self.startup_apps = startup;
+        self.services = services;
+        self.startup_stale = startup_stale;
+        self.services_stale = services_stale;
         self.last_lists_refresh = Instant::now();
     }
 
     fn refresh_sockets(&mut self) {
-        self.sockets = collect_sockets();
+        let (sockets, stale) = keep_last_nonempty(std::mem::take(&mut self.sockets), collect_sockets());
+        self.sockets = sockets;
+        self.sockets_stale = stale;
     }
 
     fn build_sample(&self) -> HostSample {
@@ -299,6 +313,9 @@ impl SysinfoSource {
             startup_apps: self.startup_apps.clone(),
             services: self.services.clone(),
             sockets,
+            sockets_stale: self.sockets_stale,
+            startup_stale: self.startup_stale,
+            services_stale: self.services_stale,
             process_network_provenance: self.last_net_provenance,
             process_gpu_provenance: self.last_gpu_provenance,
             process_disk_provenance: self.last_disk_provenance,

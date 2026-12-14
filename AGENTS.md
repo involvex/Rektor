@@ -43,7 +43,7 @@
 - Host disk read/write bytes/sec come from soft-fail `sysinfo::Disks` on Performance; per-process Disk uses `Process::disk_usage` with `.with_disk_usage()`.
 - Normalize process `cmd` (no control chars) and clip the Command column with `truncate_fade` so long PowerShell lines cannot paint over rows.
 - Processes table caps at `PROCESS_TABLE_CAP` (200) after filter/sort; footer shows `Showing N of M`. The body uses `El::virtual_rows` (fixed `ROW_STRIDE`, reveal selected) so only the scroll window mounts. Copy as TSV / End Task next-row use the same capped window (`Tx::copy` via `on_press` with `&mut Tx`).
-- Network socket table comes from `netstat2` on `HostSample::sockets` (Mock seeds; live empty on collect failure). Filter with `socket_query` (process / IP / port). Row keys include protocol and a `#N` suffix because two UDP sockets can share a PID and local address.
+- Network socket table comes from `netstat2` on `HostSample::sockets` (Mock seeds). A later empty collect of sockets, startup apps, or services keeps the last non-empty list and sets a Stale badge (`keep_last_nonempty`). Filter with `socket_query` (process / IP / port). Row keys include protocol and a `#N` suffix because two UDP sockets can share a PID and local address.
 - Settings cards scroll inside `settings-scroll`. The stack is taller than the pane.
 - Startup Apps come from HKCU/HKLM Run keys + Startup folders; Services from SCM (`EnumServicesStatusExW`). Both refresh every 5s in `SysinfoSource`.
 - Live service descriptions come from `QueryServiceConfig2W(SERVICE_CONFIG_DESCRIPTION)` via pure `parse_service_description_config`; MockSource keeps seeded description strings.
