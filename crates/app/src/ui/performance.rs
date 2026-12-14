@@ -188,6 +188,9 @@ fn per_core_grid(k: &Kit, sample: &HostSample) -> El {
                     .child(text(format!("{:.0}", usage)).font(FONT_MONO_SM).color(k.c.text_muted)),
             );
         }
+        for pad in 0..(PER_CORE_COLUMNS - chunk.len()) {
+            grid = grid.child(el().key(format!("per-core-pad-{row_index}-{pad}")).grow(1.0));
+        }
         panel = panel.child(grid);
     }
     col()

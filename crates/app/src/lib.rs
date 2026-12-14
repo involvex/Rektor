@@ -1730,6 +1730,23 @@ mod tests {
         assert!(rt.find("core-23").is_some());
         assert!(rt.find("per-core-row-2").is_some());
         assert!(rt.find("core-24").is_none());
+        assert!(rt.find("per-core-pad-0-0").is_none());
+    }
+
+    #[test]
+    fn per_core_grid_pads_a_short_final_row() {
+        let mut rt = runtime();
+        rt.state.section = 1;
+        rt.state.sample.per_core = vec![10.0; 12];
+        rt.state.sample.cpu_cores = 12;
+        rt.frame(0.0);
+        assert!(rt.find("core-0").is_some());
+        assert!(rt.find("core-11").is_some());
+        assert!(rt.find("core-12").is_none());
+        assert!(rt.find("per-core-row-1").is_some());
+        assert!(rt.find("per-core-pad-1-0").is_some());
+        assert!(rt.find("per-core-pad-1-3").is_some());
+        assert!(rt.find("per-core-pad-1-4").is_none());
     }
 
     #[test]
