@@ -99,7 +99,7 @@ mod windows {
         unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             let raw = GetPriorityClass(handle);
-            let _ = CloseHandle(handle);
+            drop(CloseHandle(handle));
             if raw == 0 { None } else { ProcessPriority::from_class(raw) }
         }
     }
@@ -120,7 +120,7 @@ mod windows {
                 Err(err) => return map_scm_error_code(code(err)),
             };
             let result = SetPriorityClass(handle, class);
-            let _ = CloseHandle(handle);
+            drop(CloseHandle(handle));
             match result {
                 Ok(()) => ServiceActionOutcome::Ok,
                 Err(err) => map_scm_error_code(code(err)),
