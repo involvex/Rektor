@@ -452,6 +452,17 @@ impl TelemetrySource for SysinfoSource {
         let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
         self.set_service_start_type(name, kind)
     }
+
+    fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
+        let Some(app) = self.startup_apps.iter().find(|app| app.id == id) else {
+            return ServiceActionOutcome::Failed;
+        };
+        let outcome = crate::startup::apply_startup_enabled(app.origin, &app.approved_name, enabled);
+        if outcome == ServiceActionOutcome::Ok {
+            self.refresh_lists(true);
+        }
+        outcome
+    }
 }
 
 fn read_gpu(gpus: &Gpus) -> GpuSnapshot {
