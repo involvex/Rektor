@@ -239,6 +239,7 @@ mod tests {
             cwd: "/".into(),
             parent_pid: 1,
             threads: 1,
+            exe: String::new(),
             fds: None,
         }];
         let mut sockets = vec![SocketRow {
@@ -269,6 +270,7 @@ mod tests {
             cwd: "/".into(),
             parent_pid: 1,
             threads: 1,
+            exe: String::new(),
             fds: None,
         }];
         let mut sockets = vec![SocketRow {
