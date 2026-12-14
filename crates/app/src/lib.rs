@@ -1461,15 +1461,17 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn stale_startup_and_service_badges_show_when_lists_were_kept() {
-        let mut rt = runtime();
-        rt.state.section = 4;
-        rt.state.sample.startup_stale = true;
-        rt.frame(0.0);
-        assert!(rt.find("stale-startup").is_some());
-        rt.state.section = 5;
-        rt.state.sample.services_stale = true;
-        rt.frame(1.0 / 60.0);
-        assert!(rt.find("stale-services").is_some());
+        let mut startup = runtime();
+        startup.state.section = 4;
+        startup.state.sample.startup_stale = true;
+        startup.frame(0.0);
+        assert!(startup.find("stale-startup").is_some());
+
+        let mut services = runtime();
+        services.state.section = 5;
+        services.state.sample.services_stale = true;
+        services.frame(0.0);
+        assert!(services.find("stale-services").is_some());
     }
 
     #[test]
