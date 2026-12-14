@@ -1,7 +1,6 @@
 # Roadmap
 
 ## Now (v0.1.5)
-- [ ] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge rather than silently showing an empty table
 
 ## Next
 
@@ -40,6 +39,8 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge
+- [x] Prepare v0.1.5: README screenshots, changelog, and CI commands. The `v0.1.5` tag is not created in this change
 - [x] Set process priority on the selected process (Idle, Below normal, Normal, Above normal, High) via `SetPriorityClass`. Realtime is not offered. Mock stores the class; access denied toasts "Needs elevation"
 - [x] Startup enable/disable through StartupApproved for HKCU Run and the user Startup folder. Disabled entries stay listed. HKLM and the common Startup folder are read-only and toast "Needs elevation"
 - [x] Service startup type as Manual / Automatic / Disabled instead of Enable-only — `set_service_start_type` covers the three types, `enable_service` stays a thin wrapper, access denied toasts "Needs elevation"

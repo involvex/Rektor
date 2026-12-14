@@ -4,9 +4,10 @@
 
 - `rune dev` — desktop hot reload / watch-and-restart
 - `rune check` — verify pins and `cargo check`
-- `cargo test -p telemetry` — pure sample / filter / sort / SysinfoSource tests
-- `cargo test -p app` — headless Processes / Performance / Network / Startup / Services / Settings shell tests
-- CI (`.github/workflows/ci.yml`) — `cargo fmt --all -- --check`, `cargo test -p telemetry`, `cargo test -p app`, then `cargo clippy --workspace --all-targets -- -D warnings` on `windows-latest`
+- `cargo fmt --all` — format the workspace
+- `cargo test --workspace` — telemetry, app, and desktop tests (CI `test-args`)
+- `cargo clippy --workspace --all-targets -- -D warnings` — CI clippy gate
+- CI (`.github/workflows/ci.yml`) — `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, then `cargo fmt --all -- --check` on `windows-latest`
 - Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` on `v*` tag push or dispatch; asset `rektor-windows-x64.exe`
 - `./scripts/bump-version.sh <semver>` / `.\scripts\bump-version.ps1 <semver>` — set `[workspace.package].version` and keep crate `version = { workspace = true }`
 

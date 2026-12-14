@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.5] - 2026-12-14
+
+### Added
+
+- End Task and End tree keep a process that refuses `process.kill()` and show a toast, including when access is denied ([#31](https://github.com/involvex/Rektor/pull/31)).
+- Service startup type can be set to Manual, Automatic, or Disabled. `enable_service` stays a wrapper. Access denied toasts "Needs elevation" ([#34](https://github.com/involvex/Rektor/pull/34)).
+- An empty socket, startup, or service collect keeps the last non-empty list and shows a Stale badge ([#35](https://github.com/involvex/Rektor/pull/35)).
+- The inspector stores the executable path and opens its folder (`explorer /select,` on Windows, `xdg-open` on Linux). A missing path or a failed spawn is a toast ([#36](https://github.com/involvex/Rektor/pull/36)).
+- The inspector can set Idle, Below normal, Normal, Above normal, or High through `SetPriorityClass`. Realtime is not offered. Mock stores the class ([#37](https://github.com/involvex/Rektor/pull/37)).
+- HKCU Run entries and the user Startup folder can be enabled or disabled through StartupApproved. Disabled entries stay listed. HKLM entries stay read-only and toast "Needs elevation" ([#38](https://github.com/involvex/Rektor/pull/38)).
+
+### Fixed
+
+- CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent, not RAM ([#32](https://github.com/involvex/Rektor/pull/32)).
+- Service restart no longer sleeps on the UI thread. A running service returns Pending and the sample tick starts it after `SERVICE_STOPPED` ([#33](https://github.com/involvex/Rektor/pull/33)).
+- The per-core grid shows every logical CPU, eight columns per row, instead of stopping at 16 ([#39](https://github.com/involvex/Rektor/pull/39)). A short last row is padded so those cores stay the same width ([#41](https://github.com/involvex/Rektor/pull/41)).
+
+## [0.1.4] - 2026-12-13
+
+### Added
+
+- Host disk bytes/sec on Performance and a per-process disk column.
+- Always on top, persisted with the sample interval and pause.
+- Toolbar polish and the v0.1.4 Windows release asset.
+
+[0.1.5]: https://github.com/involvex/Rektor/compare/v0.1.4...v0.1.5
+[0.1.4]: https://github.com/involvex/Rektor/releases/tag/v0.1.4
