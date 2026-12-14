@@ -30,6 +30,14 @@ pub use sysinfo_source::{SysinfoInitError, SysinfoSource};
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;
 
+/// Keep `previous` when a collector returns nothing after a non-empty snapshot.
+///
+/// The bool is true when the returned list is the previous one (stale). A first
+/// empty collect stays empty and is not stale.
+pub fn keep_last_nonempty<T>(previous: Vec<T>, next: Vec<T>) -> (Vec<T>, bool) {
+    if next.is_empty() && !previous.is_empty() { (previous, true) } else { (next, false) }
+}
+
 /// Bar height as a fraction of the track, clamped to `0.0..=1.0`.
 ///
 /// CPU and GPU charts pass `scale_max = 100.0` so a quiet 2% sample stays short.
@@ -191,8 +199,14 @@ pub struct HostSample {
     pub gpu_memory_total: u64,
     pub startup_apps: Vec<StartupApp>,
     pub services: Vec<ServiceRow>,
-    /// Live TCP/UDP sockets (empty when collection fails).
+    /// Live TCP/UDP sockets. A transient empty collect keeps the previous rows.
     pub sockets: Vec<SocketRow>,
+    /// Last socket list was kept because the collector returned nothing.
+    pub sockets_stale: bool,
+    /// Last startup list was kept because the collector returned nothing.
+    pub startup_stale: bool,
+    /// Last service list was kept because the collector returned nothing.
+    pub services_stale: bool,
     /// Provenance of per-process `ProcessRow::network_bps` for this sample.
     pub process_network_provenance: Provenance,
     /// Provenance of per-process `ProcessRow::gpu` for this sample.
@@ -555,6 +569,9 @@ impl MockSource {
             startup_apps: seed_startup_apps(),
             services: self.services.clone(),
             sockets: self.sockets.clone(),
+            sockets_stale: false,
+            startup_stale: false,
+            services_stale: false,
             process_network_provenance: Provenance::Measured,
             process_gpu_provenance: Provenance::Measured,
             process_disk_provenance: Provenance::Measured,
@@ -1303,6 +1320,19 @@ mod tests {
         assert_eq!(sample.process_disk_provenance, Provenance::Measured);
         assert_eq!(sample.process_disk_provenance.disk_detail(), "sysinfo process I/O counters");
         assert!(sample.processes.iter().any(|p| p.disk_bps > 0));
+    }
+
+    #[test]
+    fn keep_last_nonempty_holds_a_transient_empty_collect() {
+        let (kept, stale) = keep_last_nonempty(vec!["spooler"], Vec::<&str>::new());
+        assert!(stale);
+        assert_eq!(kept, vec!["spooler"]);
+        let (kept, stale) = keep_last_nonempty(vec!["spooler"], vec!["fax"]);
+        assert!(!stale);
+        assert_eq!(kept, vec!["fax"]);
+        let (kept, stale) = keep_last_nonempty(Vec::<&str>::new(), Vec::new());
+        assert!(!stale);
+        assert!(kept.is_empty());
     }
 
     #[test]

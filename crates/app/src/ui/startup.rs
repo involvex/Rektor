@@ -219,14 +219,9 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(col().key("startup-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body));
 
-    col()
-        .key("content")
-        .grow(1.0)
-        .h_full()
-        .padding(12.0)
-        .gap(12.0)
-        .min_w(0.0)
-        .fill(k.c.layer_01)
-        .child(cards)
-        .child(row().key("startup-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(table).child(detail))
+    let mut page = col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
+    if s.sample.startup_stale {
+        page = page.child(super::provenance::stale_badge(k, "stale-startup"));
+    }
+    page.child(cards).child(row().key("startup-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(table).child(detail))
 }

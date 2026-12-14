@@ -1480,6 +1480,31 @@ mod tests {
     }
 
     #[test]
+    fn stale_socket_badge_shows_when_the_list_was_kept() {
+        let mut rt = runtime();
+        rt.state.section = 3;
+        rt.state.sample.sockets_stale = true;
+        rt.frame(0.0);
+        assert!(rt.find("stale-sockets").is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stale_startup_and_service_badges_show_when_lists_were_kept() {
+        let mut startup = runtime();
+        startup.state.section = 4;
+        startup.state.sample.startup_stale = true;
+        startup.frame(0.0);
+        assert!(startup.find("stale-startup").is_some());
+
+        let mut services = runtime();
+        services.state.section = 5;
+        services.state.sample.services_stale = true;
+        services.frame(0.0);
+        assert!(services.find("stale-services").is_some());
+    }
+
+    #[test]
     fn network_section_keys_exist() {
         let mut rt = runtime();
         rt.state.section = 3;
