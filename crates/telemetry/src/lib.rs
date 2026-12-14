@@ -263,12 +263,41 @@ pub struct TreeRow<'a> {
     pub has_children: bool,
 }
 
+/// Result of ending one process or a tree.
+///
+/// `process.kill()` only reports success or failure. Unix `EPERM` / `EACCES`
+/// map to [`Self::ElevationRequired`]. A `false` result on other hosts is
+/// [`Self::Failed`]; the toast tells the user a protected process may need
+/// Administrator. No kernel driver is involved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndTaskOutcome {
+    /// Every targeted pid was signaled, or was already gone.
+    Ok,
+    /// The OS refused the signal because of permissions.
+    ElevationRequired,
+    /// The process is still running and the reason was not a permission error.
+    Failed,
+}
+
+impl EndTaskOutcome {
+    /// Keeps the more serious of two results (elevation over failure over success).
+    pub fn worse(self, other: Self) -> Self {
+        use EndTaskOutcome::{ElevationRequired, Failed, Ok};
+        match (self, other) {
+            (ElevationRequired, _) | (_, ElevationRequired) => ElevationRequired,
+            (Failed, _) | (_, Failed) => Failed,
+            (Ok, Ok) => Ok,
+        }
+    }
+}
+
 /// Provider of host + process samples.
 pub trait TelemetrySource {
     fn sample(&mut self, dt_secs: f32) -> HostSample;
-    fn end_task(&mut self, pid: u32);
+    fn end_task(&mut self, pid: u32) -> EndTaskOutcome;
     /// Ends every pid, in order. Callers pass children before the parent.
-    fn end_tasks(&mut self, pids: &[u32]);
+    /// Pids that refuse the signal stay in the sample.
+    fn end_tasks(&mut self, pids: &[u32]) -> EndTaskOutcome;
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn stop_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn restart_service(&mut self, name: &str) -> ServiceActionOutcome;
@@ -338,11 +367,11 @@ impl TelemetrySource for LiveSource {
         }
     }
 
-    fn end_task(&mut self, pid: u32) {
-        self.end_tasks(&[pid]);
+    fn end_task(&mut self, pid: u32) -> EndTaskOutcome {
+        self.end_tasks(&[pid])
     }
 
-    fn end_tasks(&mut self, pids: &[u32]) {
+    fn end_tasks(&mut self, pids: &[u32]) -> EndTaskOutcome {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.end_tasks(pids),
             Self::Sysinfo(s) => s.end_tasks(pids),
@@ -385,13 +414,17 @@ impl TelemetrySource for LiveSource {
     }
 }
 
-/// Seeded mock provider with gentle drift. `end_task` only drops the row from the list.
+/// Seeded mock provider with gentle drift.
+///
+/// `end_task` drops the row unless [`Self::fail_end`] marked that pid.
 #[derive(Clone, Debug)]
 pub struct MockSource {
     tick: u64,
     processes: Vec<ProcessRow>,
     services: Vec<ServiceRow>,
     sockets: Vec<SocketRow>,
+    /// Simulated `process.kill()` failures. The row stays.
+    end_failures: Vec<(u32, EndTaskOutcome)>,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
@@ -429,6 +462,7 @@ impl MockSource {
             memory_total: 32 * 1024 * 1024 * 1024,
             interfaces: seed_interfaces(),
             start_type_failure: None,
+            end_failures: Vec::new(),
         };
         let first = src.build_sample();
         src.push_histories(&first);
@@ -443,6 +477,16 @@ impl MockSource {
     /// Next start-type change returns `outcome` and does not edit the row.
     pub fn fail_start_type(&mut self, outcome: ServiceActionOutcome) {
         self.start_type_failure = Some(outcome);
+    }
+
+    /// Next `end_task` / `end_tasks` for `pid` returns `outcome` and keeps the row.
+    ///
+    /// `EndTaskOutcome::Ok` clears a previous simulated failure.
+    pub fn fail_end(&mut self, pid: u32, outcome: EndTaskOutcome) {
+        self.end_failures.retain(|(marked, _)| *marked != pid);
+        if outcome != EndTaskOutcome::Ok {
+            self.end_failures.push((pid, outcome));
+        }
     }
 
     fn build_sample(&self) -> HostSample {
@@ -544,15 +588,27 @@ impl TelemetrySource for MockSource {
         self.build_sample()
     }
 
-    fn end_task(&mut self, pid: u32) {
-        self.end_tasks(&[pid]);
+    fn end_task(&mut self, pid: u32) -> EndTaskOutcome {
+        self.end_tasks(&[pid])
     }
 
-    fn end_tasks(&mut self, pids: &[u32]) {
+    fn end_tasks(&mut self, pids: &[u32]) -> EndTaskOutcome {
         if pids.is_empty() {
-            return;
+            return EndTaskOutcome::Ok;
         }
-        self.processes.retain(|p| !pids.contains(&p.pid));
+        let mut outcome = EndTaskOutcome::Ok;
+        let mut dropped = Vec::new();
+        for pid in pids {
+            if let Some((_, failure)) = self.end_failures.iter().find(|(marked, _)| marked == pid) {
+                outcome = outcome.worse(*failure);
+                continue;
+            }
+            if self.processes.iter().any(|row| row.pid == *pid) {
+                dropped.push(*pid);
+            }
+        }
+        self.processes.retain(|row| !dropped.contains(&row.pid));
+        outcome
     }
 
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome {
@@ -1215,10 +1271,26 @@ mod tests {
     fn end_task_removes_row() {
         let mut src = MockSource::new();
         assert!(src.peek().process(48210).is_some());
-        src.end_task(48210);
+        assert_eq!(src.end_task(48210), EndTaskOutcome::Ok);
         let sample = src.peek();
         assert!(sample.process(48210).is_none());
         assert!(!sample.processes.is_empty());
+    }
+
+    #[test]
+    fn end_task_simulated_failure_keeps_row() {
+        let mut src = MockSource::new();
+        src.fail_end(48210, EndTaskOutcome::ElevationRequired);
+        assert_eq!(src.end_task(48210), EndTaskOutcome::ElevationRequired);
+        assert!(src.peek().process(48210).is_some());
+
+        src.fail_end(48210, EndTaskOutcome::Failed);
+        assert_eq!(src.end_task(48210), EndTaskOutcome::Failed);
+        assert!(src.peek().process(48210).is_some());
+
+        src.fail_end(48210, EndTaskOutcome::Ok);
+        assert_eq!(src.end_task(48210), EndTaskOutcome::Ok);
+        assert!(src.peek().process(48210).is_none());
     }
 
     #[test]
@@ -1404,11 +1476,22 @@ mod tests {
         let mut src = MockSource::new();
         let pids = subtree_pids(&src.peek().processes, 48210);
         assert_eq!(pids, vec![9901, 48210]);
-        src.end_tasks(&pids);
+        assert_eq!(src.end_tasks(&pids), EndTaskOutcome::Ok);
         let sample = src.peek();
         assert!(sample.process(48210).is_none());
         assert!(sample.process(9901).is_none());
         assert!(sample.process(3340).is_some());
+    }
+
+    #[test]
+    fn end_tree_keeps_refused_pid_and_drops_the_rest() {
+        let mut src = MockSource::new();
+        src.fail_end(48210, EndTaskOutcome::Failed);
+        let pids = subtree_pids(&src.peek().processes, 48210);
+        assert_eq!(src.end_tasks(&pids), EndTaskOutcome::Failed);
+        let sample = src.peek();
+        assert!(sample.process(48210).is_some());
+        assert!(sample.process(9901).is_none());
     }
 
     #[test]
