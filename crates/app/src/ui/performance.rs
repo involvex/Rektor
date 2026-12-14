@@ -2,7 +2,7 @@
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, HostSample, format_bytes, format_pct, format_rate, history_ago_label};
+use telemetry::{HISTORY_LEN, HostSample, bar_fill, format_bytes, format_pct, format_rate, history_ago_label};
 
 use crate::{PerfFocus, State};
 
@@ -14,14 +14,22 @@ const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().feature
 const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono().features("'tnum' 1");
 const FONT_KPI: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).mono().features("'tnum' 1");
 
-fn history_bars(history: &[f32; HISTORY_LEN], fill: Color, track: Color, height: f32) -> El {
-    let max = history.iter().cloned().fold(0.01_f32, f32::max);
+fn history_bars(history: &[f32; HISTORY_LEN], fill: Color, track: Color, height: f32, scale_max: Option<f32>) -> El {
+    let max = scale_max.unwrap_or_else(|| history.iter().cloned().fold(0.01_f32, f32::max));
     let mut bars = row().key("chart-bars").w_full().h(height).gap(3.0).center_y();
     for (i, v) in history.iter().enumerate() {
-        let h = ((*v / max) * (height - 4.0)).clamp(2.0, height - 4.0);
+        let h = (bar_fill(*v, max) * (height - 4.0)).clamp(2.0, height - 4.0);
         bars = bars.child(el().key(format!("cbar-{i}")).grow(1.0).h(h).radius(1.0).fill(if *v > 0.0 { fill } else { track }));
     }
     bars
+}
+
+/// CPU and GPU are percents. Throughput and memory stay scaled to the series.
+fn percent_scale(focus: PerfFocus) -> Option<f32> {
+    match focus {
+        PerfFocus::Cpu | PerfFocus::Gpu => Some(100.0),
+        PerfFocus::Memory | PerfFocus::Network | PerfFocus::Disk => None,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -56,7 +64,7 @@ fn subsystem_card(
                 .child(el().grow(1.0))
                 .child(text(value).font(FONT_KPI).color(if selected { k.c.bg_accent } else { k.c.text_base })),
         )
-        .child(history_bars(history, accent, k.c.border_muted, 28.0))
+        .child(history_bars(history, accent, k.c.border_muted, 28.0, percent_scale(focus)))
         .child(text(sub).font(FONT_MONO_SM).color(k.c.text_muted))
 }
 
@@ -272,7 +280,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
                 .radius(4.0)
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
-                .child(history_bars(focus_history(sample, focus), accent, k.c.border_muted, 140.0))
+                .child(history_bars(focus_history(sample, focus), accent, k.c.border_muted, 140.0, percent_scale(focus)))
                 .child(
                     row()
                         .w_full()
