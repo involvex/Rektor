@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
-    ClassFilter, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn, SocketSortColumn, SortColumn,
-    SortDir, StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree, subtree_pids,
+    ClassFilter, EndTaskOutcome, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn,
+    SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree,
+    subtree_pids,
 };
 
 pub use view::view;
@@ -347,12 +348,10 @@ impl State {
             self.end_task_confirm = false;
             return;
         };
+        let name = self.sample.process(pid).map(|p| p.name.clone()).unwrap_or_else(|| format!("PID {pid}"));
         let next_pid = self.next_visible_pid(pid, &[]);
-        self.source.end_task(pid);
-        self.sample = self.source.peek();
-        self.collapsed_pids.retain(|p| self.sample.process(*p).is_some());
-        self.selected_pid = next_pid.filter(|&p| self.sample.process(p).is_some()).or_else(|| self.sample.processes.first().map(|p| p.pid));
-        self.end_task_confirm = false;
+        let outcome = self.source.end_task(pid);
+        self.finish_end_task(pid, &name, next_pid, outcome);
     }
 
     /// Ends the selected process and every descendant. Same next-row rule as
@@ -362,12 +361,24 @@ impl State {
             self.end_task_confirm = false;
             return;
         };
+        let name = self.sample.process(pid).map(|p| p.name.clone()).unwrap_or_else(|| format!("PID {pid}"));
         let killed = subtree_pids(&self.sample.processes, pid);
         let next_pid = self.next_visible_pid(pid, &killed);
-        self.source.end_tasks(&killed);
+        let outcome = self.source.end_tasks(&killed);
+        self.finish_end_task(pid, &name, next_pid, outcome);
+    }
+
+    fn finish_end_task(&mut self, pid: u32, name: &str, next_pid: Option<u32>, outcome: EndTaskOutcome) {
         self.sample = self.source.peek();
         self.collapsed_pids.retain(|p| self.sample.process(*p).is_some());
-        self.selected_pid = next_pid.filter(|&p| self.sample.process(p).is_some()).or_else(|| self.sample.processes.first().map(|p| p.pid));
+        let still_there = self.sample.process(pid).is_some();
+        if outcome == EndTaskOutcome::Ok || !still_there {
+            self.selected_pid =
+                next_pid.filter(|&p| self.sample.process(p).is_some()).or_else(|| self.sample.processes.first().map(|p| p.pid));
+        }
+        if outcome != EndTaskOutcome::Ok {
+            self.service_toast = Some(end_task_toast(name, outcome));
+        }
         self.end_task_confirm = false;
     }
 
@@ -596,6 +607,29 @@ fn focus_search(s: &mut State, tx: &mut Tx) {
     tx.focus(search_key(s.section), true);
 }
 
+fn end_task_toast(name: &str, outcome: EndTaskOutcome) -> ServiceToast {
+    match outcome {
+        EndTaskOutcome::Ok => ServiceToast {
+            title: format!("Ended {name}"),
+            description: "The process is no longer running.".into(),
+            is_error: false,
+            until: None,
+        },
+        EndTaskOutcome::ElevationRequired => ServiceToast {
+            title: "Needs elevation".into(),
+            description: format!("Could not end {name}. Re-run Rektor as Administrator."),
+            is_error: true,
+            until: None,
+        },
+        EndTaskOutcome::Failed => ServiceToast {
+            title: format!("Could not end {name}"),
+            description: "The process is still running. If access was denied, re-run Rektor as Administrator.".into(),
+            is_error: true,
+            until: None,
+        },
+    }
+}
+
 fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) -> ServiceToast {
     match outcome {
         ServiceActionOutcome::Ok => {
@@ -707,7 +741,7 @@ mod tests {
 
     use super::*;
     use rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
-    use telemetry::{PROCESS_TABLE_CAP, ProcessClass, ProcessRow, ProcessView, SysinfoInitError};
+    use telemetry::{EndTaskOutcome, LiveSource, PROCESS_TABLE_CAP, ProcessClass, ProcessRow, ProcessView, SysinfoInitError};
 
     fn runtime() -> Runtime<State> {
         // Same keymap as desktop (`App::on_key_capture` before focused fields). `State::default`
@@ -884,6 +918,57 @@ mod tests {
         assert!(rt.state.sample.process(48210).is_none());
         assert!(rt.state.sample.process(9901).is_none());
         assert!(rt.state.sample.process(3340).is_some());
+    }
+
+    #[test]
+    fn end_task_confirm_refusal_keeps_row_and_toasts() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => src.fail_end(48210, EndTaskOutcome::ElevationRequired),
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless state uses MockSource"),
+        }
+        rt.frame(0.0);
+        let (x, y) = rt.find("end-task").expect("end-task");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt.find("end-task-confirm").expect("end-task-confirm");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(!rt.state.end_task_confirm);
+        assert!(rt.state.sample.process(48210).is_some());
+        assert_eq!(rt.state.selected_pid, Some(48210));
+        let toast = rt.state.service_toast.as_ref().expect("elevation toast");
+        assert!(toast.is_error);
+        assert_eq!(toast.title, "Needs elevation");
+        assert!(toast.description.contains("Administrator"));
+    }
+
+    #[test]
+    fn end_tree_refusal_keeps_parent_and_toasts() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => src.fail_end(48210, EndTaskOutcome::Failed),
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless state uses MockSource"),
+        }
+        rt.frame(0.0);
+        let (x, y) = rt.find("end-task").expect("end-task");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let (x, y) = rt.find("end-task-tree").expect("end-task-tree");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.sample.process(48210).is_some());
+        assert!(rt.state.sample.process(9901).is_none());
+        let toast = rt.state.service_toast.as_ref().expect("failure toast");
+        assert!(toast.is_error);
+        assert!(toast.title.contains("Could not end"));
+        assert!(toast.description.contains("Administrator"));
     }
 
     #[test]
