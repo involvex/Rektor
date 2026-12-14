@@ -5,7 +5,6 @@
 
 ## Next
 
-- [ ] Startup enable/disable, Windows-only: for Run-key entries move the value into `HKCU\Software\Rektor\DisabledStartup` and restore it on enable; for Startup-folder entries rename to `.disabled` and back. Read-only for HKLM entries (may need elevation). Reuse `ServiceActionOutcome` + Toast; no delete in the first cut
 - [ ] Virtualize the socket table with `El::virtual_rows` (the Processes pattern) plus a "Showing N of M" footer; sockets are the next cap candidate after the process table
 - [ ] Run new task from the toolbar — a small Dialog with a command `TextEdit`; `ShellExecuteW`/`Command::new` on Windows, `std::process::Command` elsewhere; Mock adds a synthetic row so headless tests can assert it
 - [ ] Opt-in short session history — capped on-disk ring of host CPU / memory / disk / network and the top few process names, default off, Settings toggle. Never write command lines, user names, or remote addresses. Pure telemetry module + file tests, same atomic-write pattern as `settings_file.rs`
@@ -42,6 +41,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 ## Done
 
 - [x] Set process priority on the selected process (Idle, Below normal, Normal, Above normal, High) via `SetPriorityClass`. Realtime is not offered. Mock stores the class; access denied toasts "Needs elevation"
+- [x] Startup enable/disable through StartupApproved for HKCU Run and the user Startup folder. Disabled entries stay listed. HKLM and the common Startup folder are read-only and toast "Needs elevation"
 - [x] Service startup type as Manual / Automatic / Disabled instead of Enable-only — `set_service_start_type` covers the three types, `enable_service` stays a thin wrapper, access denied toasts "Needs elevation"
 - [x] Service Restart on the selected service (stop → start, or start when stopped) through the existing SCM seam; reuse `ServiceActionOutcome` and the service Toast
 - [x] Keyboard row navigation — Up/Down move the Processes selection through the same capped window used by Copy TSV / End Task, including Tree view (skip collapsed descendants). Enter opens the inspector, Delete keeps its current behavior

@@ -42,6 +42,77 @@ impl StartupImpact {
     }
 }
 
+/// Where a startup entry lives, and whether Rektor may write its StartupApproved flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartupOrigin {
+    /// `HKCU\...\Run`, written under the user StartupApproved\Run key.
+    UserRun,
+    /// The user's Startup folder, written under StartupApproved\StartupFolder.
+    UserFolder,
+    /// `HKLM\...\Run`. Read-only here; changing it needs elevation.
+    MachineRun,
+    /// `HKLM\WOW6432Node\...\Run`. Read-only here.
+    MachineWowRun,
+    /// The common Startup folder. Read-only here.
+    MachineFolder,
+}
+
+impl StartupOrigin {
+    /// HKCU Run and the user Startup folder match what Task Manager changes without elevation.
+    pub fn writable(self) -> bool {
+        matches!(self, Self::UserRun | Self::UserFolder)
+    }
+
+    pub fn approved_subkey(self) -> &'static str {
+        match self {
+            Self::UserRun | Self::MachineRun => r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+            Self::MachineWowRun => r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32",
+            Self::UserFolder | Self::MachineFolder => r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",
+        }
+    }
+}
+
+/// Task Manager's StartupApproved blob. Missing or any byte other than `0x01` / `0x03` means enabled.
+#[cfg(any(windows, test))]
+pub fn decode_startup_approved(bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
+        return true;
+    }
+    !matches!(bytes[0], 0x01 | 0x03)
+}
+
+/// 12-byte StartupApproved value. Disabled entries store `disabled_filetime` at offset 4.
+#[cfg(any(windows, test))]
+pub fn encode_startup_approved(enabled: bool, disabled_filetime: u64) -> [u8; 12] {
+    let mut bytes = [0u8; 12];
+    if enabled {
+        bytes[0] = 0x02;
+    } else {
+        bytes[0] = 0x03;
+        bytes[4..12].copy_from_slice(&disabled_filetime.to_le_bytes());
+    }
+    bytes
+}
+
+/// Write a user StartupApproved flag. Machine origins return elevation without touching the registry.
+pub fn apply_startup_enabled(origin: StartupOrigin, approved_name: &str, enabled: bool) -> crate::ServiceActionOutcome {
+    if !origin.writable() {
+        return crate::ServiceActionOutcome::ElevationRequired;
+    }
+    if approved_name.is_empty() {
+        return crate::ServiceActionOutcome::Failed;
+    }
+    #[cfg(windows)]
+    {
+        windows::write_approved(origin, approved_name, enabled)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        crate::ServiceActionOutcome::Unsupported
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartupApp {
     pub id: String,
@@ -51,6 +122,9 @@ pub struct StartupApp {
     pub enabled: bool,
     pub publisher: String,
     pub impact: StartupImpact,
+    pub origin: StartupOrigin,
+    /// Value name under the StartupApproved key (Run value name, or the Startup file name).
+    pub approved_name: String,
 }
 
 /// One process measurement from a WDI StartupInfo XML file.
@@ -247,6 +321,8 @@ pub fn seed_startup_apps() -> Vec<StartupApp> {
             enabled: true,
             publisher: "Microsoft Corporation".into(),
             impact: StartupImpact::Medium,
+            origin: StartupOrigin::UserRun,
+            approved_name: "OneDrive".into(),
         },
         StartupApp {
             id: "hkcu-run:Docker Desktop".into(),
@@ -256,6 +332,8 @@ pub fn seed_startup_apps() -> Vec<StartupApp> {
             enabled: true,
             publisher: "Docker Inc.".into(),
             impact: StartupImpact::High,
+            origin: StartupOrigin::UserRun,
+            approved_name: "Docker Desktop".into(),
         },
         StartupApp {
             id: "startup-folder:Notion".into(),
@@ -265,6 +343,8 @@ pub fn seed_startup_apps() -> Vec<StartupApp> {
             enabled: false,
             publisher: "Notion Labs".into(),
             impact: StartupImpact::Low,
+            origin: StartupOrigin::UserFolder,
+            approved_name: "Notion.lnk".into(),
         },
         StartupApp {
             id: "hklm-run:SecurityHealth".into(),
@@ -274,6 +354,8 @@ pub fn seed_startup_apps() -> Vec<StartupApp> {
             enabled: true,
             publisher: "Microsoft Corporation".into(),
             impact: StartupImpact::Low,
+            origin: StartupOrigin::MachineRun,
+            approved_name: "SecurityHealth".into(),
         },
     ]
 }
@@ -283,6 +365,31 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn startup_approved_round_trip_and_disabled_bytes() {
+        assert!(decode_startup_approved(&[]));
+        assert!(decode_startup_approved(&[0x02, 0, 0, 0]));
+        assert!(decode_startup_approved(&[0x06]));
+        assert!(!decode_startup_approved(&[0x03, 0, 0, 0]));
+        assert!(!decode_startup_approved(&[0x01]));
+        let disabled = encode_startup_approved(false, 0x1122_3344_5566_7788);
+        assert!(!decode_startup_approved(&disabled));
+        assert_eq!(disabled[0], 0x03);
+        assert_eq!(u64::from_le_bytes(disabled[4..12].try_into().unwrap()), 0x1122_3344_5566_7788);
+        let enabled = encode_startup_approved(true, 99);
+        assert!(decode_startup_approved(&enabled));
+        assert_eq!(enabled[0], 0x02);
+        assert!(enabled[4..].iter().all(|b| *b == 0));
+        assert!(StartupOrigin::UserRun.writable());
+        assert!(StartupOrigin::UserFolder.writable());
+        assert!(!StartupOrigin::MachineRun.writable());
+        assert!(!StartupOrigin::MachineFolder.writable());
+        assert_eq!(
+            apply_startup_enabled(StartupOrigin::MachineRun, "SecurityHealth", false),
+            crate::ServiceActionOutcome::ElevationRequired
+        );
+    }
 
     #[test]
     fn filter_enabled_only() {
