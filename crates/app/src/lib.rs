@@ -473,6 +473,22 @@ impl State {
         self.service_toast = Some(service_toast_for(action, &name, outcome));
     }
 
+    pub fn toggle_selected_startup(&mut self) {
+        let Some(id) = self.selected_startup.clone() else {
+            return;
+        };
+        let Some(app) = self.sample.startup(&id) else {
+            return;
+        };
+        let enabling = !app.enabled;
+        let name = app.name.clone();
+        let outcome = self.source.set_startup_enabled(&id, enabling);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+        }
+        self.service_toast = Some(startup_toast(&name, enabling, outcome));
+    }
+
     pub fn enable_selected_service(&mut self, enabled: bool) {
         let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
         self.set_selected_start_type(kind);
@@ -712,6 +728,36 @@ fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) ->
                 until: None,
             }
         }
+    }
+}
+
+fn startup_toast(name: &str, enabling: bool, outcome: ServiceActionOutcome) -> ServiceToast {
+    let verb = if enabling { "enable" } else { "disable" };
+    match outcome {
+        ServiceActionOutcome::Ok => ServiceToast {
+            title: if enabling { format!("Enabled {name}") } else { format!("Disabled {name}") },
+            description: "Startup approval updated.".into(),
+            is_error: false,
+            until: None,
+        },
+        ServiceActionOutcome::ElevationRequired => ServiceToast {
+            title: "Needs elevation".into(),
+            description: format!("Could not {verb} {name}. Machine startup entries stay read-only unless Rektor is run as Administrator."),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Unsupported => ServiceToast {
+            title: "Windows only".into(),
+            description: "Startup approval is unavailable on this platform.".into(),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Failed | ServiceActionOutcome::Pending => ServiceToast {
+            title: format!("Could not {verb} {name}"),
+            description: "The startup entry was not changed.".into(),
+            is_error: true,
+            until: None,
+        },
     }
 }
 
@@ -1783,6 +1829,7 @@ mod tests {
         assert_eq!(rt.state.startup_filter, StartupFilter::Enabled);
         assert!(rt.find("startup-hkcu-run:Docker Desktop").is_some());
         assert!(rt.find("startup-startup-folder:Notion").is_none());
+        assert!(rt.find("startup-toggle").is_some());
     }
 
     #[cfg(windows)]
@@ -1960,6 +2007,26 @@ mod tests {
         }
         s.set_selected_start_type(ServiceStartType::Automatic);
         assert_eq!(s.sample.service("Spooler").map(|row| row.start_type), Some(ServiceStartType::Disabled));
+        let toast = s.service_toast.as_ref().expect("elevation toast");
+        assert!(toast.is_error);
+        assert_eq!(toast.title, "Needs elevation");
+        assert!(toast.description.contains("Administrator"));
+    }
+
+    #[test]
+    fn toggle_selected_startup_flips_user_entries_and_toasts_machine_entries() {
+        let mut s = State { selected_startup: Some("hkcu-run:OneDrive".into()), ..Default::default() };
+        s.toggle_selected_startup();
+        assert_eq!(s.sample.startup("hkcu-run:OneDrive").map(|app| app.enabled), Some(false));
+        assert!(s.service_toast.as_ref().is_some_and(|toast| !toast.is_error && toast.title.contains("Disabled")));
+
+        s.selected_startup = Some("startup-folder:Notion".into());
+        s.toggle_selected_startup();
+        assert_eq!(s.sample.startup("startup-folder:Notion").map(|app| app.enabled), Some(true));
+
+        s.selected_startup = Some("hklm-run:SecurityHealth".into());
+        s.toggle_selected_startup();
+        assert_eq!(s.sample.startup("hklm-run:SecurityHealth").map(|app| app.enabled), Some(true));
         let toast = s.service_toast.as_ref().expect("elevation toast");
         assert!(toast.is_error);
         assert_eq!(toast.title, "Needs elevation");

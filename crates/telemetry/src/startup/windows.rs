@@ -4,10 +4,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_BINARY};
 
-use super::{StartupApp, StartupImpact, apply_startup_impact, parse_startup_info_xml};
+use super::{
+    StartupApp, StartupImpact, StartupOrigin, apply_startup_impact, decode_startup_approved, encode_startup_approved,
+    parse_startup_info_xml,
+};
 use crate::normalize_cmd;
+use crate::services::{ERROR_ACCESS_DENIED, ERROR_PRIVILEGE_NOT_HELD, ServiceActionOutcome};
 
 pub fn collect() -> Vec<StartupApp> {
     let mut out = Vec::new();
@@ -47,14 +51,21 @@ fn collect_run_key(hive: winreg::HKEY, path: &str, location: &str, id_prefix: &s
         if name.is_empty() || command.is_empty() {
             continue;
         }
+        let origin = match id_prefix {
+            "hkcu-run" => StartupOrigin::UserRun,
+            "hklm-wow-run" => StartupOrigin::MachineWowRun,
+            _ => StartupOrigin::MachineRun,
+        };
         out.push(StartupApp {
             id: format!("{id_prefix}:{name}"),
             name: name.clone(),
             command,
             location: location.into(),
-            enabled: true,
+            enabled: approved_enabled(hive, origin, &name),
             publisher: guess_publisher(&name),
             impact: StartupImpact::NotMeasured,
+            origin,
+            approved_name: name,
         });
     }
     out
@@ -74,14 +85,19 @@ fn collect_startup_folder(dir: &PathBuf, location: &str, id_prefix: &str) -> Vec
             continue;
         }
         let command = normalize_cmd(&path.to_string_lossy());
+        let approved_name = path.file_name().map(|file| file.to_string_lossy().into_owned()).unwrap_or_else(|| name.clone());
+        let origin = if id_prefix == "startup-user" { StartupOrigin::UserFolder } else { StartupOrigin::MachineFolder };
+        let hive = if origin == StartupOrigin::UserFolder { HKEY_CURRENT_USER } else { HKEY_LOCAL_MACHINE };
         out.push(StartupApp {
             id: format!("{id_prefix}:{name}"),
             name,
             command,
             location: location.into(),
-            enabled: true,
+            enabled: approved_enabled(hive, origin, &approved_name),
             publisher: String::new(),
             impact: StartupImpact::NotMeasured,
+            origin,
+            approved_name,
         });
     }
     out
@@ -95,6 +111,45 @@ fn startup_folder_user() -> Option<PathBuf> {
 fn startup_folder_common() -> Option<PathBuf> {
     let program_data = std::env::var_os("PROGRAMDATA")?;
     Some(PathBuf::from(program_data).join("Microsoft").join("Windows").join("Start Menu").join("Programs").join("Startup"))
+}
+
+fn approved_enabled(hive: winreg::HKEY, origin: StartupOrigin, name: &str) -> bool {
+    let Ok(key) = RegKey::predef(hive).open_subkey_with_flags(origin.approved_subkey(), KEY_READ) else {
+        return true;
+    };
+    match key.get_raw_value(name) {
+        Ok(raw) => decode_startup_approved(&raw.bytes),
+        Err(_) => true,
+    }
+}
+
+pub fn write_approved(origin: StartupOrigin, name: &str, enabled: bool) -> ServiceActionOutcome {
+    if !origin.writable() {
+        return ServiceActionOutcome::ElevationRequired;
+    }
+    let filetime = if enabled { 0 } else { filetime_now() };
+    let bytes = encode_startup_approved(enabled, filetime);
+    let key = match RegKey::predef(HKEY_CURRENT_USER).create_subkey(origin.approved_subkey()) {
+        Ok((key, _)) => key,
+        Err(err) => return map_reg_error(&err),
+    };
+    match key.set_raw_value(name, &winreg::RegValue { vtype: REG_BINARY, bytes: bytes.to_vec() }) {
+        Ok(()) => ServiceActionOutcome::Ok,
+        Err(err) => map_reg_error(&err),
+    }
+}
+
+fn map_reg_error(err: &std::io::Error) -> ServiceActionOutcome {
+    match err.raw_os_error().map(|code| code as u32) {
+        Some(ERROR_ACCESS_DENIED | ERROR_PRIVILEGE_NOT_HELD) => ServiceActionOutcome::ElevationRequired,
+        _ => ServiceActionOutcome::Failed,
+    }
+}
+
+fn filetime_now() -> u64 {
+    let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let ticks = unix.as_secs().saturating_mul(10_000_000).saturating_add(11_644_473_600_000_000);
+    ticks.saturating_add(u64::from(unix.subsec_nanos()) / 100)
 }
 
 fn guess_publisher(name: &str) -> String {
