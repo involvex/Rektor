@@ -10,8 +10,8 @@ use std::time::Duration;
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
     ClassFilter, EndTaskOutcome, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn,
-    SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows, capped_visible_tree,
-    subtree_pids,
+    ServiceStartType, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows,
+    capped_visible_tree, subtree_pids,
 };
 
 pub use view::view;
@@ -442,16 +442,26 @@ impl State {
         true
     }
 
-    pub fn enable_selected_service(&mut self, enabled: bool) {
+    pub fn set_selected_start_type(&mut self, kind: ServiceStartType) {
         let Some(name) = self.selected_service.clone() else {
             return;
         };
-        let outcome = self.source.enable_service(&name, enabled);
+        let outcome = self.source.set_service_start_type(&name, kind);
         if outcome == ServiceActionOutcome::Ok {
             self.sample = self.source.peek();
         }
-        let action = if enabled { "enable" } else { "disable" };
+        let action = match kind {
+            ServiceStartType::Automatic => "enable",
+            ServiceStartType::Manual => "set to Manual",
+            ServiceStartType::Disabled => "disable",
+            ServiceStartType::Boot | ServiceStartType::System | ServiceStartType::Unknown => "update",
+        };
         self.service_toast = Some(service_toast_for(action, &name, outcome));
+    }
+
+    pub fn enable_selected_service(&mut self, enabled: bool) {
+        let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
+        self.set_selected_start_type(kind);
     }
 
     pub fn set_sort(&mut self, col: SortColumn) {
@@ -647,6 +657,7 @@ fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) ->
                 "stop" => (format!("Stopped {name}"), "Service is now Stopped.".into()),
                 "restart" => (format!("Restarted {name}"), "Service is now Running.".into()),
                 "enable" => (format!("Enabled {name}"), "Startup type set to Automatic.".into()),
+                "set to Manual" => (format!("Set {name} to Manual"), "Startup type set to Manual.".into()),
                 "disable" => (format!("Disabled {name}"), "Startup type set to Disabled.".into()),
                 _ => (format!("Updated {name}"), "Service change applied.".into()),
             };
@@ -676,6 +687,7 @@ fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) ->
                 "stop" => "stop",
                 "restart" => "restart",
                 "enable" => "enable",
+                "set to Manual" => "set to Manual",
                 "disable" => "disable",
                 _ => "update",
             };
@@ -1879,6 +1891,31 @@ mod tests {
         s.restart_selected_service();
         assert_eq!(s.sample.service("Fax").map(|row| row.status), Some(ServiceStatus::Running));
         assert!(s.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Restarted")));
+    }
+
+    #[test]
+    fn set_selected_start_type_manual_and_elevation_toast() {
+        use telemetry::{LiveSource, ServiceStartType};
+
+        let mut s = State { selected_service: Some("Spooler".into()), ..Default::default() };
+        s.set_selected_start_type(ServiceStartType::Manual);
+        assert_eq!(s.sample.service("Spooler").map(|row| row.start_type), Some(ServiceStartType::Manual));
+        assert!(s.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Manual")));
+
+        s.set_selected_start_type(ServiceStartType::Disabled);
+        assert_eq!(s.sample.service("Spooler").map(|row| row.start_type), Some(ServiceStartType::Disabled));
+        assert!(s.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Disabled")));
+
+        match &mut s.source {
+            LiveSource::Mock(src) => src.fail_start_type(ServiceActionOutcome::ElevationRequired),
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless state uses MockSource"),
+        }
+        s.set_selected_start_type(ServiceStartType::Automatic);
+        assert_eq!(s.sample.service("Spooler").map(|row| row.start_type), Some(ServiceStartType::Disabled));
+        let toast = s.service_toast.as_ref().expect("elevation toast");
+        assert!(toast.is_error);
+        assert_eq!(toast.title, "Needs elevation");
+        assert!(toast.description.contains("Administrator"));
     }
 
     #[test]
