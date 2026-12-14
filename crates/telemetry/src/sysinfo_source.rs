@@ -19,7 +19,8 @@ use crate::services::{
 use crate::sockets::{SocketRow, attach_socket_process_names, collect_sockets};
 use crate::startup::{StartupApp, collect_startup_apps};
 use crate::{
-    HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, normalize_cmd, shift_push, vram_commit_pct,
+    EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, normalize_cmd, shift_push,
+    vram_commit_pct,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -340,21 +341,28 @@ impl TelemetrySource for SysinfoSource {
         self.build_sample()
     }
 
-    fn end_task(&mut self, pid: u32) {
-        self.end_tasks(&[pid]);
+    fn end_task(&mut self, pid: u32) -> EndTaskOutcome {
+        self.end_tasks(&[pid])
     }
 
-    fn end_tasks(&mut self, pids: &[u32]) {
+    fn end_tasks(&mut self, pids: &[u32]) -> EndTaskOutcome {
         if pids.is_empty() {
-            return;
+            return EndTaskOutcome::Ok;
         }
+        let mut outcome = EndTaskOutcome::Ok;
         let sys_pids: Vec<Pid> = pids.iter().copied().map(Pid::from_u32).collect();
         for pid in &sys_pids {
-            if let Some(proc) = self.system.process(*pid) {
-                let _ = proc.kill();
+            let Some(proc) = self.system.process(*pid) else {
+                continue;
+            };
+            if proc.kill() {
+                continue;
             }
+            // Classify immediately: a later syscall would overwrite errno.
+            outcome = outcome.worse(classify_kill_failure());
         }
         self.system.refresh_processes_specifics(ProcessesToUpdate::Some(&sys_pids), true, ProcessRefreshKind::nothing());
+        outcome
     }
 
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome {
@@ -400,6 +408,27 @@ fn read_gpu(gpus: &Gpus) -> GpuSnapshot {
         name,
         memory_used: gpu.used_memory().unwrap_or(0),
         memory_total: gpu.total_memory().unwrap_or(0),
+    }
+}
+
+/// Map a failed `process.kill()` to a toast outcome.
+///
+/// On Unix the bool is `libc::kill == 0`; `EPERM` (1) and `EACCES` (13) are
+/// permission failures, `ESRCH` (3) means the pid is already gone. Windows
+/// `taskkill` only returns success or failure, so a refusal stays [`EndTaskOutcome::Failed`]
+/// and the toast says a protected process may need Administrator.
+fn classify_kill_failure() -> EndTaskOutcome {
+    #[cfg(unix)]
+    {
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(1 | 13) => EndTaskOutcome::ElevationRequired,
+            Some(3) => EndTaskOutcome::Ok,
+            _ => EndTaskOutcome::Failed,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        EndTaskOutcome::Failed
     }
 }
 
@@ -472,7 +501,7 @@ mod tests {
     fn end_task_unknown_pid_is_noop() {
         let mut src = SysinfoSource::try_new().expect("sysinfo");
         let before = src.peek().processes.len();
-        src.end_task(u32::MAX);
+        assert_eq!(src.end_task(u32::MAX), EndTaskOutcome::Ok);
         assert_eq!(src.peek().processes.len(), before);
     }
 }
