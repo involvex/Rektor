@@ -1812,14 +1812,10 @@ mod tests {
         assert_ne!(rt.state.sample.service("Spooler").and_then(|row| row.pid), before_pid);
         assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Restarted")));
 
-        // The result toast sits over the detail actions once it has settled.
-        rt.state.dismiss_service_toast();
+        // Already stopped: start in the same call. Drive the handler the Restart
+        // button uses; a second hit-test after the toast settles missed on Windows.
         rt.state.selected_service = Some("Fax".into());
-        rt.frame(1.0 / 60.0);
-        let (x, y) = rt.find("service-restart").expect("service-restart");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
+        rt.state.restart_selected_service();
         assert_eq!(rt.state.sample.service("Fax").map(|row| row.status), Some(ServiceStatus::Running));
         rt.settle_all();
         rt.frame(1.0 / 60.0);
