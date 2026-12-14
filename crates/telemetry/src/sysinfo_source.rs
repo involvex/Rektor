@@ -281,6 +281,7 @@ impl SysinfoSource {
                     parent_pid: proc.parent().map(|p| p.as_u32()).unwrap_or(0),
                     threads: proc.tasks().map(|t| t.len() as u32).unwrap_or(0),
                     fds: None,
+                    priority: crate::query_process_priority(pid_u),
                 })
             })
             .collect();
@@ -452,6 +453,10 @@ impl TelemetrySource for SysinfoSource {
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
         let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
         self.set_service_start_type(name, kind)
+    }
+
+    fn set_process_priority(&mut self, pid: u32, priority: crate::ProcessPriority) -> ServiceActionOutcome {
+        crate::set_process_priority(pid, priority)
     }
 
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {

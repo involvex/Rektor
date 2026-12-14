@@ -160,20 +160,35 @@ fn memory_composition(k: &Kit, sample: &HostSample) -> El {
         )
 }
 
+/// Columns per row. Extra logical CPUs wrap onto the next row instead of being dropped.
+const PER_CORE_COLUMNS: usize = 8;
+
 fn per_core_grid(k: &Kit, sample: &HostSample) -> El {
-    let mut grid = row().key("per-core").w_full().gap(6.0);
-    for (i, usage) in sample.per_core.iter().enumerate().take(16) {
-        let h = ((*usage / 100.0) * 36.0).clamp(2.0, 36.0);
-        grid = grid.child(
-            col()
-                .key(format!("core-{i}"))
-                .grow(1.0)
-                .gap(4.0)
-                .child(el().w_full().h(40.0).radius(3.0).fill(k.c.layer_01).child(
-                    col().w_full().h_full().padding(2.0).child(el().grow(1.0)).child(el().w_full().h(h).radius(2.0).fill(k.c.bg_accent)),
-                ))
-                .child(text(format!("{:.0}", usage)).font(FONT_MONO_SM).color(k.c.text_muted)),
-        );
+    let mut panel = col().key("per-core").w_full().gap(6.0);
+    for (row_index, chunk) in sample.per_core.chunks(PER_CORE_COLUMNS).enumerate() {
+        let mut grid = row().key(format!("per-core-row-{row_index}")).w_full().gap(6.0);
+        for (col_index, usage) in chunk.iter().enumerate() {
+            let i = row_index * PER_CORE_COLUMNS + col_index;
+            let h = ((*usage / 100.0) * 36.0).clamp(2.0, 36.0);
+            grid = grid.child(
+                col()
+                    .key(format!("core-{i}"))
+                    .grow(1.0)
+                    .gap(4.0)
+                    .child(
+                        el().w_full().h(40.0).radius(3.0).fill(k.c.layer_01).child(
+                            col()
+                                .w_full()
+                                .h_full()
+                                .padding(2.0)
+                                .child(el().grow(1.0))
+                                .child(el().w_full().h(h).radius(2.0).fill(k.c.bg_accent)),
+                        ),
+                    )
+                    .child(text(format!("{:.0}", usage)).font(FONT_MONO_SM).color(k.c.text_muted)),
+            );
+        }
+        panel = panel.child(grid);
     }
     col()
         .key("per-core-panel")
@@ -184,7 +199,7 @@ fn per_core_grid(k: &Kit, sample: &HostSample) -> El {
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
         .child(text("Per-core CPU").font(FONT_UI_SEMI).color(k.c.text_base))
-        .child(grid)
+        .child(panel)
 }
 
 pub fn performance_workspace(s: &State, k: &Kit) -> El {

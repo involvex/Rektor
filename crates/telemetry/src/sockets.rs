@@ -241,6 +241,7 @@ mod tests {
             threads: 1,
             exe: String::new(),
             fds: None,
+            priority: None,
         }];
         let mut sockets = vec![SocketRow {
             pid: 99,
@@ -272,6 +273,7 @@ mod tests {
             threads: 1,
             exe: String::new(),
             fds: None,
+            priority: None,
         }];
         let mut sockets = vec![SocketRow {
             pid: 99,

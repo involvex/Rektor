@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent, not RAM ([#32](https://github.com/involvex/Rektor/pull/32)).
 - Service restart no longer sleeps on the UI thread. A running service returns Pending and the sample tick starts it after `SERVICE_STOPPED` ([#33](https://github.com/involvex/Rektor/pull/33)).
-- The per-core grid shows every logical CPU, eight columns per row, instead of stopping at 16 ([#39](https://github.com/involvex/Rektor/pull/39)).
+- The per-core grid shows every logical CPU, eight columns per row, instead of stopping at 16 ([#39](https://github.com/involvex/Rektor/pull/39)). A short last row is padded so those cores stay the same width ([#41](https://github.com/involvex/Rektor/pull/41)).
 
 ## [0.1.4] - 2026-12-13
 
