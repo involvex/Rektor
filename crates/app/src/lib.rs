@@ -442,6 +442,20 @@ impl State {
         true
     }
 
+    pub fn open_selected_file_location(&mut self) {
+        let Some(pid) = self.selected_pid else {
+            return;
+        };
+        let Some(proc) = self.sample.process(pid) else {
+            return;
+        };
+        let exe = proc.exe.clone();
+        if let Err(message) = telemetry::open_file_location(&exe) {
+            self.service_toast =
+                Some(ServiceToast { title: "Could not open location".into(), description: message, is_error: true, until: None });
+        }
+    }
+
     pub fn set_selected_start_type(&mut self, kind: ServiceStartType) {
         let Some(name) = self.selected_service.clone() else {
             return;
@@ -1489,6 +1503,7 @@ mod tests {
                 disk_bps: 0,
                 cmd: format!("/tmp/proc-{i}"),
                 cwd: "/".into(),
+                exe: String::new(),
                 parent_pid: 0,
                 threads: 1,
                 fds: None,
@@ -1500,6 +1515,24 @@ mod tests {
         assert!(mounted < 180, "expected a virtual window, mounted {mounted}");
         assert!(rt.find("row-20000").is_some(), "selected first row should stay mounted");
         assert!(rt.find("row-20179").is_none(), "last row should stay offscreen");
+    }
+
+    #[test]
+    fn open_file_location_without_an_executable_toasts() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        if let Some(proc) = rt.state.sample.processes.iter_mut().find(|proc| proc.pid == 48210) {
+            proc.exe.clear();
+        }
+        rt.frame(0.0);
+        let (x, y) = rt.find("open-file-location").expect("open-file-location");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let toast = rt.state.service_toast.as_ref().expect("error toast");
+        assert!(toast.is_error);
+        assert_eq!(toast.title, "Could not open location");
+        assert!(toast.description.contains("no executable"));
     }
 
     #[test]

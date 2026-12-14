@@ -72,6 +72,12 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
         .build(k)
         .key("copy-command");
 
+    let open_location = Button::new("Open file location")
+        .variant(ButtonVariant::Outline)
+        .on_press(|s: &mut State| s.open_selected_file_location())
+        .build(k)
+        .key("open-file-location");
+
     let end = Button::new("End Task")
         .variant(ButtonVariant::Danger)
         .on_press(|s: &mut State| s.request_end_selected_task())
@@ -140,11 +146,13 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
             col()
                 .w_full()
                 .gap(6.0)
+                .child(meta_row(k, "Executable", if proc.exe.is_empty() { "—".into() } else { proc.exe.clone() }))
                 .child(meta_row(k, "Working dir", proc.cwd.clone()))
                 .child(meta_row(k, "Parent PID", format!("{}", proc.parent_pid)))
                 .child(meta_row(k, "Threads", format!("{}", proc.threads)))
                 .child(meta_row(k, "FDs", proc.fds.map(|n| n.to_string()).unwrap_or_else(|| "—".into()))),
         )
         .child(spacer())
+        .child(open_location)
         .child(end)
 }
