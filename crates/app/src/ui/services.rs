@@ -156,13 +156,34 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
                 .on_press(|s: &mut State| s.restart_selected_service())
                 .build(k)
                 .key("service-restart");
-            let enable = Button::new("Enable")
+            let enable = Button::new("Automatic")
                 .variant(ButtonVariant::Outline)
                 .disabled(!can_enable)
                 .on_press(|s: &mut State| s.enable_selected_service(true))
                 .build(k)
                 .key("service-enable");
-            col().key("services-actions").w_full().gap(8.0).child(start).child(stop).child(restart).child(enable)
+            let manual = Button::new("Manual")
+                .variant(ButtonVariant::Outline)
+                .disabled(svc.start_type == ServiceStartType::Manual)
+                .on_press(|s: &mut State| s.set_selected_start_type(ServiceStartType::Manual))
+                .build(k)
+                .key("service-start-manual");
+            let disabled_start = Button::new("Disabled")
+                .variant(ButtonVariant::Outline)
+                .disabled(svc.start_type == ServiceStartType::Disabled)
+                .on_press(|s: &mut State| s.set_selected_start_type(ServiceStartType::Disabled))
+                .build(k)
+                .key("service-start-disabled");
+            col()
+                .key("services-actions")
+                .w_full()
+                .gap(8.0)
+                .child(start)
+                .child(stop)
+                .child(restart)
+                .child(enable)
+                .child(manual)
+                .child(disabled_start)
         }
         None => col().key("services-actions").w_full(),
     };
@@ -231,14 +252,9 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(col().key("services-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body));
 
-    col()
-        .key("content")
-        .grow(1.0)
-        .h_full()
-        .padding(12.0)
-        .gap(12.0)
-        .min_w(0.0)
-        .fill(k.c.layer_01)
-        .child(cards)
-        .child(row().key("services-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(table).child(detail))
+    let mut page = col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
+    if s.sample.services_stale {
+        page = page.child(super::provenance::stale_badge(k, "stale-services"));
+    }
+    page.child(cards).child(row().key("services-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(table).child(detail))
 }

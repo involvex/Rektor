@@ -239,9 +239,16 @@ pub fn continue_restart(name: &str) -> ServiceActionOutcome {
     }
 }
 
-/// Sets startup type to Automatic (enable) or Disabled.
-pub fn set_enabled(name: &str, enabled: bool) -> ServiceActionOutcome {
-    let start_type = if enabled { SERVICE_AUTO_START } else { SERVICE_DISABLED };
+/// Sets Manual, Automatic, or Disabled. Boot and System are refused.
+///
+/// `set_service_enabled` in the parent module is the Automatic/Disabled wrapper.
+pub fn set_start_type(name: &str, kind: ServiceStartType) -> ServiceActionOutcome {
+    let start_type = match kind {
+        ServiceStartType::Automatic => SERVICE_AUTO_START,
+        ServiceStartType::Manual => SERVICE_DEMAND_START,
+        ServiceStartType::Disabled => SERVICE_DISABLED,
+        ServiceStartType::Boot | ServiceStartType::System | ServiceStartType::Unknown => return ServiceActionOutcome::Failed,
+    };
     // SAFETY: control_with opens and closes SCM handles; ChangeServiceConfigW needs a valid service handle.
     unsafe {
         control_with(name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG, |svc| {

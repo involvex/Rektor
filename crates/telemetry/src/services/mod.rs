@@ -278,17 +278,23 @@ pub fn poll_restart_service(name: &str) -> ServiceActionOutcome {
     }
 }
 
-/// Enable (Automatic) or disable a Win32 service startup type.
-pub fn set_service_enabled(name: &str, enabled: bool) -> ServiceActionOutcome {
+/// Set Manual, Automatic, or Disabled. Boot and System return [`ServiceActionOutcome::Failed`].
+pub fn set_service_start_type(name: &str, kind: ServiceStartType) -> ServiceActionOutcome {
     #[cfg(windows)]
     {
-        windows::set_enabled(name, enabled)
+        windows::set_start_type(name, kind)
     }
     #[cfg(not(windows))]
     {
-        let _ = (name, enabled);
+        let _ = (name, kind);
         ServiceActionOutcome::Unsupported
     }
+}
+
+/// Enable (Automatic) or disable. Thin wrapper over [`set_service_start_type`].
+pub fn set_service_enabled(name: &str, enabled: bool) -> ServiceActionOutcome {
+    let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
+    set_service_start_type(name, kind)
 }
 
 pub fn seed_services() -> Vec<ServiceRow> {
@@ -438,6 +444,7 @@ mod tests {
             assert_eq!(restart_service("Fax"), ServiceActionOutcome::Unsupported);
             assert_eq!(poll_restart_service("Fax"), ServiceActionOutcome::Unsupported);
             assert_eq!(set_service_enabled("Fax", true), ServiceActionOutcome::Unsupported);
+            assert_eq!(set_service_start_type("Fax", ServiceStartType::Manual), ServiceActionOutcome::Unsupported);
         }
     }
 }

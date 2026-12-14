@@ -13,15 +13,15 @@ use sysinfo::{
 use crate::process_gpu::ProcessGpuTracker;
 use crate::process_net::ProcessNetTracker;
 use crate::services::{
-    ServiceActionOutcome, ServiceRow, collect_services, poll_restart_service as scm_poll_restart_service,
-    restart_service as scm_restart_service, set_service_enabled as scm_set_service_enabled, start_service as scm_start_service,
+    ServiceActionOutcome, ServiceRow, ServiceStartType, collect_services, poll_restart_service as scm_poll_restart_service,
+    restart_service as scm_restart_service, set_service_start_type as scm_set_service_start_type, start_service as scm_start_service,
     stop_service as scm_stop_service,
 };
 use crate::sockets::{SocketRow, attach_socket_process_names, collect_sockets};
 use crate::startup::{StartupApp, collect_startup_apps};
 use crate::{
-    EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, normalize_cmd, shift_push,
-    vram_commit_pct,
+    EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, keep_last_nonempty,
+    normalize_cmd, shift_push, vram_commit_pct,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -51,6 +51,9 @@ pub struct SysinfoSource {
     startup_apps: Vec<StartupApp>,
     services: Vec<ServiceRow>,
     sockets: Vec<SocketRow>,
+    startup_stale: bool,
+    services_stale: bool,
+    sockets_stale: bool,
     /// Name and deadline for a restart that returned [`ServiceActionOutcome::Pending`].
     pending_restart: Option<(String, Instant)>,
     last_lists_refresh: Instant,
@@ -116,6 +119,9 @@ impl SysinfoSource {
             startup_apps: Vec::new(),
             services: Vec::new(),
             sockets: Vec::new(),
+            startup_stale: false,
+            services_stale: false,
+            sockets_stale: false,
             pending_restart: None,
             last_lists_refresh: Instant::now(),
             cpu_history: [0.0; HISTORY_LEN],
@@ -164,13 +170,19 @@ impl SysinfoSource {
         if !force && !due {
             return;
         }
-        self.startup_apps = collect_startup_apps();
-        self.services = collect_services();
+        let (startup, startup_stale) = keep_last_nonempty(std::mem::take(&mut self.startup_apps), collect_startup_apps());
+        let (services, services_stale) = keep_last_nonempty(std::mem::take(&mut self.services), collect_services());
+        self.startup_apps = startup;
+        self.services = services;
+        self.startup_stale = startup_stale;
+        self.services_stale = services_stale;
         self.last_lists_refresh = Instant::now();
     }
 
     fn refresh_sockets(&mut self) {
-        self.sockets = collect_sockets();
+        let (sockets, stale) = keep_last_nonempty(std::mem::take(&mut self.sockets), collect_sockets());
+        self.sockets = sockets;
+        self.sockets_stale = stale;
     }
 
     fn build_sample(&self) -> HostSample {
@@ -275,7 +287,11 @@ impl SysinfoSource {
         processes.sort_by(|a, b| b.cpu.partial_cmp(&a.cpu).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.pid.cmp(&b.pid)));
 
         let mut sockets = self.sockets.clone();
-        attach_socket_process_names(&mut sockets, &processes);
+        // A stale list keeps the process name captured on the last fresh collect.
+        // Rebinding by PID would name a recycled process.
+        if !self.sockets_stale {
+            attach_socket_process_names(&mut sockets, &processes);
+        }
 
         let load = System::load_average().unwrap_or_default();
         HostSample {
@@ -310,6 +326,9 @@ impl SysinfoSource {
             startup_apps: self.startup_apps.clone(),
             services: self.services.clone(),
             sockets,
+            sockets_stale: self.sockets_stale,
+            startup_stale: self.startup_stale,
+            services_stale: self.services_stale,
             process_network_provenance: self.last_net_provenance,
             process_gpu_provenance: self.last_gpu_provenance,
             process_disk_provenance: self.last_disk_provenance,
@@ -343,7 +362,13 @@ impl TelemetrySource for SysinfoSource {
         self.last_gpu_provenance = gpu.provenance;
         let sample = self.build_sample();
         self.push_histories(&sample);
-        self.build_sample()
+        let sample = self.build_sample();
+        if !self.sockets_stale {
+            for (stored, shown) in self.sockets.iter_mut().zip(sample.sockets.iter()) {
+                stored.process_name.clone_from(&shown.process_name);
+            }
+        }
+        sample
     }
 
     fn end_task(&mut self, pid: u32) -> EndTaskOutcome {
@@ -416,12 +441,17 @@ impl TelemetrySource for SysinfoSource {
         }
     }
 
-    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
-        let outcome = scm_set_service_enabled(name, enabled);
+    fn set_service_start_type(&mut self, name: &str, start_type: ServiceStartType) -> ServiceActionOutcome {
+        let outcome = scm_set_service_start_type(name, start_type);
         if outcome == ServiceActionOutcome::Ok {
             self.refresh_lists(true);
         }
         outcome
+    }
+
+    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
+        let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
+        self.set_service_start_type(name, kind)
     }
 }
 

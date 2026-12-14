@@ -15,8 +15,8 @@ mod sysinfo_source;
 
 pub use services::{
     ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, collect_services, filter_services,
-    map_scm_error_code, parse_service_description_config, restart_service, seed_services, set_service_enabled, start_service, stop_service,
-    visible_services,
+    map_scm_error_code, parse_service_description_config, restart_service, seed_services, set_service_enabled, set_service_start_type,
+    start_service, stop_service, visible_services,
 };
 pub use sockets::{
     SocketRow, SocketSortColumn, attach_socket_process_names, collect_sockets, filter_sockets, seed_sockets, visible_sockets,
@@ -75,6 +75,14 @@ fn folder_of(exe: &str) -> String {
 pub fn open_file_location(exe: &str) -> Result<(), String> {
     let command = file_location_command(exe)?;
     std::process::Command::new(command.program).arg(command.arg).spawn().map(|_| ()).map_err(|err| err.to_string())
+}
+
+/// Keep `previous` when a collector returns nothing after a non-empty snapshot.
+///
+/// The bool is true when the returned list is the previous one (stale). A first
+/// empty collect stays empty and is not stale.
+pub fn keep_last_nonempty<T>(previous: Vec<T>, next: Vec<T>) -> (Vec<T>, bool) {
+    if next.is_empty() && !previous.is_empty() { (previous, true) } else { (next, false) }
 }
 
 /// Bar height as a fraction of the track, clamped to `0.0..=1.0`.
@@ -240,8 +248,14 @@ pub struct HostSample {
     pub gpu_memory_total: u64,
     pub startup_apps: Vec<StartupApp>,
     pub services: Vec<ServiceRow>,
-    /// Live TCP/UDP sockets (empty when collection fails).
+    /// Live TCP/UDP sockets. A transient empty collect keeps the previous rows.
     pub sockets: Vec<SocketRow>,
+    /// Last socket list was kept because the collector returned nothing.
+    pub sockets_stale: bool,
+    /// Last startup list was kept because the collector returned nothing.
+    pub startup_stale: bool,
+    /// Last service list was kept because the collector returned nothing.
+    pub services_stale: bool,
     /// Provenance of per-process `ProcessRow::network_bps` for this sample.
     pub process_network_provenance: Provenance,
     /// Provenance of per-process `ProcessRow::gpu` for this sample.
@@ -372,6 +386,10 @@ pub trait TelemetrySource {
     /// Advance a [`ServiceActionOutcome::Pending`] restart by one non-blocking check.
     /// `None` means nothing is pending, or the service is still stopping.
     fn poll_service_restart(&mut self) -> Option<ServiceActionOutcome>;
+    /// Set Manual, Automatic, or Disabled. Default is unsupported so older adapters keep compiling.
+    fn set_service_start_type(&mut self, _name: &str, _start_type: ServiceStartType) -> ServiceActionOutcome {
+        ServiceActionOutcome::Unsupported
+    }
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome;
 }
 
@@ -476,6 +494,13 @@ impl TelemetrySource for LiveSource {
         }
     }
 
+    fn set_service_start_type(&mut self, name: &str, start_type: ServiceStartType) -> ServiceActionOutcome {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_service_start_type(name, start_type),
+            Self::Sysinfo(s) => s.set_service_start_type(name, start_type),
+        }
+    }
+
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.enable_service(name, enabled),
@@ -505,6 +530,8 @@ pub struct MockSource {
     disk_write_bps: u64,
     memory_total: u64,
     interfaces: Vec<NetIface>,
+    /// When set, the next start-type change returns this and leaves the row alone.
+    start_type_failure: Option<ServiceActionOutcome>,
     /// Service name waiting for the next poll to finish a restart.
     pending_restart: Option<String>,
 }
@@ -533,6 +560,7 @@ impl MockSource {
             disk_write_bps: 4_200_000,
             memory_total: 32 * 1024 * 1024 * 1024,
             interfaces: seed_interfaces(),
+            start_type_failure: None,
             pending_restart: None,
             end_failures: Vec::new(),
         };
@@ -544,6 +572,11 @@ impl MockSource {
     /// Snapshot without advancing drift (used for `State::default`).
     pub fn peek(&self) -> HostSample {
         self.build_sample()
+    }
+
+    /// Next start-type change returns `outcome` and does not edit the row.
+    pub fn fail_start_type(&mut self, outcome: ServiceActionOutcome) {
+        self.start_type_failure = Some(outcome);
     }
 
     /// Next `end_task` / `end_tasks` for `pid` returns `outcome` and keeps the row.
@@ -604,6 +637,9 @@ impl MockSource {
             startup_apps: seed_startup_apps(),
             services: self.services.clone(),
             sockets: self.sockets.clone(),
+            sockets_stale: false,
+            startup_stale: false,
+            services_stale: false,
             process_network_provenance: Provenance::Measured,
             process_gpu_provenance: Provenance::Measured,
             process_disk_provenance: Provenance::Measured,
@@ -735,12 +771,23 @@ impl TelemetrySource for MockSource {
         Some(self.start_service(&name))
     }
 
-    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
+    fn set_service_start_type(&mut self, name: &str, start_type: ServiceStartType) -> ServiceActionOutcome {
+        if let Some(outcome) = self.start_type_failure.take() {
+            return outcome;
+        }
+        if !matches!(start_type, ServiceStartType::Automatic | ServiceStartType::Manual | ServiceStartType::Disabled) {
+            return ServiceActionOutcome::Failed;
+        }
         if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
-            svc.start_type = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
+            svc.start_type = start_type;
             return ServiceActionOutcome::Ok;
         }
         ServiceActionOutcome::Failed
+    }
+
+    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
+        let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
+        self.set_service_start_type(name, kind)
     }
 }
 
@@ -1406,6 +1453,19 @@ mod tests {
     }
 
     #[test]
+    fn keep_last_nonempty_holds_a_transient_empty_collect() {
+        let (kept, stale) = keep_last_nonempty(vec!["spooler"], Vec::<&str>::new());
+        assert!(stale);
+        assert_eq!(kept, vec!["spooler"]);
+        let (kept, stale) = keep_last_nonempty(vec!["spooler"], vec!["fax"]);
+        assert!(!stale);
+        assert_eq!(kept, vec!["fax"]);
+        let (kept, stale) = keep_last_nonempty(Vec::<&str>::new(), Vec::new());
+        assert!(!stale);
+        assert!(kept.is_empty());
+    }
+
+    #[test]
     fn failed_sysinfo_init_keeps_mock_sample_and_reason() {
         let err = SysinfoInitError { component: "Gpus", message: "no adapter".into() };
         assert_eq!(err.to_string(), "Gpus: no adapter");
@@ -1454,6 +1514,22 @@ mod tests {
         assert_eq!(src.enable_service("RemoteRegistry", true), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().service("RemoteRegistry").map(|s| s.start_type), Some(ServiceStartType::Automatic));
         assert_eq!(src.enable_service("missing-svc", true), ServiceActionOutcome::Failed);
+    }
+
+    #[test]
+    fn set_service_start_type_manual_disabled_and_elevation() {
+        let mut src = MockSource::new();
+        assert_eq!(src.set_service_start_type("Spooler", ServiceStartType::Manual), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Manual));
+        assert_eq!(src.enable_service("Spooler", true), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Automatic));
+        assert_eq!(src.set_service_start_type("Spooler", ServiceStartType::Boot), ServiceActionOutcome::Failed);
+        assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Automatic));
+        src.fail_start_type(ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.set_service_start_type("Spooler", ServiceStartType::Disabled), ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Automatic));
+        assert_eq!(src.set_service_start_type("Spooler", ServiceStartType::Disabled), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Disabled));
     }
 
     #[test]
