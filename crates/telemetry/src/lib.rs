@@ -32,6 +32,53 @@ pub use sysinfo_source::{SysinfoInitError, SysinfoSource};
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;
 
+/// A folder-open command. Building it does not spawn a process.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileLocationCommand {
+    pub program: &'static str,
+    pub arg: String,
+}
+
+/// `explorer /select,<exe>` on Windows, `open` on macOS, `xdg-open` of the parent directory elsewhere.
+///
+/// Programs are absolute so a PATH entry cannot replace them. A path that contains
+/// any non-whitespace character is passed through unchanged.
+pub fn file_location_command(exe: &str) -> Result<FileLocationCommand, String> {
+    if exe.trim().is_empty() {
+        return Err("This process has no executable path.".into());
+    }
+    #[cfg(windows)]
+    {
+        Ok(FileLocationCommand { program: r"C:\Windows\explorer.exe", arg: format!("/select,{exe}") })
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok(FileLocationCommand { program: "/usr/bin/open", arg: folder_of(exe) })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Ok(FileLocationCommand { program: "/usr/bin/xdg-open", arg: folder_of(exe) })
+    }
+}
+
+#[cfg(not(windows))]
+fn folder_of(exe: &str) -> String {
+    std::path::Path::new(exe)
+        .parent()
+        .map(|path| path.to_string_lossy().into_owned())
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| exe.to_string())
+}
+
+/// Open the executable's folder. Failures are returned to the caller for a toast.
+///
+/// The child is not waited on: Explorer and `xdg-open` often stay running, and a
+/// wait would block the UI thread.
+pub fn open_file_location(exe: &str) -> Result<(), String> {
+    let command = file_location_command(exe)?;
+    std::process::Command::new(command.program).arg(command.arg).spawn().map(|_| ()).map_err(|err| err.to_string())
+}
+
 /// Keep `previous` when a collector returns nothing after a non-empty snapshot.
 ///
 /// The bool is true when the returned list is the previous one (stale). A first
@@ -144,6 +191,8 @@ pub struct ProcessRow {
     pub disk_bps: u64,
     pub cmd: String,
     pub cwd: String,
+    /// Executable path. Empty when the OS did not report one.
+    pub exe: String,
     pub parent_pid: u32,
     pub threads: u32,
     /// Open file descriptors / handles when the platform exposes them.
@@ -837,6 +886,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev/repos/rektor".into(),
             parent_pid: 48100,
             threads: 42,
+            exe: String::new(),
             fds: Some(186),
             priority: None,
         },
@@ -854,6 +904,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/".into(),
             parent_pid: 0,
             threads: 1,
+            exe: String::new(),
             fds: Some(64),
             priority: None,
         },
@@ -871,6 +922,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev".into(),
             parent_pid: 2100,
             threads: 68,
+            exe: String::new(),
             fds: Some(240),
             priority: None,
         },
@@ -888,6 +940,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev/work".into(),
             parent_pid: 2100,
             threads: 31,
+            exe: String::new(),
             fds: Some(120),
             priority: None,
         },
@@ -905,6 +958,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/run/user/1000".into(),
             parent_pid: 810,
             threads: 6,
+            exe: String::new(),
             fds: Some(48),
             priority: None,
         },
@@ -922,6 +976,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/run/user/1000".into(),
             parent_pid: 810,
             threads: 4,
+            exe: String::new(),
             fds: Some(32),
             priority: None,
         },
@@ -939,6 +994,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/".into(),
             parent_pid: 1,
             threads: 22,
+            exe: String::new(),
             fds: Some(96),
             priority: None,
         },
@@ -956,6 +1012,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev".into(),
             parent_pid: 2100,
             threads: 12,
+            exe: String::new(),
             fds: Some(78),
             priority: None,
         },
@@ -973,6 +1030,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/home/dev/repos/rektor".into(),
             parent_pid: 48210,
             threads: 16,
+            exe: String::new(),
             fds: Some(54),
             priority: None,
         },
@@ -990,12 +1048,19 @@ fn seed_processes() -> Vec<ProcessRow> {
             cwd: "/".into(),
             parent_pid: 1,
             threads: 5,
+            exe: String::new(),
             fds: Some(40),
             priority: None,
         },
     ];
     for row in &mut rows {
         row.priority = Some(ProcessPriority::Normal);
+        if row.exe.is_empty()
+            && let Some(token) = row.cmd.split_whitespace().next().map(|token| token.trim_matches('"'))
+            && (token.contains('/') || token.contains('\\'))
+        {
+            row.exe = token.to_string();
+        }
     }
     rows
 }
@@ -1353,6 +1418,38 @@ mod tests {
 
         let by_cmd = visible_rows(&rows, "pipewire", ClassFilter::All, SortColumn::Name, SortDir::Asc);
         assert!(by_cmd.iter().any(|p| p.name == "pipewire"));
+    }
+
+    #[test]
+    fn file_location_command_selects_the_parent_or_reports_a_missing_path() {
+        assert!(file_location_command("").is_err());
+        assert!(file_location_command("   ").is_err());
+        let command = file_location_command("/usr/bin/cursor").expect("plan");
+        #[cfg(windows)]
+        {
+            assert_eq!(command.program, r"C:\Windows\explorer.exe");
+            assert_eq!(command.arg, "/select,/usr/bin/cursor");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(command.program, "/usr/bin/open");
+            assert_eq!(command.arg, "/usr/bin");
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            assert_eq!(command.program, "/usr/bin/xdg-open");
+            assert_eq!(command.arg, "/usr/bin");
+        }
+        let kept = file_location_command("  /usr/bin/cursor").expect("non-blank path is not trimmed");
+        assert!(kept.arg.contains("  /usr/bin/cursor") || kept.arg.starts_with("  /usr/bin"));
+    }
+
+    #[test]
+    fn seed_exe_copies_path_tokens_only() {
+        let rows = seed_processes();
+        assert_eq!(rows.iter().find(|row| row.name == "cursor").map(|row| row.exe.as_str()), Some("/usr/lib/cursor/cursor"));
+        assert_eq!(rows.iter().find(|row| row.name == "node").map(|row| row.exe.as_str()), Some(""));
+        assert_eq!(rows.iter().find(|row| row.name == "cargo").map(|row| row.exe.as_str()), Some(""));
     }
 
     #[test]

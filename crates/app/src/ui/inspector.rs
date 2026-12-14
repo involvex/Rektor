@@ -81,6 +81,12 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
         .build(k)
         .key("copy-command");
 
+    let open_location = Button::new("Open file location")
+        .variant(ButtonVariant::Outline)
+        .on_press(|s: &mut State| s.open_selected_file_location())
+        .build(k)
+        .key("open-file-location");
+
     let end = Button::new("End Task")
         .variant(ButtonVariant::Danger)
         .on_press(|s: &mut State| s.request_end_selected_task())
@@ -149,6 +155,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
             col()
                 .w_full()
                 .gap(6.0)
+                .child(meta_row(k, "Executable", if proc.exe.is_empty() { "—".into() } else { proc.exe.clone() }))
                 .child(meta_row(k, "Working dir", proc.cwd.clone()))
                 .child(meta_row(k, "Parent PID", format!("{}", proc.parent_pid)))
                 .child(meta_row(k, "Threads", format!("{}", proc.threads)))
@@ -156,26 +163,17 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .child(meta_row(k, "Priority", proc.priority.map(|p| p.as_str().to_string()).unwrap_or_else(|| "—".into()))),
         )
         .child(
-            col()
+            row()
                 .key("priority-controls")
                 .w_full()
-                .gap(6.0)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(6.0)
-                        .child(priority_button(k, "Idle", "priority-idle", ProcessPriority::Idle, proc.priority))
-                        .child(priority_button(k, "Below", "priority-below", ProcessPriority::BelowNormal, proc.priority))
-                        .child(priority_button(k, "Normal", "priority-normal", ProcessPriority::Normal, proc.priority)),
-                )
-                .child(
-                    row()
-                        .w_full()
-                        .gap(6.0)
-                        .child(priority_button(k, "Above", "priority-above", ProcessPriority::AboveNormal, proc.priority))
-                        .child(priority_button(k, "High", "priority-high", ProcessPriority::High, proc.priority)),
-                ),
+                .gap(4.0)
+                .child(priority_button(k, "Idle", "priority-idle", ProcessPriority::Idle, proc.priority))
+                .child(priority_button(k, "Below", "priority-below", ProcessPriority::BelowNormal, proc.priority))
+                .child(priority_button(k, "Normal", "priority-normal", ProcessPriority::Normal, proc.priority))
+                .child(priority_button(k, "Above", "priority-above", ProcessPriority::AboveNormal, proc.priority))
+                .child(priority_button(k, "High", "priority-high", ProcessPriority::High, proc.priority)),
         )
         .child(spacer())
+        .child(open_location)
         .child(end)
 }
