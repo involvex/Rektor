@@ -13,8 +13,8 @@ use sysinfo::{
 use crate::process_gpu::ProcessGpuTracker;
 use crate::process_net::ProcessNetTracker;
 use crate::services::{
-    ServiceActionOutcome, ServiceRow, collect_services, restart_service as scm_restart_service,
-    set_service_enabled as scm_set_service_enabled, start_service as scm_start_service, stop_service as scm_stop_service,
+    ServiceActionOutcome, ServiceRow, ServiceStartType, collect_services, restart_service as scm_restart_service,
+    set_service_start_type as scm_set_service_start_type, start_service as scm_start_service, stop_service as scm_stop_service,
 };
 use crate::sockets::{SocketRow, attach_socket_process_names, collect_sockets};
 use crate::startup::{StartupApp, collect_startup_apps};
@@ -375,12 +375,17 @@ impl TelemetrySource for SysinfoSource {
         outcome
     }
 
-    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
-        let outcome = scm_set_service_enabled(name, enabled);
+    fn set_service_start_type(&mut self, name: &str, start_type: ServiceStartType) -> ServiceActionOutcome {
+        let outcome = scm_set_service_start_type(name, start_type);
         if outcome == ServiceActionOutcome::Ok {
             self.refresh_lists(true);
         }
         outcome
+    }
+
+    fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
+        let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
+        self.set_service_start_type(name, kind)
     }
 }
 
