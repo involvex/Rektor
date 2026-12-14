@@ -30,6 +30,23 @@ pub use sysinfo_source::{SysinfoInitError, SysinfoSource};
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;
 
+/// Bar height as a fraction of the track, clamped to `0.0..=1.0`.
+///
+/// CPU and GPU charts pass `scale_max = 100.0` so a quiet 2% sample stays short.
+/// Throughput charts pass the series maximum instead.
+pub fn bar_fill(value: f32, scale_max: f32) -> f32 {
+    if !value.is_finite() || value <= 0.0 {
+        return 0.0;
+    }
+    let scale = if scale_max.is_finite() && scale_max > 0.0 { scale_max } else { 0.01 };
+    (value / scale).clamp(0.0, 1.0)
+}
+
+/// VRAM commitment as a percent of `total`. Zero when the adapter reports no memory.
+pub fn vram_commit_pct(used: u64, total: u64) -> f32 {
+    if total == 0 { 0.0 } else { (used as f32 / total as f32) * 100.0 }
+}
+
 /// Max process rows rendered after filter/sort (footer shows the uncapped total).
 pub const PROCESS_TABLE_CAP: usize = 200;
 
@@ -154,6 +171,8 @@ pub struct HostSample {
     pub cpu_history: [f32; HISTORY_LEN],
     pub memory_history: [f32; HISTORY_LEN],
     pub gpu_history: [f32; HISTORY_LEN],
+    /// VRAM commitment percent (0–100), not host RAM.
+    pub vram_history: [f32; HISTORY_LEN],
     pub network_history: [f32; HISTORY_LEN],
     pub disk_history: [f32; HISTORY_LEN],
     pub processes: Vec<ProcessRow>,
@@ -301,7 +320,13 @@ pub trait TelemetrySource {
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn stop_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn restart_service(&mut self, name: &str) -> ServiceActionOutcome;
-    fn set_service_start_type(&mut self, name: &str, start_type: ServiceStartType) -> ServiceActionOutcome;
+    /// Advance a [`ServiceActionOutcome::Pending`] restart by one non-blocking check.
+    /// `None` means nothing is pending, or the service is still stopping.
+    fn poll_service_restart(&mut self) -> Option<ServiceActionOutcome>;
+    /// Set Manual, Automatic, or Disabled. Default is unsupported so older adapters keep compiling.
+    fn set_service_start_type(&mut self, _name: &str, _start_type: ServiceStartType) -> ServiceActionOutcome {
+        ServiceActionOutcome::Unsupported
+    }
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome;
 }
 
@@ -399,6 +424,13 @@ impl TelemetrySource for LiveSource {
         }
     }
 
+    fn poll_service_restart(&mut self) -> Option<ServiceActionOutcome> {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.poll_service_restart(),
+            Self::Sysinfo(s) => s.poll_service_restart(),
+        }
+    }
+
     fn set_service_start_type(&mut self, name: &str, start_type: ServiceStartType) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_service_start_type(name, start_type),
@@ -428,6 +460,7 @@ pub struct MockSource {
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
+    vram_history: [f32; HISTORY_LEN],
     network_history: [f32; HISTORY_LEN],
     disk_history: [f32; HISTORY_LEN],
     disk_read_bps: u64,
@@ -436,6 +469,8 @@ pub struct MockSource {
     interfaces: Vec<NetIface>,
     /// When set, the next start-type change returns this and leaves the row alone.
     start_type_failure: Option<ServiceActionOutcome>,
+    /// Service name waiting for the next poll to finish a restart.
+    pending_restart: Option<String>,
 }
 
 impl Default for MockSource {
@@ -455,6 +490,7 @@ impl MockSource {
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
+            vram_history: [0.0; HISTORY_LEN],
             network_history: [0.0; HISTORY_LEN],
             disk_history: [0.0; HISTORY_LEN],
             disk_read_bps: 18_000_000,
@@ -462,6 +498,7 @@ impl MockSource {
             memory_total: 32 * 1024 * 1024 * 1024,
             interfaces: seed_interfaces(),
             start_type_failure: None,
+            pending_restart: None,
             end_failures: Vec::new(),
         };
         let first = src.build_sample();
@@ -517,6 +554,7 @@ impl MockSource {
             cpu_history: self.cpu_history,
             memory_history: self.memory_history,
             gpu_history: self.gpu_history,
+            vram_history: self.vram_history,
             network_history: self.network_history,
             disk_history: self.disk_history,
             processes: self.processes.clone(),
@@ -546,6 +584,7 @@ impl MockSource {
         shift_push(&mut self.cpu_history, sample.cpu);
         shift_push(&mut self.memory_history, sample.memory_ratio());
         shift_push(&mut self.gpu_history, sample.gpu);
+        shift_push(&mut self.vram_history, vram_commit_pct(sample.gpu_memory_used, sample.gpu_memory_total));
         let net_mbps = sample.network_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.network_history, net_mbps);
         let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
@@ -638,20 +677,36 @@ impl TelemetrySource for MockSource {
             return ServiceActionOutcome::Failed;
         };
         match status {
-            ServiceStatus::Stopped => self.start_service(name),
-            ServiceStatus::Running | ServiceStatus::Paused => {
-                let stop = self.stop_service(name);
-                if stop != ServiceActionOutcome::Ok {
-                    return stop;
-                }
+            ServiceStatus::Stopped => {
+                self.pending_restart = None;
                 self.start_service(name)
             }
+            ServiceStatus::Running | ServiceStatus::Paused => {
+                if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
+                    svc.status = ServiceStatus::StopPending;
+                }
+                self.pending_restart = Some(name.to_string());
+                ServiceActionOutcome::Pending
+            }
+            ServiceStatus::StopPending if self.pending_restart.as_deref() == Some(name) => ServiceActionOutcome::Pending,
             _ => ServiceActionOutcome::Failed,
         }
     }
 
+    fn poll_service_restart(&mut self) -> Option<ServiceActionOutcome> {
+        let name = self.pending_restart.clone()?;
+        let Some(svc) = self.services.iter_mut().find(|s| s.name == name) else {
+            self.pending_restart = None;
+            return Some(ServiceActionOutcome::Failed);
+        };
+        svc.status = ServiceStatus::Stopped;
+        svc.pid = None;
+        self.pending_restart = None;
+        Some(self.start_service(&name))
+    }
+
     fn set_service_start_type(&mut self, name: &str, start_type: ServiceStartType) -> ServiceActionOutcome {
-        if let Some(outcome) = self.start_type_failure {
+        if let Some(outcome) = self.start_type_failure.take() {
             return outcome;
         }
         if !matches!(start_type, ServiceStartType::Automatic | ServiceStartType::Manual | ServiceStartType::Disabled) {
@@ -1248,6 +1303,30 @@ mod tests {
     }
 
     #[test]
+    fn cpu_gpu_bar_fill_stays_on_a_fixed_percent_scale() {
+        assert!((bar_fill(50.0, 100.0) - 0.5).abs() < 1e-5);
+        assert!((bar_fill(2.0, 100.0) - 0.02).abs() < 1e-5);
+        assert_eq!(bar_fill(140.0, 100.0), 1.0);
+        assert_eq!(bar_fill(0.0, 100.0), 0.0);
+        assert_eq!(bar_fill(-3.0, 100.0), 0.0);
+        assert_eq!(bar_fill(f32::NAN, 100.0), 0.0);
+        // A quiet series would fill the track if the scale were the sample max.
+        let quiet_max = [2.0_f32, 1.5, 2.0].into_iter().fold(0.01_f32, f32::max);
+        assert!(bar_fill(2.0, quiet_max) > 0.9);
+        assert!(bar_fill(2.0, 100.0) < 0.05);
+    }
+
+    #[test]
+    fn vram_history_tracks_commitment_not_ram() {
+        let sample = MockSource::new().peek();
+        let commit = vram_commit_pct(sample.gpu_memory_used, sample.gpu_memory_total);
+        assert!((sample.vram_history[HISTORY_LEN - 1] - commit).abs() < 1e-3);
+        assert!((sample.memory_history[HISTORY_LEN - 1] - sample.memory_ratio()).abs() < 1e-3);
+        assert_ne!(sample.vram_history[HISTORY_LEN - 1].to_bits(), sample.memory_history[HISTORY_LEN - 1].to_bits());
+        assert_eq!(vram_commit_pct(1, 0), 0.0);
+    }
+
+    #[test]
     fn mock_exposes_disk_rates_and_measured_provenance() {
         let sample = MockSource::new().peek();
         assert!(sample.disk_total_bps() > 0);
@@ -1319,18 +1398,24 @@ mod tests {
         src.fail_start_type(ServiceActionOutcome::ElevationRequired);
         assert_eq!(src.set_service_start_type("Spooler", ServiceStartType::Disabled), ServiceActionOutcome::ElevationRequired);
         assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Automatic));
+        assert_eq!(src.set_service_start_type("Spooler", ServiceStartType::Disabled), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Disabled));
     }
 
     #[test]
     fn mock_service_restart_running_and_stopped() {
         let mut src = MockSource::new();
         let before_pid = src.peek().service("Spooler").and_then(|s| s.pid);
-        assert_eq!(src.restart_service("Spooler"), ServiceActionOutcome::Ok);
+        assert_eq!(src.restart_service("Spooler"), ServiceActionOutcome::Pending);
+        assert_eq!(src.peek().service("Spooler").map(|s| s.status), Some(ServiceStatus::StopPending));
+        assert_ne!(src.peek().service("Spooler").and_then(|s| s.pid), None);
+        assert_eq!(src.poll_service_restart(), Some(ServiceActionOutcome::Ok));
         let after = src.peek();
         let spooler = after.service("Spooler").expect("Spooler");
         assert_eq!(spooler.status, ServiceStatus::Running);
         assert!(spooler.pid.is_some());
         assert_ne!(spooler.pid, before_pid);
+        assert!(src.poll_service_restart().is_none());
 
         assert_eq!(src.restart_service("Fax"), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().service("Fax").map(|s| s.status), Some(ServiceStatus::Running));

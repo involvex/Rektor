@@ -2,7 +2,7 @@
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, Provenance, format_bytes, format_pct, history_ago_label};
+use telemetry::{HISTORY_LEN, Provenance, bar_fill, format_bytes, format_pct, history_ago_label, vram_commit_pct};
 
 use crate::State;
 use crate::ui::provenance::provenance_footer;
@@ -17,11 +17,11 @@ const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().feature
 const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono().features("'tnum' 1");
 const FONT_KPI: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).mono().features("'tnum' 1");
 
-fn history_bars(history: &[f32; HISTORY_LEN], fill: Color, track: Color, height: f32) -> El {
-    let max = history.iter().cloned().fold(0.01_f32, f32::max);
+fn history_bars(history: &[f32; HISTORY_LEN], fill: Color, track: Color, height: f32, scale_max: Option<f32>) -> El {
+    let max = scale_max.unwrap_or_else(|| history.iter().cloned().fold(0.01_f32, f32::max));
     let mut bars = row().key("gpu-chart-bars").w_full().h(height).gap(3.0).center_y();
     for (i, v) in history.iter().enumerate() {
-        let h = ((*v / max) * (height - 4.0)).clamp(2.0, height - 4.0);
+        let h = (bar_fill(*v, max) * (height - 4.0)).clamp(2.0, height - 4.0);
         bars = bars.child(el().key(format!("gbar-{i}")).grow(1.0).h(h).radius(1.0).fill(if *v > 0.0 { fill } else { track }));
     }
     bars
@@ -56,7 +56,7 @@ fn adapter_card(
                 .child(el().grow(1.0))
                 .child(text(value).font(FONT_KPI).color(k.c.text_base)),
         )
-        .child(history_bars(history, accent, k.c.border_muted, 28.0))
+        .child(history_bars(history, accent, k.c.border_muted, 28.0, Some(100.0)))
         .child(text(sub).font(FONT_MONO_SM).color(k.c.text_muted))
 }
 
@@ -101,15 +101,14 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
     } else {
         "n/a".into()
     };
-    let vram_ratio =
-        if sample.gpu_memory_total == 0 { 0.0 } else { (sample.gpu_memory_used as f32 / sample.gpu_memory_total as f32) * 100.0 };
+    let vram_ratio = vram_commit_pct(sample.gpu_memory_used, sample.gpu_memory_total);
 
     let cards = row()
         .key("gpu-cards")
         .w_full()
         .gap(10.0)
         .child(adapter_card(k, "gpu-card-util", "GPU", format_pct(sample.gpu), sample.gpu_name.clone(), &sample.gpu_history, mint, true))
-        .child(adapter_card(k, "gpu-card-vram", "VRAM", vram, format!("{vram_ratio:.1}% committed"), &sample.memory_history, cobalt, false))
+        .child(adapter_card(k, "gpu-card-vram", "VRAM", vram, format!("{vram_ratio:.1}% committed"), &sample.vram_history, cobalt, false))
         .child(adapter_card(
             k,
             "gpu-card-npu",
@@ -162,7 +161,7 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                 .radius(4.0)
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
-                .child(history_bars(&sample.gpu_history, mint, k.c.border_muted, 140.0))
+                .child(history_bars(&sample.gpu_history, mint, k.c.border_muted, 140.0, Some(100.0)))
                 .child(
                     row()
                         .w_full()
