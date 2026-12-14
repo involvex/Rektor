@@ -193,6 +193,9 @@ pub enum ServiceActionOutcome {
     Unsupported,
     /// Open/control failed for another reason, or mock could not apply.
     Failed,
+    /// Stop was accepted. Start runs on a later poll once the service is stopped.
+    /// The caller must not sleep while this is outstanding.
+    Pending,
 }
 
 /// Win32 `ERROR_ACCESS_DENIED`.
@@ -245,11 +248,28 @@ pub fn stop_service(name: &str) -> ServiceActionOutcome {
     }
 }
 
-/// Stop then start a Win32 service. Already-stopped services are started.
+/// Stop then start a Win32 service.
+///
+/// A running service is asked to stop and this returns [`ServiceActionOutcome::Pending`].
+/// [`poll_restart_service`] starts it once SCM reports `SERVICE_STOPPED`. Already-stopped
+/// services start immediately. Neither call sleeps.
 pub fn restart_service(name: &str) -> ServiceActionOutcome {
     #[cfg(windows)]
     {
         windows::restart(name)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        ServiceActionOutcome::Unsupported
+    }
+}
+
+/// One non-blocking check of a restart that returned [`ServiceActionOutcome::Pending`].
+pub fn poll_restart_service(name: &str) -> ServiceActionOutcome {
+    #[cfg(windows)]
+    {
+        windows::continue_restart(name)
     }
     #[cfg(not(windows))]
     {
@@ -416,6 +436,7 @@ mod tests {
             assert_eq!(start_service("Fax"), ServiceActionOutcome::Unsupported);
             assert_eq!(stop_service("Fax"), ServiceActionOutcome::Unsupported);
             assert_eq!(restart_service("Fax"), ServiceActionOutcome::Unsupported);
+            assert_eq!(poll_restart_service("Fax"), ServiceActionOutcome::Unsupported);
             assert_eq!(set_service_enabled("Fax", true), ServiceActionOutcome::Unsupported);
         }
     }

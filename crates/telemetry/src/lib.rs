@@ -272,6 +272,9 @@ pub trait TelemetrySource {
     fn start_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn stop_service(&mut self, name: &str) -> ServiceActionOutcome;
     fn restart_service(&mut self, name: &str) -> ServiceActionOutcome;
+    /// Advance a [`ServiceActionOutcome::Pending`] restart by one non-blocking check.
+    /// `None` means nothing is pending, or the service is still stopping.
+    fn poll_service_restart(&mut self) -> Option<ServiceActionOutcome>;
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome;
 }
 
@@ -369,6 +372,13 @@ impl TelemetrySource for LiveSource {
         }
     }
 
+    fn poll_service_restart(&mut self) -> Option<ServiceActionOutcome> {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.poll_service_restart(),
+            Self::Sysinfo(s) => s.poll_service_restart(),
+        }
+    }
+
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.enable_service(name, enabled),
@@ -393,6 +403,8 @@ pub struct MockSource {
     disk_write_bps: u64,
     memory_total: u64,
     interfaces: Vec<NetIface>,
+    /// Service name waiting for the next poll to finish a restart.
+    pending_restart: Option<String>,
 }
 
 impl Default for MockSource {
@@ -418,6 +430,7 @@ impl MockSource {
             disk_write_bps: 4_200_000,
             memory_total: 32 * 1024 * 1024 * 1024,
             interfaces: seed_interfaces(),
+            pending_restart: None,
         };
         let first = src.build_sample();
         src.push_histories(&first);
@@ -566,16 +579,32 @@ impl TelemetrySource for MockSource {
             return ServiceActionOutcome::Failed;
         };
         match status {
-            ServiceStatus::Stopped => self.start_service(name),
-            ServiceStatus::Running | ServiceStatus::Paused => {
-                let stop = self.stop_service(name);
-                if stop != ServiceActionOutcome::Ok {
-                    return stop;
-                }
+            ServiceStatus::Stopped => {
+                self.pending_restart = None;
                 self.start_service(name)
             }
+            ServiceStatus::Running | ServiceStatus::Paused => {
+                if let Some(svc) = self.services.iter_mut().find(|s| s.name == name) {
+                    svc.status = ServiceStatus::StopPending;
+                }
+                self.pending_restart = Some(name.to_string());
+                ServiceActionOutcome::Pending
+            }
+            ServiceStatus::StopPending if self.pending_restart.as_deref() == Some(name) => ServiceActionOutcome::Pending,
             _ => ServiceActionOutcome::Failed,
         }
+    }
+
+    fn poll_service_restart(&mut self) -> Option<ServiceActionOutcome> {
+        let name = self.pending_restart.clone()?;
+        let Some(svc) = self.services.iter_mut().find(|s| s.name == name) else {
+            self.pending_restart = None;
+            return Some(ServiceActionOutcome::Failed);
+        };
+        svc.status = ServiceStatus::Stopped;
+        svc.pid = None;
+        self.pending_restart = None;
+        Some(self.start_service(&name))
     }
 
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
@@ -1212,12 +1241,16 @@ mod tests {
     fn mock_service_restart_running_and_stopped() {
         let mut src = MockSource::new();
         let before_pid = src.peek().service("Spooler").and_then(|s| s.pid);
-        assert_eq!(src.restart_service("Spooler"), ServiceActionOutcome::Ok);
+        assert_eq!(src.restart_service("Spooler"), ServiceActionOutcome::Pending);
+        assert_eq!(src.peek().service("Spooler").map(|s| s.status), Some(ServiceStatus::StopPending));
+        assert_ne!(src.peek().service("Spooler").and_then(|s| s.pid), None);
+        assert_eq!(src.poll_service_restart(), Some(ServiceActionOutcome::Ok));
         let after = src.peek();
         let spooler = after.service("Spooler").expect("Spooler");
         assert_eq!(spooler.status, ServiceStatus::Running);
         assert!(spooler.pid.is_some());
         assert_ne!(spooler.pid, before_pid);
+        assert!(src.poll_service_restart().is_none());
 
         assert_eq!(src.restart_service("Fax"), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().service("Fax").map(|s| s.status), Some(ServiceStatus::Running));

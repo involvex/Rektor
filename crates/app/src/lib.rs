@@ -159,8 +159,10 @@ pub struct State {
     pub service_sort_dir: SortDir,
     pub selected_startup: Option<String>,
     pub selected_service: Option<String>,
-    /// Latest service action Toast (success or failure).
+    /// Latest service action Toast (success, failure, or restart in progress).
     pub service_toast: Option<ServiceToast>,
+    /// Service name whose restart is waiting for `SERVICE_STOPPED` on a later poll.
+    pub pending_restart: Option<String>,
 }
 
 impl Default for State {
@@ -211,6 +213,7 @@ impl State {
             selected_startup,
             selected_service,
             service_toast: None,
+            pending_restart: None,
         }
     }
 
@@ -402,10 +405,30 @@ impl State {
             return;
         };
         let outcome = self.source.restart_service(&name);
+        if matches!(outcome, ServiceActionOutcome::Ok | ServiceActionOutcome::Pending) {
+            self.sample = self.source.peek();
+        }
+        self.pending_restart = if outcome == ServiceActionOutcome::Pending { Some(name.clone()) } else { None };
+        self.service_toast = Some(service_toast_for("restart", &name, outcome));
+    }
+
+    /// One non-blocking step of a pending restart. Returns true when a toast was updated.
+    pub fn poll_pending_restart(&mut self) -> bool {
+        let Some(name) = self.pending_restart.clone() else {
+            return false;
+        };
+        let Some(outcome) = self.source.poll_service_restart() else {
+            return false;
+        };
+        if outcome == ServiceActionOutcome::Pending {
+            return false;
+        }
+        self.pending_restart = None;
         if outcome == ServiceActionOutcome::Ok {
             self.sample = self.source.peek();
         }
         self.service_toast = Some(service_toast_for("restart", &name, outcome));
+        true
     }
 
     pub fn enable_selected_service(&mut self, enabled: bool) {
@@ -607,6 +630,12 @@ fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) ->
             is_error: true,
             until: None,
         },
+        ServiceActionOutcome::Pending => ServiceToast {
+            title: format!("Restarting {name}"),
+            description: "Waiting for the service to stop, then it will start.".into(),
+            is_error: false,
+            until: None,
+        },
         ServiceActionOutcome::Failed => {
             let verb = match action {
                 "start" => "start",
@@ -641,10 +670,11 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     if toast_expired {
         s.service_toast = None;
     }
+    let restart_settled = s.poll_pending_restart();
     let secs = s.sample_secs.clamp(0.5, 2.0);
     tx.wake_after_key(SAMPLE_WAKE, Duration::from_secs_f64(secs));
     if s.paused {
-        return false;
+        return restart_settled;
     }
     s.sample = s.source.sample(secs as f32);
     if let Some(pid) = s.selected_pid
@@ -1722,9 +1752,14 @@ mod tests {
         let mut s = State { selected_service: Some("Spooler".into()), ..Default::default() };
         let before_pid = s.sample.service("Spooler").and_then(|row| row.pid);
         s.restart_selected_service();
+        assert_eq!(s.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::StopPending));
+        assert_eq!(s.pending_restart.as_deref(), Some("Spooler"));
+        assert!(s.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Restarting")));
+        assert!(s.poll_pending_restart());
         let after = s.sample.service("Spooler").expect("Spooler");
         assert_eq!(after.status, ServiceStatus::Running);
         assert_ne!(after.pid, before_pid);
+        assert!(s.pending_restart.is_none());
         let toast = s.service_toast.as_ref().expect("success toast");
         assert!(!toast.is_error);
         assert!(toast.title.contains("Restarted"));
@@ -1769,6 +1804,10 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
+        if rt.state.pending_restart.is_some() {
+            assert!(rt.state.poll_pending_restart());
+            rt.frame(1.0 / 60.0);
+        }
         assert_eq!(rt.state.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::Running));
         assert_ne!(rt.state.sample.service("Spooler").and_then(|row| row.pid), before_pid);
         assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Restarted")));
