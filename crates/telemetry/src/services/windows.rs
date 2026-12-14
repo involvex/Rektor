@@ -236,13 +236,9 @@ unsafe fn wait_until_stopped(svc: windows::Win32::System::Services::SC_HANDLE, t
     }
 }
 
-/// Sets startup type to Automatic or Disabled. Thin wrapper over [`set_start_type`].
-pub fn set_enabled(name: &str, enabled: bool) -> ServiceActionOutcome {
-    let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
-    set_start_type(name, kind)
-}
-
 /// Sets Manual, Automatic, or Disabled. Boot and System are refused.
+///
+/// `set_service_enabled` in the parent module is the Automatic/Disabled wrapper.
 pub fn set_start_type(name: &str, kind: ServiceStartType) -> ServiceActionOutcome {
     let start_type = match kind {
         ServiceStartType::Automatic => SERVICE_AUTO_START,
