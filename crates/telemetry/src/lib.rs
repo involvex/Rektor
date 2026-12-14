@@ -59,6 +59,7 @@ pub fn file_location_command(exe: &str) -> Result<FileLocationCommand, String> {
     }
 }
 
+#[cfg(not(windows))]
 fn folder_of(exe: &str) -> String {
     std::path::Path::new(exe)
         .parent()
