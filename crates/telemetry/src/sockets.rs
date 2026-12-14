@@ -252,4 +252,34 @@ mod tests {
         attach_socket_process_names(&mut sockets, &processes);
         assert_eq!(sockets[0].process_name, "demo");
     }
+
+    #[test]
+    fn attach_names_keeps_a_name_already_stored() {
+        let processes = vec![ProcessRow {
+            pid: 99,
+            name: "recycled".into(),
+            user: "dev".into(),
+            class: crate::ProcessClass::App,
+            cpu: 1.0,
+            ram_bytes: 1,
+            gpu: 0.0,
+            network_bps: 0,
+            disk_bps: 0,
+            cmd: "recycled".into(),
+            cwd: "/".into(),
+            parent_pid: 1,
+            threads: 1,
+            fds: None,
+        }];
+        let mut sockets = vec![SocketRow {
+            pid: 99,
+            process_name: "original".into(),
+            protocol: "TCP",
+            local_addr: "127.0.0.1:1".into(),
+            remote_addr: "127.0.0.1:2".into(),
+            state: "ESTABLISHED".into(),
+        }];
+        attach_socket_process_names(&mut sockets, &processes);
+        assert_eq!(sockets[0].process_name, "original");
+    }
 }

@@ -2,7 +2,7 @@
 
 use rune::{Color, El, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, HostSample, format_bytes, format_pct, format_rate};
+use telemetry::{HISTORY_LEN, HostSample, bar_fill, format_bytes, format_pct, format_rate};
 
 use crate::State;
 
@@ -11,17 +11,17 @@ const RADIUS: f32 = 6.0;
 const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
 const FONT_KPI: TextStyle = TextStyle::new(20.0, 600.0).lh(26.0).tracking(-0.25).mono().features("'tnum' 1");
 
-fn sparkline(history: &[f32; HISTORY_LEN], fill: Color, track: Color) -> El {
-    let max = history.iter().cloned().fold(0.01_f32, f32::max);
+fn sparkline(history: &[f32; HISTORY_LEN], fill: Color, track: Color, scale_max: Option<f32>) -> El {
+    let max = scale_max.unwrap_or_else(|| history.iter().cloned().fold(0.01_f32, f32::max));
     let mut bars = row().key("spark").w_full().h(28.0).gap(2.0).center_y().min_w(0.0);
     for (i, v) in history.iter().enumerate() {
-        let h = ((*v / max) * 26.0).clamp(2.0, 26.0);
+        let h = (bar_fill(*v, max) * 26.0).clamp(2.0, 26.0);
         bars = bars.child(el().key(format!("bar-{i}")).grow(1.0).h(h).radius(1.0).fill(if *v > 0.0 { fill } else { track }));
     }
     bars
 }
 
-fn metric_card(k: &Kit, key: &str, label: &str, value: String, history: &[f32; HISTORY_LEN], accent: Color) -> El {
+fn metric_card(k: &Kit, key: &str, label: &str, value: String, history: &[f32; HISTORY_LEN], accent: Color, scale_max: Option<f32>) -> El {
     col()
         .key(key)
         .grow(1.0)
@@ -34,7 +34,7 @@ fn metric_card(k: &Kit, key: &str, label: &str, value: String, history: &[f32; H
         .border(1.0, k.c.border_muted)
         .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
         .child(text(value).font(FONT_KPI).color(k.c.text_base).truncate())
-        .child(sparkline(history, accent, k.c.border_muted))
+        .child(sparkline(history, accent, k.c.border_muted, scale_max))
 }
 
 pub fn metric_strip(s: &State, k: &Kit) -> El {
@@ -49,8 +49,8 @@ pub fn metric_strip(s: &State, k: &Kit) -> El {
         .w_full()
         .min_w(0.0)
         .gap(10.0)
-        .child(metric_card(k, "metric-cpu", "CPU", format_pct(sample.cpu), &sample.cpu_history, cobalt))
-        .child(metric_card(k, "metric-memory", "Memory", mem, &sample.memory_history, cobalt))
-        .child(metric_card(k, "metric-gpu", "GPU", format_pct(sample.gpu), &sample.gpu_history, mint))
-        .child(metric_card(k, "metric-network", "Network", net, &sample.network_history, mint))
+        .child(metric_card(k, "metric-cpu", "CPU", format_pct(sample.cpu), &sample.cpu_history, cobalt, Some(100.0)))
+        .child(metric_card(k, "metric-memory", "Memory", mem, &sample.memory_history, cobalt, None))
+        .child(metric_card(k, "metric-gpu", "GPU", format_pct(sample.gpu), &sample.gpu_history, mint, Some(100.0)))
+        .child(metric_card(k, "metric-network", "Network", net, &sample.network_history, mint, None))
 }
