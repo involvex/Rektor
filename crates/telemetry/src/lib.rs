@@ -391,6 +391,10 @@ pub trait TelemetrySource {
         ServiceActionOutcome::Unsupported
     }
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome;
+    /// Enable or disable one startup entry. Machine entries return elevation. Default is unsupported.
+    fn set_startup_enabled(&mut self, _id: &str, _enabled: bool) -> ServiceActionOutcome {
+        ServiceActionOutcome::Unsupported
+    }
 }
 
 /// Runtime switch between mock and live backends.
@@ -507,6 +511,13 @@ impl TelemetrySource for LiveSource {
             Self::Sysinfo(s) => s.enable_service(name, enabled),
         }
     }
+
+    fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_startup_enabled(id, enabled),
+            Self::Sysinfo(s) => s.set_startup_enabled(id, enabled),
+        }
+    }
 }
 
 /// Seeded mock provider with gentle drift.
@@ -517,6 +528,7 @@ pub struct MockSource {
     tick: u64,
     processes: Vec<ProcessRow>,
     services: Vec<ServiceRow>,
+    startup_apps: Vec<crate::StartupApp>,
     sockets: Vec<SocketRow>,
     /// Simulated `process.kill()` failures. The row stays.
     end_failures: Vec<(u32, EndTaskOutcome)>,
@@ -532,6 +544,8 @@ pub struct MockSource {
     interfaces: Vec<NetIface>,
     /// When set, the next start-type change returns this and leaves the row alone.
     start_type_failure: Option<ServiceActionOutcome>,
+    /// When set, the next startup toggle returns this and leaves the row alone.
+    startup_failure: Option<ServiceActionOutcome>,
     /// Service name waiting for the next poll to finish a restart.
     pending_restart: Option<String>,
 }
@@ -549,6 +563,7 @@ impl MockSource {
             tick: 0,
             processes,
             services: seed_services(),
+            startup_apps: seed_startup_apps(),
             sockets: seed_sockets(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
@@ -561,6 +576,7 @@ impl MockSource {
             memory_total: 32 * 1024 * 1024 * 1024,
             interfaces: seed_interfaces(),
             start_type_failure: None,
+            startup_failure: None,
             pending_restart: None,
             end_failures: Vec::new(),
         };
@@ -634,7 +650,7 @@ impl MockSource {
             gpu_name: "Mock GPU".into(),
             gpu_memory_used: 2_100_000_000,
             gpu_memory_total: 16_000_000_000,
-            startup_apps: seed_startup_apps(),
+            startup_apps: self.startup_apps.clone(),
             services: self.services.clone(),
             sockets: self.sockets.clone(),
             sockets_stale: false,
@@ -788,6 +804,20 @@ impl TelemetrySource for MockSource {
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
         let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
         self.set_service_start_type(name, kind)
+    }
+
+    fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
+        if let Some(outcome) = self.startup_failure.take() {
+            return outcome;
+        }
+        let Some(app) = self.startup_apps.iter_mut().find(|app| app.id == id) else {
+            return ServiceActionOutcome::Failed;
+        };
+        if !app.origin.writable() {
+            return ServiceActionOutcome::ElevationRequired;
+        }
+        app.enabled = enabled;
+        ServiceActionOutcome::Ok
     }
 }
 

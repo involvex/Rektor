@@ -1,7 +1,7 @@
 //! Startup Apps workspace: summary cards + filterable / sortable table.
 
 use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
-use rune_kit::Kit;
+use rune_kit::{Button, Kit};
 use telemetry::{StartupApp, StartupSortColumn, visible_startup};
 
 use crate::State;
@@ -186,6 +186,17 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                     text(if app.publisher.is_empty() { "Publisher unknown".into() } else { format!("Publisher · {}", app.publisher) })
                         .font(FONT_MONO_SM)
                         .color(k.c.text_muted),
+                )
+                .child(
+                    Button::new(if app.enabled { "Disable" } else { "Enable" })
+                        .on_press(|s: &mut State| s.toggle_selected_startup())
+                        .build(k)
+                        .key("startup-toggle")
+                        .help(if app.origin.writable() {
+                            "Turn this startup entry on or off"
+                        } else {
+                            "Machine startup entries need elevation"
+                        }),
                 ),
             None => col().w_full().child(text("Select a startup entry.").font(FONT_UI).color(k.c.text_muted)),
         });
