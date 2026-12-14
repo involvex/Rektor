@@ -1592,6 +1592,21 @@ mod tests {
     }
 
     #[test]
+    fn per_core_grid_shows_every_logical_cpu() {
+        let mut rt = runtime();
+        rt.state.section = 1;
+        rt.state.sample.per_core = (0..24).map(|i| (i * 3) as f32).collect();
+        rt.state.sample.cpu_cores = 24;
+        rt.frame(0.0);
+        assert!(rt.find("core-0").is_some());
+        assert!(rt.find("core-15").is_some());
+        assert!(rt.find("core-16").is_some());
+        assert!(rt.find("core-23").is_some());
+        assert!(rt.find("per-core-row-2").is_some());
+        assert!(rt.find("core-24").is_none());
+    }
+
+    #[test]
     fn perf_card_switches_focus() {
         let mut rt = runtime();
         rt.state.section = 1;
