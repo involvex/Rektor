@@ -30,6 +30,23 @@ pub use sysinfo_source::{SysinfoInitError, SysinfoSource};
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;
 
+/// Bar height as a fraction of the track, clamped to `0.0..=1.0`.
+///
+/// CPU and GPU charts pass `scale_max = 100.0` so a quiet 2% sample stays short.
+/// Throughput charts pass the series maximum instead.
+pub fn bar_fill(value: f32, scale_max: f32) -> f32 {
+    if !value.is_finite() || value <= 0.0 {
+        return 0.0;
+    }
+    let scale = if scale_max.is_finite() && scale_max > 0.0 { scale_max } else { 0.01 };
+    (value / scale).clamp(0.0, 1.0)
+}
+
+/// VRAM commitment as a percent of `total`. Zero when the adapter reports no memory.
+pub fn vram_commit_pct(used: u64, total: u64) -> f32 {
+    if total == 0 { 0.0 } else { (used as f32 / total as f32) * 100.0 }
+}
+
 /// Max process rows rendered after filter/sort (footer shows the uncapped total).
 pub const PROCESS_TABLE_CAP: usize = 200;
 
@@ -154,6 +171,8 @@ pub struct HostSample {
     pub cpu_history: [f32; HISTORY_LEN],
     pub memory_history: [f32; HISTORY_LEN],
     pub gpu_history: [f32; HISTORY_LEN],
+    /// VRAM commitment percent (0–100), not host RAM.
+    pub vram_history: [f32; HISTORY_LEN],
     pub network_history: [f32; HISTORY_LEN],
     pub disk_history: [f32; HISTORY_LEN],
     pub processes: Vec<ProcessRow>,
@@ -430,6 +449,7 @@ pub struct MockSource {
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
+    vram_history: [f32; HISTORY_LEN],
     network_history: [f32; HISTORY_LEN],
     disk_history: [f32; HISTORY_LEN],
     disk_read_bps: u64,
@@ -457,6 +477,7 @@ impl MockSource {
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
+            vram_history: [0.0; HISTORY_LEN],
             network_history: [0.0; HISTORY_LEN],
             disk_history: [0.0; HISTORY_LEN],
             disk_read_bps: 18_000_000,
@@ -514,6 +535,7 @@ impl MockSource {
             cpu_history: self.cpu_history,
             memory_history: self.memory_history,
             gpu_history: self.gpu_history,
+            vram_history: self.vram_history,
             network_history: self.network_history,
             disk_history: self.disk_history,
             processes: self.processes.clone(),
@@ -543,6 +565,7 @@ impl MockSource {
         shift_push(&mut self.cpu_history, sample.cpu);
         shift_push(&mut self.memory_history, sample.memory_ratio());
         shift_push(&mut self.gpu_history, sample.gpu);
+        shift_push(&mut self.vram_history, vram_commit_pct(sample.gpu_memory_used, sample.gpu_memory_total));
         let net_mbps = sample.network_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.network_history, net_mbps);
         let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
@@ -1247,6 +1270,30 @@ mod tests {
         let sorted = visible_rows(&rows, "", ClassFilter::All, SortColumn::Disk, SortDir::Desc);
         assert_eq!(sorted[0].pid, 9901);
         assert!(sorted[0].disk_bps >= sorted[1].disk_bps);
+    }
+
+    #[test]
+    fn cpu_gpu_bar_fill_stays_on_a_fixed_percent_scale() {
+        assert!((bar_fill(50.0, 100.0) - 0.5).abs() < 1e-5);
+        assert!((bar_fill(2.0, 100.0) - 0.02).abs() < 1e-5);
+        assert_eq!(bar_fill(140.0, 100.0), 1.0);
+        assert_eq!(bar_fill(0.0, 100.0), 0.0);
+        assert_eq!(bar_fill(-3.0, 100.0), 0.0);
+        assert_eq!(bar_fill(f32::NAN, 100.0), 0.0);
+        // A quiet series would fill the track if the scale were the sample max.
+        let quiet_max = [2.0_f32, 1.5, 2.0].into_iter().fold(0.01_f32, f32::max);
+        assert!(bar_fill(2.0, quiet_max) > 0.9);
+        assert!(bar_fill(2.0, 100.0) < 0.05);
+    }
+
+    #[test]
+    fn vram_history_tracks_commitment_not_ram() {
+        let sample = MockSource::new().peek();
+        let commit = vram_commit_pct(sample.gpu_memory_used, sample.gpu_memory_total);
+        assert!((sample.vram_history[HISTORY_LEN - 1] - commit).abs() < 1e-3);
+        assert!((sample.memory_history[HISTORY_LEN - 1] - sample.memory_ratio()).abs() < 1e-3);
+        assert_ne!(sample.vram_history[HISTORY_LEN - 1].to_bits(), sample.memory_history[HISTORY_LEN - 1].to_bits());
+        assert_eq!(vram_commit_pct(1, 0), 0.0);
     }
 
     #[test]

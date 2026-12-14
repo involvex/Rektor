@@ -21,6 +21,7 @@ use crate::sockets::{SocketRow, attach_socket_process_names, collect_sockets};
 use crate::startup::{StartupApp, collect_startup_apps};
 use crate::{
     EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, normalize_cmd, shift_push,
+    vram_commit_pct,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -56,6 +57,7 @@ pub struct SysinfoSource {
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
     gpu_history: [f32; HISTORY_LEN],
+    vram_history: [f32; HISTORY_LEN],
     network_history: [f32; HISTORY_LEN],
     disk_history: [f32; HISTORY_LEN],
     last_refresh: Instant,
@@ -119,6 +121,7 @@ impl SysinfoSource {
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
             gpu_history: [0.0; HISTORY_LEN],
+            vram_history: [0.0; HISTORY_LEN],
             network_history: [0.0; HISTORY_LEN],
             disk_history: [0.0; HISTORY_LEN],
             last_refresh: Instant::now(),
@@ -286,6 +289,7 @@ impl SysinfoSource {
             cpu_history: self.cpu_history,
             memory_history: self.memory_history,
             gpu_history: self.gpu_history,
+            vram_history: self.vram_history,
             network_history: self.network_history,
             disk_history: self.disk_history,
             processes,
@@ -315,6 +319,7 @@ impl SysinfoSource {
         shift_push(&mut self.cpu_history, sample.cpu);
         shift_push(&mut self.memory_history, sample.memory_ratio());
         shift_push(&mut self.gpu_history, sample.gpu);
+        shift_push(&mut self.vram_history, vram_commit_pct(sample.gpu_memory_used, sample.gpu_memory_total));
         let net_mbps = sample.network_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.network_history, net_mbps);
         let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
