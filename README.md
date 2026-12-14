@@ -2,6 +2,23 @@
 
 System process and telemetry monitor built with [Rune](https://github.com/anomalyco/rune) (`create-rune-app` scaffold + `rune-kit` / OpenCode theme). Desktop-first dark mode. Processes is the start screen; Performance and Network reuse the same shell chrome. Desktop sampling uses `sysinfo` (`SysinfoSource`) for CPU/RAM/cmd/GPU plus `netstat2` / TCP Estats for per-process network; headless tests stay on `MockSource`.
 
+## Features
+
+- Processes: filter, sort, list or tree, a capped virtualized table, and End Task / End tree. A refused kill stays in the list and shows a toast.
+- Performance: CPU, memory, disk, and network. CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent. The per-core grid shows every logical CPU.
+- Network: host throughput and a filterable socket table.
+- Inspector: command, executable path, open file location, and priority (Idle through High).
+- Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only) and Services (start, stop, restart, and Manual / Automatic / Disabled).
+- Settings: sample interval, pause, and always on top.
+
+Startup Apps and Services are hidden off Windows, so the Linux screenshots below are Processes, Performance, and Network.
+
+![Processes](docs/screenshots/processes.png)
+
+![Performance](docs/screenshots/performance.png)
+
+![Network](docs/screenshots/network.png)
+
 ## Develop (desktop)
 
 ```sh
@@ -13,12 +30,12 @@ Edit `crates/app/src/view.rs` and `crates/app/src/ui/**/*.rs` for hot patch. Str
 ## Verify
 
 ```sh
-cargo test -p telemetry
-cargo test -p app
-rune check
+cargo fmt --all
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `cargo fmt --all -- --check`, the same two `cargo test` commands, then `cargo clippy --workspace --all-targets -- -D warnings` on `windows-latest` for pull requests and pushes to `main`.
+GitHub Actions (`.github/workflows/ci.yml`) runs those on `windows-latest`: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, then `cargo fmt --all -- --check`.
 
 On this machine prefer `C:\Users\lukas\.cargo\bin\rune.exe` if the Bun-global `rune` fails to start.
 
@@ -27,16 +44,18 @@ On this machine prefer `C:\Users\lukas\.cargo\bin\rune.exe` if the Bun-global `r
 Bump every crate version from the workspace root (PowerShell on Windows, bash elsewhere), commit, then push a `v*` tag (or run the Release workflow with that tag) to build `desktop` and attach `rektor-windows-x64.exe` to a GitHub Release:
 
 ```powershell
-.\scripts\bump-version.ps1 0.1.4
+.\scripts\bump-version.ps1 0.1.5
 ```
 
 ```sh
-./scripts/bump-version.sh 0.1.4
-git add Cargo.toml crates/*/Cargo.toml
-git commit -m "chore: release 0.1.4"
-git tag v0.1.4
-git push origin HEAD v0.1.4
+./scripts/bump-version.sh 0.1.5
+git add Cargo.toml crates/*/Cargo.toml CHANGELOG.md
+git commit -m "chore: release 0.1.5"
+git tag v0.1.5
+git push origin HEAD v0.1.5
 ```
+
+Tagging and the GitHub Release are a separate step. This repository's 0.1.5 preparation does not create the tag.
 
 ## Layout
 

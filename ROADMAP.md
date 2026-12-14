@@ -1,7 +1,6 @@
 # Roadmap
 
 ## Now (v0.1.5)
-- [ ] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge rather than silently showing an empty table
 
 ## Next
 
@@ -42,6 +41,8 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge
+- [x] Prepare v0.1.5: README screenshots, changelog, and CI commands. The `v0.1.5` tag is not created in this change
 - [x] Service startup type as Manual / Automatic / Disabled instead of Enable-only — `set_service_start_type` covers the three types, `enable_service` stays a thin wrapper, access denied toasts "Needs elevation"
 - [x] Service Restart on the selected service (stop → start, or start when stopped) through the existing SCM seam; reuse `ServiceActionOutcome` and the service Toast
 - [x] Keyboard row navigation — Up/Down move the Processes selection through the same capped window used by Copy TSV / End Task, including Tree view (skip collapsed descendants). Enter opens the inspector, Delete keeps its current behavior
