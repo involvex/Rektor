@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use sysinfo::{
     CpuRefreshKind, Disks, Gpus, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind,
@@ -13,8 +13,9 @@ use sysinfo::{
 use crate::process_gpu::ProcessGpuTracker;
 use crate::process_net::ProcessNetTracker;
 use crate::services::{
-    ServiceActionOutcome, ServiceRow, collect_services, restart_service as scm_restart_service,
-    set_service_enabled as scm_set_service_enabled, start_service as scm_start_service, stop_service as scm_stop_service,
+    ServiceActionOutcome, ServiceRow, collect_services, poll_restart_service as scm_poll_restart_service,
+    restart_service as scm_restart_service, set_service_enabled as scm_set_service_enabled, start_service as scm_start_service,
+    stop_service as scm_stop_service,
 };
 use crate::sockets::{SocketRow, attach_socket_process_names, collect_sockets};
 use crate::startup::{StartupApp, collect_startup_apps};
@@ -49,6 +50,8 @@ pub struct SysinfoSource {
     startup_apps: Vec<StartupApp>,
     services: Vec<ServiceRow>,
     sockets: Vec<SocketRow>,
+    /// Name and deadline for a restart that returned [`ServiceActionOutcome::Pending`].
+    pending_restart: Option<(String, Instant)>,
     last_lists_refresh: Instant,
     cpu_history: [f32; HISTORY_LEN],
     memory_history: [f32; HISTORY_LEN],
@@ -111,6 +114,7 @@ impl SysinfoSource {
             startup_apps: Vec::new(),
             services: Vec::new(),
             sockets: Vec::new(),
+            pending_restart: None,
             last_lists_refresh: Instant::now(),
             cpu_history: [0.0; HISTORY_LEN],
             memory_history: [0.0; HISTORY_LEN],
@@ -378,10 +382,32 @@ impl TelemetrySource for SysinfoSource {
 
     fn restart_service(&mut self, name: &str) -> ServiceActionOutcome {
         let outcome = scm_restart_service(name);
-        if outcome == ServiceActionOutcome::Ok {
+        if outcome == ServiceActionOutcome::Pending {
+            self.pending_restart = Some((name.to_string(), Instant::now() + Duration::from_secs(15)));
+            self.refresh_lists(true);
+        } else if outcome == ServiceActionOutcome::Ok {
+            self.pending_restart = None;
             self.refresh_lists(true);
         }
         outcome
+    }
+
+    fn poll_service_restart(&mut self) -> Option<ServiceActionOutcome> {
+        let (name, deadline) = self.pending_restart.clone()?;
+        if Instant::now() >= deadline {
+            self.pending_restart = None;
+            return Some(ServiceActionOutcome::Failed);
+        }
+        match scm_poll_restart_service(&name) {
+            ServiceActionOutcome::Pending => None,
+            other => {
+                self.pending_restart = None;
+                if other == ServiceActionOutcome::Ok {
+                    self.refresh_lists(true);
+                }
+                Some(other)
+            }
+        }
     }
 
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome {
