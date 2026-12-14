@@ -6,6 +6,7 @@
 
 #![deny(unsafe_code)]
 
+mod priority;
 mod process_gpu;
 mod process_net;
 mod services;
@@ -13,6 +14,7 @@ mod sockets;
 mod startup;
 mod sysinfo_source;
 
+pub use priority::{ProcessPriority, query_process_priority, set_process_priority};
 pub use services::{
     ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, collect_services, filter_services,
     map_scm_error_code, parse_service_description_config, restart_service, seed_services, set_service_enabled, set_service_start_type,
@@ -195,6 +197,8 @@ pub struct ProcessRow {
     pub threads: u32,
     /// Open file descriptors / handles when the platform exposes them.
     pub fds: Option<u32>,
+    /// Scheduling class. `None` when this platform did not report one.
+    pub priority: Option<ProcessPriority>,
 }
 
 /// One network interface snapshot (host counters; not per-socket).
@@ -391,6 +395,10 @@ pub trait TelemetrySource {
         ServiceActionOutcome::Unsupported
     }
     fn enable_service(&mut self, name: &str, enabled: bool) -> ServiceActionOutcome;
+    /// Set the scheduling class. Realtime is refused. Default is unsupported.
+    fn set_process_priority(&mut self, _pid: u32, _priority: ProcessPriority) -> ServiceActionOutcome {
+        ServiceActionOutcome::Unsupported
+    }
     /// Enable or disable one startup entry. Machine entries return elevation. Default is unsupported.
     fn set_startup_enabled(&mut self, _id: &str, _enabled: bool) -> ServiceActionOutcome {
         ServiceActionOutcome::Unsupported
@@ -512,6 +520,13 @@ impl TelemetrySource for LiveSource {
         }
     }
 
+    fn set_process_priority(&mut self, pid: u32, priority: ProcessPriority) -> ServiceActionOutcome {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_process_priority(pid, priority),
+            Self::Sysinfo(s) => s.set_process_priority(pid, priority),
+        }
+    }
+
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_startup_enabled(id, enabled),
@@ -544,6 +559,8 @@ pub struct MockSource {
     interfaces: Vec<NetIface>,
     /// When set, the next start-type change returns this and leaves the row alone.
     start_type_failure: Option<ServiceActionOutcome>,
+    /// When set, the next priority change returns this and leaves the row alone.
+    priority_failure: Option<ServiceActionOutcome>,
     /// When set, the next startup toggle returns this and leaves the row alone.
     startup_failure: Option<ServiceActionOutcome>,
     /// Service name waiting for the next poll to finish a restart.
@@ -576,6 +593,7 @@ impl MockSource {
             memory_total: 32 * 1024 * 1024 * 1024,
             interfaces: seed_interfaces(),
             start_type_failure: None,
+            priority_failure: None,
             startup_failure: None,
             pending_restart: None,
             end_failures: Vec::new(),
@@ -593,6 +611,11 @@ impl MockSource {
     /// Next start-type change returns `outcome` and does not edit the row.
     pub fn fail_start_type(&mut self, outcome: ServiceActionOutcome) {
         self.start_type_failure = Some(outcome);
+    }
+
+    /// The next `set_process_priority` returns `outcome` and leaves the row alone.
+    pub fn fail_priority(&mut self, outcome: ServiceActionOutcome) {
+        self.priority_failure = Some(outcome);
     }
 
     /// Next `end_task` / `end_tasks` for `pid` returns `outcome` and keeps the row.
@@ -806,6 +829,20 @@ impl TelemetrySource for MockSource {
         self.set_service_start_type(name, kind)
     }
 
+    fn set_process_priority(&mut self, pid: u32, priority: ProcessPriority) -> ServiceActionOutcome {
+        if let Some(outcome) = self.priority_failure.take() {
+            return outcome;
+        }
+        if priority == ProcessPriority::Realtime {
+            return ServiceActionOutcome::ElevationRequired;
+        }
+        if let Some(row) = self.processes.iter_mut().find(|row| row.pid == pid) {
+            row.priority = Some(priority);
+            return ServiceActionOutcome::Ok;
+        }
+        ServiceActionOutcome::Failed
+    }
+
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
         if let Some(outcome) = self.startup_failure.take() {
             return outcome;
@@ -881,6 +918,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 42,
             exe: String::new(),
             fds: Some(186),
+            priority: None,
         },
         ProcessRow {
             pid: 1204,
@@ -898,6 +936,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 1,
             exe: String::new(),
             fds: Some(64),
+            priority: None,
         },
         ProcessRow {
             pid: 3340,
@@ -915,6 +954,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 68,
             exe: String::new(),
             fds: Some(240),
+            priority: None,
         },
         ProcessRow {
             pid: 5512,
@@ -932,6 +972,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 31,
             exe: String::new(),
             fds: Some(120),
+            priority: None,
         },
         ProcessRow {
             pid: 882,
@@ -949,6 +990,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 6,
             exe: String::new(),
             fds: Some(48),
+            priority: None,
         },
         ProcessRow {
             pid: 910,
@@ -966,6 +1008,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 4,
             exe: String::new(),
             fds: Some(32),
+            priority: None,
         },
         ProcessRow {
             pid: 2048,
@@ -983,6 +1026,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 22,
             exe: String::new(),
             fds: Some(96),
+            priority: None,
         },
         ProcessRow {
             pid: 7781,
@@ -1000,6 +1044,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 12,
             exe: String::new(),
             fds: Some(78),
+            priority: None,
         },
         ProcessRow {
             pid: 9901,
@@ -1017,6 +1062,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 16,
             exe: String::new(),
             fds: Some(54),
+            priority: None,
         },
         ProcessRow {
             pid: 441,
@@ -1034,9 +1080,11 @@ fn seed_processes() -> Vec<ProcessRow> {
             threads: 5,
             exe: String::new(),
             fds: Some(40),
+            priority: None,
         },
     ];
     for row in &mut rows {
+        row.priority = Some(ProcessPriority::Normal);
         if row.exe.is_empty()
             && let Some(token) = row.cmd.split_whitespace().next().map(|token| token.trim_matches('"'))
             && (token.contains('/') || token.contains('\\'))
@@ -1560,6 +1608,23 @@ mod tests {
         assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Automatic));
         assert_eq!(src.set_service_start_type("Spooler", ServiceStartType::Disabled), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().service("Spooler").map(|s| s.start_type), Some(ServiceStartType::Disabled));
+    }
+
+    #[test]
+    fn mock_priority_is_stored_and_a_failure_is_one_shot() {
+        let mut src = MockSource::new();
+        let pid = src.peek().processes[0].pid;
+        assert_eq!(src.peek().process(pid).and_then(|row| row.priority), Some(ProcessPriority::Normal));
+        assert_eq!(src.set_process_priority(pid, ProcessPriority::High), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.priority), Some(ProcessPriority::High));
+        assert_eq!(src.set_process_priority(pid, ProcessPriority::Realtime), ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.priority), Some(ProcessPriority::High));
+        src.fail_priority(ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.set_process_priority(pid, ProcessPriority::Idle), ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.priority), Some(ProcessPriority::High));
+        assert_eq!(src.set_process_priority(pid, ProcessPriority::Idle), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.priority), Some(ProcessPriority::Idle));
+        assert_eq!(src.set_process_priority(9_999_999, ProcessPriority::Normal), ServiceActionOutcome::Failed);
     }
 
     #[test]
