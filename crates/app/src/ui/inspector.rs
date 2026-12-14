@@ -2,7 +2,7 @@
 
 use rune::{El, Spring, TextStyle, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit};
-use telemetry::{format_bytes, format_pct, format_rate};
+use telemetry::{ProcessPriority, format_bytes, format_pct, format_rate};
 
 use crate::State;
 use crate::ui::provenance::provenance_badge;
@@ -16,6 +16,15 @@ const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2)
 const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
 const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono();
+
+fn priority_button(k: &Kit, label: &str, key: &str, priority: ProcessPriority, current: Option<ProcessPriority>) -> El {
+    Button::new(label)
+        .disabled(current == Some(priority))
+        .on_press(move |s: &mut State| s.set_selected_priority(priority))
+        .build(k)
+        .key(key)
+        .help(format!("Set priority to {}", priority.as_str()))
+}
 
 fn meta_row(k: &Kit, label: &str, value: String) -> El {
     row()
@@ -143,7 +152,29 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .child(meta_row(k, "Working dir", proc.cwd.clone()))
                 .child(meta_row(k, "Parent PID", format!("{}", proc.parent_pid)))
                 .child(meta_row(k, "Threads", format!("{}", proc.threads)))
-                .child(meta_row(k, "FDs", proc.fds.map(|n| n.to_string()).unwrap_or_else(|| "—".into()))),
+                .child(meta_row(k, "FDs", proc.fds.map(|n| n.to_string()).unwrap_or_else(|| "—".into())))
+                .child(meta_row(k, "Priority", proc.priority.map(|p| p.as_str().to_string()).unwrap_or_else(|| "—".into()))),
+        )
+        .child(
+            col()
+                .key("priority-controls")
+                .w_full()
+                .gap(6.0)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .child(priority_button(k, "Idle", "priority-idle", ProcessPriority::Idle, proc.priority))
+                        .child(priority_button(k, "Below", "priority-below", ProcessPriority::BelowNormal, proc.priority))
+                        .child(priority_button(k, "Normal", "priority-normal", ProcessPriority::Normal, proc.priority)),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .child(priority_button(k, "Above", "priority-above", ProcessPriority::AboveNormal, proc.priority))
+                        .child(priority_button(k, "High", "priority-high", ProcessPriority::High, proc.priority)),
+                ),
         )
         .child(spacer())
         .child(end)

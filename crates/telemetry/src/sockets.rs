@@ -240,6 +240,7 @@ mod tests {
             parent_pid: 1,
             threads: 1,
             fds: None,
+            priority: None,
         }];
         let mut sockets = vec![SocketRow {
             pid: 99,
@@ -270,6 +271,7 @@ mod tests {
             parent_pid: 1,
             threads: 1,
             fds: None,
+            priority: None,
         }];
         let mut sockets = vec![SocketRow {
             pid: 99,

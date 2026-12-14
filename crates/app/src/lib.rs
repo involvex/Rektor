@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
-    ClassFilter, EndTaskOutcome, HostSample, LiveSource, ProcessView, ServiceActionOutcome, ServiceFilter, ServiceSortColumn,
-    ServiceStartType, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn, TelemetrySource, capped_visible_rows,
-    capped_visible_tree, subtree_pids,
+    ClassFilter, EndTaskOutcome, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
+    ServiceSortColumn, ServiceStartType, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn, TelemetrySource,
+    capped_visible_rows, capped_visible_tree, subtree_pids,
 };
 
 pub use view::view;
@@ -459,6 +459,18 @@ impl State {
         self.service_toast = Some(service_toast_for(action, &name, outcome));
     }
 
+    pub fn set_selected_priority(&mut self, priority: ProcessPriority) {
+        let Some(pid) = self.selected_pid else {
+            return;
+        };
+        let name = self.sample.process(pid).map(|proc| proc.name.clone()).unwrap_or_else(|| format!("pid {pid}"));
+        let outcome = self.source.set_process_priority(pid, priority);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+        }
+        self.service_toast = Some(priority_toast(&name, priority, outcome));
+    }
+
     pub fn enable_selected_service(&mut self, enabled: bool) {
         let kind = if enabled { ServiceStartType::Automatic } else { ServiceStartType::Disabled };
         self.set_selected_start_type(kind);
@@ -698,6 +710,40 @@ fn service_toast_for(action: &str, name: &str, outcome: ServiceActionOutcome) ->
                 until: None,
             }
         }
+    }
+}
+
+fn priority_toast(name: &str, priority: ProcessPriority, outcome: ServiceActionOutcome) -> ServiceToast {
+    let label = priority.as_str();
+    match outcome {
+        ServiceActionOutcome::Ok => ServiceToast {
+            title: format!("Priority set to {label}"),
+            description: format!("{name} is now {label}."),
+            is_error: false,
+            until: None,
+        },
+        ServiceActionOutcome::ElevationRequired => ServiceToast {
+            title: "Needs elevation".into(),
+            description: if priority == ProcessPriority::Realtime {
+                "Realtime priority needs Administrator.".into()
+            } else {
+                format!("Could not set {name} to {label}. Re-run Rektor as Administrator.")
+            },
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Unsupported => ServiceToast {
+            title: "Windows only".into(),
+            description: "Process priority is unavailable on this platform.".into(),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Failed | ServiceActionOutcome::Pending => ServiceToast {
+            title: format!("Could not set priority on {name}"),
+            description: "The priority was not changed.".into(),
+            is_error: true,
+            until: None,
+        },
     }
 }
 
@@ -1446,6 +1492,7 @@ mod tests {
                 parent_pid: 0,
                 threads: 1,
                 fds: None,
+                priority: None,
             })
             .collect();
         rt.frame(0.0);
@@ -1913,6 +1960,31 @@ mod tests {
         s.set_selected_start_type(ServiceStartType::Automatic);
         assert_eq!(s.sample.service("Spooler").map(|row| row.start_type), Some(ServiceStartType::Disabled));
         let toast = s.service_toast.as_ref().expect("elevation toast");
+        assert!(toast.is_error);
+        assert_eq!(toast.title, "Needs elevation");
+        assert!(toast.description.contains("Administrator"));
+    }
+
+    #[test]
+    fn set_selected_priority_stores_high_and_toasts_elevation() {
+        use telemetry::LiveSource;
+
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("priority-high").is_some());
+        assert!(rt.find("priority-normal").is_some());
+        let pid = rt.state.selected_pid.expect("selected process");
+        rt.state.set_selected_priority(ProcessPriority::High);
+        assert_eq!(rt.state.sample.process(pid).and_then(|row| row.priority), Some(ProcessPriority::High));
+        assert!(rt.state.service_toast.as_ref().is_some_and(|toast| !toast.is_error && toast.title.contains("High")));
+
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => src.fail_priority(ServiceActionOutcome::ElevationRequired),
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless state uses MockSource"),
+        }
+        rt.state.set_selected_priority(ProcessPriority::Idle);
+        assert_eq!(rt.state.sample.process(pid).and_then(|row| row.priority), Some(ProcessPriority::High));
+        let toast = rt.state.service_toast.as_ref().expect("elevation toast");
         assert!(toast.is_error);
         assert_eq!(toast.title, "Needs elevation");
         assert!(toast.description.contains("Administrator"));
