@@ -55,9 +55,16 @@ jobs:
       - name: Build desktop release binary
         run: cargo build --release -p desktop --bin rektor
 
-      - name: Stage release asset
+      - name: Stage portable release asset
         shell: bash
         run: cp target/release/rektor.exe rektor-windows-x64.exe
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $version = "${{ steps.tag.outputs.tag }}".TrimStart("v")
+          iscc "/DMyAppVersion=$version" installers\rektor.iss
+          Copy-Item dist\rektor-setup-windows-x64.exe rektor-setup-windows-x64.exe
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -65,6 +72,8 @@ jobs:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: Rektor ${{ steps.tag.outputs.tag }}
           generate_release_notes: true
-          files: rektor-windows-x64.exe
+          files: |
+            rektor-windows-x64.exe
+            rektor-setup-windows-x64.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

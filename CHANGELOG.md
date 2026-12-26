@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Windows installer (`rektor-setup-windows-x64.exe`) that installs Rektor under Program Files and, by default, registers it as the Task Manager via Image File Execution Options. Restore Windows Task Manager, `--restore-task-manager`, and uninstall remove that registration when it still points at this install. The portable `rektor-windows-x64.exe` stays available.
+
 ## [0.1.5] - 2026-12-14
 
 ### Added

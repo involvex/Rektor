@@ -8,13 +8,14 @@
 - `cargo test --workspace` — telemetry, app, and desktop tests (CI `test-args`)
 - `cargo clippy --workspace --all-targets -- -D warnings` — CI clippy gate
 - CI (`.github/workflows/ci.yml`) — `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, then `cargo fmt --all -- --check` on `windows-latest`
-- Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` on `v*` tag push or dispatch; asset `rektor-windows-x64.exe`
+- Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` then `iscc /DMyAppVersion=<semver> installers\rektor.iss` on `v*` tag push or dispatch; assets `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`
 - `./scripts/bump-version.sh <semver>` / `.\scripts\bump-version.ps1 <semver>` — set `[workspace.package].version` and keep crate `version = { workspace = true }`
 
 ## Layout
 
 - `crates/app` — shared UI (`view.rs` and `ui/**` are hot-patchable)
 - `crates/desktop` — thin package; binary name `rektor`
+- `installers/rektor.iss` — Windows Inno Setup script
 - `crates/telemetry` — process/host sample model + `MockSource` / `SysinfoSource` (no Rune)
 - `docs/DESIGN.md` and `docs/Design/` — design system and HTML mocks for Processes / Performance / Network
 - `.agents/skills` — project agent skills (`rune-ui`, `rune-cli`, `rune-kit`)
@@ -59,6 +60,7 @@
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 - On Windows, a running `rektor.exe` locks the cargo output binary — close the app (or stop `rune dev`) before `cargo build` / `cargo test` if you see "Access is denied" / file-locked errors under `target\`.
 - Avoid parallel `cargo`/`rune` invocations in the same checkout; they contend on `target/` locks and feel like a "dir locked" hang.
+- The Windows installer registers Rektor as Task Manager with IFEO `Debugger` on `taskmgr.exe` (native + Wow6432Node). `--replace-task-manager` / `--restore-task-manager` run before the GUI. Restore deletes `Debugger` only when it still points at this `rektor.exe`. IFEO launches append the original `taskmgr.exe` command line; the desktop binary ignores those extra args. Do not rewrite System32 `taskmgr.exe`. Setup and restore need elevation.
 
 ## Current work
 

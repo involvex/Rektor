@@ -32,12 +32,13 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 - Kernel sensors (PawnIO, CPU temperature and power, SMART / disk health) and a privileged helper service
 - Closing sockets through an NDIS filter or any kernel driver; editing another process's command line
 - Remote host monitoring / agent
-- Replacing Windows Task Manager or binding Ctrl+Shift+Esc
+- Binding Ctrl+Shift+Esc with a global hotkey hook (the installer uses IFEO on `taskmgr.exe` instead)
 - In-app updater, Mica, and a multi-locale UI
 - An MCP server, including a read-only one
 
 ## Done
 
+- [x] Windows installer with Task Manager replace and restore — Inno Setup to Program Files, default-on IFEO Debugger for `taskmgr.exe`, Start Menu restore, uninstall restore, CLI `--replace-task-manager` / `--restore-task-manager`. Portable exe stays. No System32 rewrite and no driver
 - [x] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge
 - [x] Cut v0.1.5 — End Task failure toasts, inspector file location and priority, HKCU StartupApproved, service Restart and start type, sortable sockets, keyboard row navigation, full per-core grid; tag `v0.1.5` and Windows asset
 - [x] Prepare v0.1.5: README screenshots, changelog, and CI commands. The `v0.1.5` tag is not created in this change

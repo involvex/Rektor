@@ -41,7 +41,9 @@ On this machine prefer `C:\Users\lukas\.cargo\bin\rune.exe` if the Bun-global `r
 
 ## Release
 
-Bump every crate version from the workspace root (PowerShell on Windows, bash elsewhere), commit, then push a `v*` tag (or run the Release workflow with that tag) to build `desktop` and attach `rektor-windows-x64.exe` to a GitHub Release:
+Bump every crate version from the workspace root (PowerShell on Windows, bash elsewhere), commit, then push a `v*` tag (or run the Release workflow with that tag) to build `desktop` and attach `rektor-windows-x64.exe` plus `rektor-setup-windows-x64.exe` to a GitHub Release:
+
+The installer copies Rektor to Program Files, adds a Start Menu shortcut, and by default registers Rektor as the Task Manager (Ctrl+Shift+Esc / `taskmgr.exe`) through Image File Execution Options. It does not replace `C:\Windows\System32\taskmgr.exe`. **Restore Windows Task Manager** in the Start Menu, `rektor.exe --restore-task-manager`, and uninstall all remove that registration when it still points at this install. Setup and restore need elevation.
 
 ```powershell
 .\scripts\bump-version.ps1 0.1.5
@@ -57,11 +59,19 @@ git push origin HEAD v0.1.5
 
 The current cut is [v0.1.5](https://github.com/involvex/Rektor/releases/tag/v0.1.5), with `rektor-windows-x64.exe` attached. Tagging remains a separate step from the version bump.
 
+Local installer build (Inno Setup 6 `iscc` on PATH, after a release binary exists):
+
+```powershell
+cargo build --release -p desktop --bin rektor
+iscc /DMyAppVersion=0.1.5 installers\rektor.iss
+```
+
 ## Layout
 
 - `crates/app` — shell + Processes / Performance / Network UI
 - `crates/telemetry` — `HostSample` / `MockSource` / `SysinfoSource` / filter+sort (no Rune)
 - `crates/desktop` — thin package; binary name `rektor` (`rektor::desktop_spec()`)
+- `installers/rektor.iss` — Windows Inno Setup script (Program Files, Task Manager replace, restore)
 
 ## Rune pin
 
