@@ -21,7 +21,6 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 - Configurable Processes columns — a column chooser and persisted order, built on the existing sortable header model
 - Persist last-used section, Processes sort/filter, and inspector open/closed in `settings_file.rs` using optional keys so older files still load
 - Export processes as CSV alongside TSV (pure formatter + a second toolbar button)
-- "Open file location" for the selected process executable or startup entry via Explorer
 - Narrow-window layout pass below ~1000px, re-checking the inspector and performance detail panels with headless `Runtime` frames
 - Tray icon, taskbar monitor, and a global show/hide hotkey (spike — first confirm Rune exposes the required window APIs; Always on top shipped in v0.1.4)
 

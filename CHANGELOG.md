@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Network socket table is sortable by Process, PID, Protocol, Local, Remote, and State. The filter query still applies first ([#28](https://github.com/involvex/Rektor/pull/28)).
+- Up and Down move the Processes selection through the same capped visible window used by Copy TSV and End Task, including collapsed tree branches. Enter opens the inspector ([#29](https://github.com/involvex/Rektor/pull/29)).
+- Services can restart the selected service through SCM. A stopped service starts. Access denied toasts "Needs elevation" ([#30](https://github.com/involvex/Rektor/pull/30)).
 - End Task and End tree keep a process that refuses `process.kill()` and show a toast, including when access is denied ([#31](https://github.com/involvex/Rektor/pull/31)).
 - Service startup type can be set to Manual, Automatic, or Disabled. `enable_service` stays a wrapper. Access denied toasts "Needs elevation" ([#34](https://github.com/involvex/Rektor/pull/34)).
 - An empty socket, startup, or service collect keeps the last non-empty list and shows a Stale badge ([#35](https://github.com/involvex/Rektor/pull/35)).
