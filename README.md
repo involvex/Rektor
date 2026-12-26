@@ -55,7 +55,7 @@ git tag v0.1.5
 git push origin HEAD v0.1.5
 ```
 
-Tagging and the GitHub Release are a separate step. This repository's 0.1.5 preparation does not create the tag.
+The current cut is [v0.1.5](https://github.com/involvex/Rektor/releases/tag/v0.1.5), with `rektor-windows-x64.exe` attached. Tagging remains a separate step from the version bump.
 
 ## Layout
 

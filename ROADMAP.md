@@ -1,6 +1,6 @@
 # Roadmap
 
-## Now (v0.1.5)
+## Now (v0.1.6)
 
 ## Next
 
@@ -13,7 +13,7 @@
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
-- Update SHARE.md to the current cut and post it once the GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
+- Post SHARE.md for v0.1.5 now that the GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
 - Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - Efficiency mode (EcoQoS / `PROCESS_POWER_THROTTLING_STATE`) for the selected process, after priority works
@@ -39,6 +39,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 ## Done
 
 - [x] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge
+- [x] Cut v0.1.5 — End Task failure toasts, inspector file location and priority, HKCU StartupApproved, service Restart and start type, sortable sockets, keyboard row navigation, full per-core grid; tag `v0.1.5` and Windows asset
 - [x] Prepare v0.1.5: README screenshots, changelog, and CI commands. The `v0.1.5` tag is not created in this change
 - [x] Set process priority on the selected process (Idle, Below normal, Normal, Above normal, High) via `SetPriorityClass`. Realtime is not offered. Mock stores the class; access denied toasts "Needs elevation"
 - [x] Startup enable/disable through StartupApproved for HKCU Run and the user Startup folder. Disabled entries stay listed. HKLM and the common Startup folder are read-only and toast "Needs elevation"

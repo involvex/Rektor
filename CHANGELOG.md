@@ -33,5 +33,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Always on top, persisted with the sample interval and pause.
 - Toolbar polish and the v0.1.4 Windows release asset.
 
-[0.1.5]: https://github.com/involvex/Rektor/compare/v0.1.4...v0.1.5
+[0.1.5]: https://github.com/involvex/Rektor/releases/tag/v0.1.5
 [0.1.4]: https://github.com/involvex/Rektor/releases/tag/v0.1.4
