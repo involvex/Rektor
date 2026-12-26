@@ -8,7 +8,7 @@
 - `cargo test --workspace` — telemetry, app, and desktop tests (CI `test-args`)
 - `cargo clippy --workspace --all-targets -- -D warnings` — CI clippy gate
 - CI (`.github/workflows/ci.yml`) — `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, then `cargo fmt --all -- --check` on `windows-latest`
-- Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` then `iscc /DMyAppVersion=<semver> installers\rektor.iss` on `v*` tag push or dispatch; assets `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`
+- Release (`.github/workflows/release.yml`) — `cargo build --release -p desktop --bin rektor` then `iscc /DMyAppVersion=<semver> installers\rektor.iss` on `v*` tag push or dispatch; assets `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`. `iscc` packs `%CARGO_TARGET_DIR%\release\rektor.exe` when set, else `target\release\rektor.exe`
 - `./scripts/bump-version.sh <semver>` / `.\scripts\bump-version.ps1 <semver>` — set `[workspace.package].version` and keep crate `version = { workspace = true }`
 
 ## Layout

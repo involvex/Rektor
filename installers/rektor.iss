@@ -1,5 +1,7 @@
 ; Rektor Windows installer. Compile with Inno Setup 6: iscc installers\rektor.iss
-; Release builds pass /DMyAppVersion=<semver> and expect target\release\rektor.exe.
+; Release builds pass /DMyAppVersion=<semver>.
+; The binary is taken from %CARGO_TARGET_DIR%\release\rektor.exe, or
+; target\release\rektor.exe when that variable is unset.
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.1.5"
@@ -8,6 +10,15 @@
 #define MyAppName "Rektor"
 #define MyAppExeName "rektor.exe"
 #define MyAppPublisher "Rektor"
+
+#define CargoTargetDir GetEnv("CARGO_TARGET_DIR")
+#if CargoTargetDir == ""
+  #define CargoTargetDir "..\target"
+#elif (Copy(CargoTargetDir, 2, 1) != ":") && (Copy(CargoTargetDir, 1, 1) != "\") && (Copy(CargoTargetDir, 1, 1) != "/")
+  ; Cargo resolves a relative CARGO_TARGET_DIR from the process cwd (usually the repo root).
+  ; Inno Source paths are relative to this script, so prefix the repo root.
+  #define CargoTargetDir "..\" + CargoTargetDir
+#endif
 
 [Setup]
 AppId={{8F3C2A91-6B47-4E1D-9C50-2A7F1E8B4D63}
@@ -37,7 +48,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "replacetm"; Description: "Use Rektor as the Task Manager"; GroupDescription: "Windows integration:"
 
 [Files]
-Source: "..\target\release\rektor.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#CargoTargetDir}\release\rektor.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

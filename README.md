@@ -59,7 +59,7 @@ git push origin HEAD v0.1.5
 
 The current cut is [v0.1.5](https://github.com/involvex/Rektor/releases/tag/v0.1.5), with `rektor-windows-x64.exe` attached. Tagging remains a separate step from the version bump.
 
-Local installer build (Inno Setup 6 `iscc` on PATH, after a release binary exists):
+Local installer build (Inno Setup 6 `iscc` on PATH, after a release binary exists). `iscc` reads `%CARGO_TARGET_DIR%\release\rektor.exe` when that variable is set, otherwise `target\release\rektor.exe`:
 
 ```powershell
 cargo build --release -p desktop --bin rektor
