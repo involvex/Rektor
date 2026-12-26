@@ -1,6 +1,7 @@
 /target
 /target-agent
 /target-a11y
+/dist
 /.idea
 *.iml
 .DS_Store

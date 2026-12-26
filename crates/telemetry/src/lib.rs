@@ -13,6 +13,7 @@ mod services;
 mod sockets;
 mod startup;
 mod sysinfo_source;
+mod task_manager;
 
 pub use priority::{ProcessPriority, query_process_priority, set_process_priority};
 pub use services::{
@@ -28,6 +29,10 @@ pub use startup::{
     collect_startup_apps, filter_startup, parse_startup_info_xml, seed_startup_apps, visible_startup,
 };
 pub use sysinfo_source::{SysinfoInitError, SysinfoSource};
+pub use task_manager::{
+    IFEO_TASKMGR_KEY, IFEO_TASKMGR_WOW_KEY, RestoreAction, debugger_command, debugger_targets_rektor, replace_task_manager, restore_action,
+    restore_task_manager, run_task_manager_cli, task_manager_replaced_by,
+};
 
 /// Number of sparkline samples kept for each host metric card.
 pub const HISTORY_LEN: usize = 32;

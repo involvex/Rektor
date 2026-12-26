@@ -858,6 +858,52 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     true
 }
 
+/// What the desktop binary should do with argv.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopCli {
+    /// Open the GUI. Extra args from an IFEO `taskmgr.exe` launch land here.
+    Gui,
+    /// Write the Task Manager IFEO Debugger to this executable.
+    ReplaceTaskManager,
+    /// Remove the IFEO Debugger when it still points at this executable.
+    RestoreTaskManager,
+}
+
+/// Parse installer / restore flags. The executable name is skipped.
+///
+/// `--replace-task-manager` and `--restore-task-manager` win over any other
+/// argument. A trailing `taskmgr.exe` path from Image File Execution Options
+/// is ignored so Ctrl+Shift+Esc still opens the GUI.
+pub fn parse_desktop_cli<I, S>(args: I) -> DesktopCli
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut iter = args.into_iter();
+    let _ = iter.next();
+    for arg in iter {
+        match arg.as_ref() {
+            "--replace-task-manager" => return DesktopCli::ReplaceTaskManager,
+            "--restore-task-manager" => return DesktopCli::RestoreTaskManager,
+            _ => {}
+        }
+    }
+    DesktopCli::Gui
+}
+
+/// Run replace/restore and return an exit code, or `None` to start the GUI.
+pub fn run_install_cli<I, S>(args: I) -> Option<i32>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    match parse_desktop_cli(args) {
+        DesktopCli::Gui => None,
+        DesktopCli::ReplaceTaskManager => Some(telemetry::run_task_manager_cli(true)),
+        DesktopCli::RestoreTaskManager => Some(telemetry::run_task_manager_cli(false)),
+    }
+}
+
 pub fn desktop_spec() -> AppSpec<State> {
     AppSpec {
         fonts: rune_theme_opencode::FONTS,
@@ -2320,6 +2366,21 @@ mod tests {
         assert!(!loaded.paused);
         assert!(!loaded.always_on_top);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn parse_desktop_cli_flags_and_ifeo_taskmgr_path() {
+        assert_eq!(parse_desktop_cli(["rektor.exe"]), DesktopCli::Gui);
+        assert_eq!(parse_desktop_cli(["rektor.exe", r"C:\Windows\System32\taskmgr.exe"]), DesktopCli::Gui);
+        assert_eq!(parse_desktop_cli(["rektor.exe", r"C:\Windows\SysWOW64\taskmgr.exe", "/?"]), DesktopCli::Gui);
+        assert_eq!(parse_desktop_cli(["rektor.exe", "--replace-task-manager"]), DesktopCli::ReplaceTaskManager);
+        assert_eq!(parse_desktop_cli(["rektor.exe", "--restore-task-manager"]), DesktopCli::RestoreTaskManager);
+        assert_eq!(
+            parse_desktop_cli(["rektor.exe", "--replace-task-manager", r"C:\Windows\System32\taskmgr.exe"]),
+            DesktopCli::ReplaceTaskManager
+        );
+        assert!(run_install_cli(["rektor.exe"]).is_none());
+        assert!(run_install_cli(["rektor.exe", r"C:\Windows\System32\taskmgr.exe"]).is_none());
     }
 
     #[test]
