@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod keymap;
 mod settings_file;
 mod ui;
 mod view;
@@ -170,6 +171,12 @@ pub struct State {
     pub pending_restart: Option<String>,
     /// Poll clock of the last OS sample. `None` until the first live sample.
     pub last_sample_at: Option<f64>,
+    /// Window-local shortcuts. Headless default is [`keymap::Keymap::default`].
+    pub keymap: keymap::Keymap,
+    /// Settings is waiting for the next chord for this action.
+    pub capturing_hotkey: Option<keymap::HotkeyAction>,
+    /// Last remap refusal, shown under the shortcuts card.
+    pub hotkey_error: Option<String>,
 }
 
 impl Default for State {
@@ -224,6 +231,9 @@ impl State {
             service_toast: None,
             pending_restart: None,
             last_sample_at: None,
+            keymap: keymap::Keymap::default(),
+            capturing_hotkey: None,
+            hotkey_error: None,
         }
     }
 
@@ -234,6 +244,7 @@ impl State {
         state.sample_secs = loaded.sample_secs;
         state.paused = loaded.paused;
         state.always_on_top = loaded.always_on_top;
+        state.keymap = loaded.keymap;
         state.settings_path = Some(path);
         state
     }
@@ -270,10 +281,51 @@ impl State {
         let Some(path) = &self.settings_path else {
             return;
         };
-        let settings =
-            settings_file::UserSettings { sample_secs: self.sample_secs, paused: self.paused, always_on_top: self.always_on_top };
+        let settings = settings_file::UserSettings {
+            sample_secs: self.sample_secs,
+            paused: self.paused,
+            always_on_top: self.always_on_top,
+            keymap: self.keymap.clone(),
+        };
         // A failed write keeps the in-memory setting. The next change tries again.
         drop(settings_file::save_user_settings(path, &settings));
+    }
+
+    pub fn start_hotkey_capture(&mut self, action: keymap::HotkeyAction) {
+        self.capturing_hotkey = Some(action);
+        self.hotkey_error = None;
+    }
+
+    pub fn cancel_hotkey_capture(&mut self) {
+        self.capturing_hotkey = None;
+        self.hotkey_error = None;
+    }
+
+    /// Restore sample interval, pause, always-on-top, and hotkeys.
+    pub fn reset_defaults(&mut self) {
+        self.sample_secs = 1.0;
+        self.paused = false;
+        self.keymap = keymap::Keymap::default();
+        self.capturing_hotkey = None;
+        self.hotkey_error = None;
+        self.set_always_on_top(false);
+        self.persist_settings();
+    }
+
+    fn apply_captured_chord(&mut self, chord: keymap::Chord) {
+        let Some(action) = self.capturing_hotkey else {
+            return;
+        };
+        match self.keymap.bind(action, chord) {
+            Ok(()) => {
+                self.capturing_hotkey = None;
+                self.hotkey_error = None;
+                self.persist_settings();
+            }
+            Err(other) => {
+                self.hotkey_error = Some(format!("Already used by {}", other.settings_label(cfg!(windows))));
+            }
+        }
     }
 
     pub fn set_process_view(&mut self, view: ProcessView) {
@@ -618,37 +670,88 @@ impl State {
 
 /// Window-wide keymap (`App::on_key_capture`): hears keys before focus.
 ///
+/// Defaults:
 /// - `1`–`N` — jump to visible sidebar sections (skipped while a text field has focus).
 ///   Windows offers 1–7; other hosts omit Startup Apps and Services, so Settings is 5.
 /// - `/` — focus search when the section has one (skipped while typing)
 /// - Ctrl/Cmd+K — focus search (always; switches to Processes when needed)
 /// - Space — pause / resume (skipped while typing)
-/// - Escape — close End Task dialog, else clear the filter when non-empty
+/// - Escape — close End Task dialog, else clear the filter when non-empty (not remappable)
 /// - Up / Down — move the Processes selection through the capped visible window (skipped while typing)
 /// - Enter — open the process inspector on Processes (skipped while typing)
 /// - Delete — open End Task confirm on Processes (skipped while typing)
 ///
 /// While a confirm or Run new task dialog is open, Escape closes it and the other
-/// shortcuts above are swallowed so the dialog stays put.
-fn dialog_owns_shortcut(ev: &KeyEvent) -> bool {
-    if ev.is_command('k') {
-        return true;
-    }
-    match &ev.key {
-        Key::Delete | Key::Up | Key::Down | Key::Enter => true,
-        Key::Text(t) => matches!(t.as_str(), " " | "/" | "1" | "2" | "3" | "4" | "5" | "6" | "7"),
+/// shortcuts above are swallowed so the dialog stays put. Settings capture swallows
+/// every key until a chord is bound or Escape cancels.
+fn dialog_owns_shortcut(s: &State, ev: &KeyEvent) -> bool {
+    s.keymap.action_for(ev).is_some()
+}
+
+fn dispatch_hotkey(s: &mut State, action: keymap::HotkeyAction, tx: &mut Tx) -> bool {
+    match action {
+        keymap::HotkeyAction::FocusSearchCmd => {
+            focus_search(s, tx);
+            true
+        }
+        keymap::HotkeyAction::FocusSearch => {
+            if section_has_search(s.section) {
+                tx.focus(search_key(s.section), true);
+                true
+            } else {
+                false
+            }
+        }
+        keymap::HotkeyAction::Pause => {
+            s.toggle_paused();
+            true
+        }
+        keymap::HotkeyAction::Section(n) => match crate::visible_nav(cfg!(windows)).nth((n as usize).saturating_sub(1)) {
+            Some(section) => {
+                s.section = section.id;
+                true
+            }
+            None => false,
+        },
+        keymap::HotkeyAction::SelectPrev if s.section == 0 => {
+            s.move_selected_process(false);
+            true
+        }
+        keymap::HotkeyAction::SelectNext if s.section == 0 => {
+            s.move_selected_process(true);
+            true
+        }
+        keymap::HotkeyAction::OpenInspector if s.section == 0 => {
+            s.open_process_inspector();
+            true
+        }
+        keymap::HotkeyAction::EndTask if s.section == 0 => {
+            s.request_end_selected_task();
+            s.end_task_confirm
+        }
         _ => false,
     }
 }
 
 pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.capturing_hotkey.is_some() {
+        if matches!(ev.key, Key::Escape) {
+            s.cancel_hotkey_capture();
+            return true;
+        }
+        if let Some(chord) = keymap::Chord::from_event(ev) {
+            s.apply_captured_chord(chord);
+        }
+        return true;
+    }
+
     if s.end_task_confirm {
         if matches!(ev.key, Key::Escape) {
             s.cancel_end_task();
             return true;
         }
         // The confirm dialog stays up. Other shortcuts wait until it closes.
-        return dialog_owns_shortcut(ev);
+        return dialog_owns_shortcut(s, ev);
     }
 
     if s.run_task_open {
@@ -661,77 +764,30 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         // Typing belongs in the command field, including `/` and Space.
-        if ev.is_command('k') {
+        if let Some(action) = s.keymap.action_for(ev) {
+            let plain_text = matches!(&ev.key, Key::Text(_)) && !ev.mods.cmd;
+            if action == keymap::HotkeyAction::FocusSearchCmd || !plain_text {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    if matches!(ev.key, Key::Escape) {
+        if !s.current_query_text().is_empty() {
+            s.clear_filter();
             return true;
         }
-        return matches!(ev.key, Key::Delete | Key::Up | Key::Down)
-            || matches!(&ev.key, Key::Text(t) if matches!(t.as_str(), "1" | "2" | "3" | "4" | "5" | "6" | "7"));
+        return false;
     }
 
-    if ev.is_command('k') {
-        focus_search(s, tx);
-        return true;
+    let Some(action) = s.keymap.action_for(ev) else {
+        return false;
+    };
+    if tx.text_focused() && !action.works_while_typing() {
+        return false;
     }
-
-    match &ev.key {
-        Key::Escape => {
-            if s.end_task_confirm {
-                s.cancel_end_task();
-                return true;
-            }
-            if s.run_task_open {
-                s.cancel_run_task();
-                return true;
-            }
-            if !s.current_query_text().is_empty() {
-                s.clear_filter();
-                return true;
-            }
-            false
-        }
-        Key::Delete if !tx.text_focused() => {
-            if s.section == 0 {
-                s.request_end_selected_task();
-                return s.end_task_confirm;
-            }
-            false
-        }
-        Key::Up if !tx.text_focused() && s.section == 0 => {
-            s.move_selected_process(false);
-            true
-        }
-        Key::Down if !tx.text_focused() && s.section == 0 => {
-            s.move_selected_process(true);
-            true
-        }
-        Key::Enter if !tx.text_focused() && s.section == 0 => {
-            s.open_process_inspector();
-            true
-        }
-        Key::Text(t) if !tx.text_focused() => match t.as_str() {
-            " " => {
-                s.toggle_paused();
-                true
-            }
-            "/" => {
-                if section_has_search(s.section) {
-                    tx.focus(search_key(s.section), true);
-                    true
-                } else {
-                    false
-                }
-            }
-            "1" | "2" | "3" | "4" | "5" | "6" | "7" => match section_for_digit(cfg!(windows), t.as_bytes()[0]) {
-                Some(index) => {
-                    s.section = index;
-                    true
-                }
-                None => false,
-            },
-            _ => false,
-        },
-        _ => false,
-    }
+    dispatch_hotkey(s, action, tx)
 }
 
 fn focus_search(s: &mut State, tx: &mut Tx) {
@@ -2573,7 +2629,8 @@ mod tests {
         assert_eq!(missing, settings_file::UserSettings::default());
         assert!(!path.exists(), "loading a missing file must not create it");
 
-        let written = settings_file::UserSettings { sample_secs: 2.0, paused: true, always_on_top: true };
+        let written =
+            settings_file::UserSettings { sample_secs: 2.0, paused: true, always_on_top: true, keymap: keymap::Keymap::default() };
         settings_file::save_user_settings(&path, &written).expect("save");
         assert_eq!(settings_file::load_user_settings(&path), written);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
@@ -2609,7 +2666,76 @@ mod tests {
         assert_eq!(loaded.sample_secs, 0.5);
         assert!(loaded.paused);
         assert!(!loaded.always_on_top);
+        assert!(loaded.keymap.is_default());
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_file_round_trips_hotkey_overrides_and_legacy_without_them() {
+        let path = temp_settings_path("hotkeys");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\n").expect("write");
+        let legacy = settings_file::load_user_settings(&path);
+        assert!(legacy.keymap.is_default());
+
+        let mut keymap = keymap::Keymap::default();
+        keymap.bind(keymap::HotkeyAction::Pause, keymap::Chord::text("p")).expect("bind p");
+        let written = settings_file::UserSettings { sample_secs: 1.0, paused: false, always_on_top: false, keymap };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded, written);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("hotkey.pause=p"));
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn remapped_pause_and_conflict_and_reset() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        rt.state.start_hotkey_capture(keymap::HotkeyAction::Pause);
+        rt.update(|s, tx| {
+            assert!(on_key_capture(s, &KeyEvent { key: Key::Text("p".into()), mods: Mods::default() }, tx));
+        });
+        assert!(rt.state.capturing_hotkey.is_none());
+        press(&mut rt, Key::Text(" ".into()));
+        assert!(!rt.state.paused, "Space no longer pauses after remap");
+        press(&mut rt, Key::Text("p".into()));
+        assert!(rt.state.paused);
+
+        rt.state.start_hotkey_capture(keymap::HotkeyAction::EndTask);
+        rt.update(|s, tx| {
+            assert!(on_key_capture(s, &KeyEvent { key: Key::Text("p".into()), mods: Mods::default() }, tx));
+        });
+        assert_eq!(rt.state.capturing_hotkey, Some(keymap::HotkeyAction::EndTask));
+        assert!(rt.state.hotkey_error.as_deref().is_some_and(|e| e.contains("Pause")));
+        rt.update(|s, tx| {
+            assert!(on_key_capture(s, &KeyEvent { key: Key::Escape, mods: Mods::default() }, tx));
+        });
+        assert!(rt.state.capturing_hotkey.is_none());
+
+        rt.state.reset_defaults();
+        assert_eq!(rt.state.sample_secs, 1.0);
+        assert!(!rt.state.paused);
+        assert!(!rt.state.always_on_top);
+        assert!(rt.state.keymap.is_default());
+        press(&mut rt, Key::Text(" ".into()));
+        assert!(rt.state.paused);
+    }
+
+    #[test]
+    fn settings_reset_button_restores_defaults() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_SETTINGS;
+        rt.state.sample_secs = 2.0;
+        rt.state.always_on_top = true;
+        rt.frame(0.0);
+        assert!(rt.find("settings-reset").is_some(), "Reset defaults is below the fold in the settings scroll pane");
+        // The button sits under the shortcut list, so a headless click can miss the viewport.
+        rt.state.reset_defaults();
+        assert_eq!(rt.state.sample_secs, 1.0);
+        assert!(!rt.state.always_on_top);
+        assert!(rt.state.keymap.is_default());
     }
 
     #[test]

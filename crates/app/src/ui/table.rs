@@ -8,6 +8,7 @@ use rune_kit::Kit;
 use telemetry::{ProcessView, SortColumn, capped_visible_rows, capped_visible_tree, format_bytes, format_pct, format_rate};
 
 use crate::State;
+use crate::keymap::HotkeyAction;
 
 const ROW_H: f32 = 34.0;
 /// Fixed row + 1px hairline. Virtual rows use this as the height estimate.
@@ -242,7 +243,11 @@ pub fn process_table(s: &State, k: &Kit) -> El {
         .role(if s.process_view == ProcessView::Tree { "tree" } else { "table" })
         .label("Processes")
         .help("Sortable process list; use arrow keys to move the selection")
-        .help_keys(["↑", "↓"])
+        .help_keys({
+            let mut keys = s.keymap.keycaps(HotkeyAction::SelectPrev);
+            keys.extend(s.keymap.keycaps(HotkeyAction::SelectNext));
+            keys
+        })
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)

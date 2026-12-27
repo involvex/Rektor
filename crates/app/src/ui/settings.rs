@@ -1,9 +1,10 @@
-//! Settings workspace: sample interval, pause, always-on-top, shortcuts, and backend notes.
+//! Settings workspace: sample interval, pause, always-on-top, remappable shortcuts, and backend notes.
 
 use rune::{El, ScrollSpec, Spring, TextStyle, col, row, text};
-use rune_kit::{Button, Keybind, Kit};
+use rune_kit::{Button, ButtonVariant, Keybind, Kit};
 
 use crate::State;
+use crate::keymap::{HotkeyAction, visible_actions};
 
 const RADIUS: f32 = 6.0;
 const CHIP_SPRING: Spring = Spring::new(0.16, 0.0);
@@ -12,17 +13,6 @@ const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2)
 const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
-
-/// Shortcuts that are not a sidebar section. Section rows come from [`crate::visible_nav`].
-const ACTION_SHORTCUTS: &[(&str, &[&str])] = &[
-    ("Focus search", &["/"]),
-    ("Focus search", &["Ctrl", "K"]),
-    ("Pause / Resume", &["Space"]),
-    ("Move selection (Processes)", &["↑", "↓"]),
-    ("Open inspector (Processes)", &["Enter"]),
-    ("Clear filter / close dialog", &["Esc"]),
-    ("End Task confirm", &["Delete"]),
-];
 
 fn settings_card(k: &Kit, key: &str, title: &str, body: El) -> El {
     col()
@@ -75,14 +65,25 @@ fn info_row(k: &Kit, label: &str, value: String) -> El {
         .child(text(value).font(FONT_MONO).color(k.c.text_base))
 }
 
-fn shortcut_row(k: &Kit, action: &str, keys: &[&str], index: usize) -> El {
+fn shortcut_row(s: &State, k: &Kit, action: HotkeyAction, index: usize) -> El {
+    let capturing = s.capturing_hotkey == Some(action);
+    let caps = if capturing { vec!["Press a key".into()] } else { s.keymap.keycaps(action) };
+    let bg = if capturing { k.c.layer_01 } else { k.c.bg_deep };
     row()
         .key(format!("settings-shortcut-{index}"))
         .w_full()
+        .h(32.0)
+        .px(8.0)
         .gap(12.0)
         .center_y()
-        .child(text(action).font(FONT_UI).color(k.c.text_muted).grow(1.0))
-        .child(Keybind::new(keys).build(k))
+        .radius(RADIUS)
+        .fill(bg)
+        .border(1.0, if capturing { k.c.bg_accent } else { k.c.border_muted })
+        .on_press(move |s: &mut State| s.start_hotkey_capture(action))
+        .role("button")
+        .help(if capturing { "Press a new shortcut, or Escape to cancel" } else { "Click to change this shortcut" })
+        .child(text(action.settings_label(cfg!(windows))).font(FONT_UI).color(k.c.text_muted).grow(1.0))
+        .child(Keybind::new(&caps).build(k))
 }
 
 pub fn settings_workspace(s: &State, k: &Kit) -> El {
@@ -101,7 +102,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .build(k)
         .key("settings-pause")
         .help(if s.paused { "Resume telemetry" } else { "Pause telemetry" })
-        .help_keys(["Space"]);
+        .help_keys(s.keymap.keycaps(HotkeyAction::Pause));
 
     let sampling_body = col()
         .w_full()
@@ -121,7 +122,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let window_body = col()
         .w_full()
         .gap(10.0)
-        .child(text("Desktop window stacking. Uses Rune WindowHandle::set_always_on_top.").font(FONT_UI).color(k.c.text_muted))
+        .child(text("Keep this window above other windows.").font(FONT_UI).color(k.c.text_muted))
         .child(always_on_top);
 
     let mut backend_body = col()
@@ -160,19 +161,46 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         );
 
     let mut shortcuts_body = col().w_full().gap(8.0).child(
-        text("Window-wide shortcuts. Typing in a filter leaves digit, Space, /, ↑, ↓, Enter, and Delete alone.")
+        text("Click a row, then press the new shortcut. Escape cancels. Escape itself stays reserved for clearing the filter and closing dialogs.")
             .font(FONT_UI)
             .color(k.c.text_muted),
     );
-    let mut shortcut_index = 0usize;
-    for (position, section) in crate::visible_nav(cfg!(windows)).enumerate() {
-        shortcuts_body = shortcuts_body.child(shortcut_row(k, section.label, &[crate::digit_key(position)], shortcut_index));
-        shortcut_index += 1;
+    for (index, action) in visible_actions(cfg!(windows)).into_iter().enumerate() {
+        shortcuts_body = shortcuts_body.child(shortcut_row(s, k, action, index));
     }
-    for (action, keys) in ACTION_SHORTCUTS {
-        shortcuts_body = shortcuts_body.child(shortcut_row(k, action, keys, shortcut_index));
-        shortcut_index += 1;
+    shortcuts_body = shortcuts_body.child(
+        row()
+            .key("settings-shortcut-escape")
+            .w_full()
+            .gap(12.0)
+            .center_y()
+            .child(text("Clear filter / close dialog").font(FONT_UI).color(k.c.text_muted).grow(1.0))
+            .child(Keybind::new(&["Esc"]).build(k)),
+    );
+    if s.capturing_hotkey.is_some() {
+        shortcuts_body =
+            shortcuts_body.child(text("Listening for a shortcut…").font(FONT_UI).color(k.c.text_accent).key("settings-hotkey-listen"));
     }
+    if let Some(err) = &s.hotkey_error {
+        shortcuts_body = shortcuts_body.child(text(err.clone()).font(FONT_UI).color(k.c.danger.fg).key("settings-hotkey-error"));
+    }
+
+    let reset = Button::new("Reset defaults")
+        .variant(ButtonVariant::Ghost)
+        .on_press(|s: &mut State| s.reset_defaults())
+        .build(k)
+        .key("settings-reset")
+        .help("Restore sample interval, pause, always on top, and shortcuts");
+
+    let reset_body = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            text("Restore the 1.0s interval, resume sampling, clear always on top, and put shortcuts back.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(reset);
 
     let cards = col()
         .w_full()
@@ -180,6 +208,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(settings_card(k, "settings-sampling", "Sampling", sampling_body))
         .child(settings_card(k, "settings-window", "Window", window_body))
         .child(settings_card(k, "settings-shortcuts", "Keyboard shortcuts", shortcuts_body))
+        .child(settings_card(k, "settings-reset-card", "Defaults", reset_body))
         .child(settings_card(k, "settings-backend", "Telemetry", backend_body))
         .child(settings_card(k, "settings-impact", "Startup impact bands", impact_body));
 

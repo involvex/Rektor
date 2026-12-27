@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Settings can remap in-app shortcuts. Click a shortcut row, press the new chord, and Escape cancels. A chord already used by another action is refused. Overrides persist in the settings file; older files keep the defaults. Reset defaults restores the 1.0s interval, sampling, always on top, and shortcuts.
+
 ### Fixed
 
+- Live process CPU is machine-wide (`0–100%`), matching the host card and Task Manager. sysinfo's per-core figure is divided by the logical CPU count.
 - Live sampling runs on the Settings interval instead of every input, hover, or spring frame. One sample builds the process list once, queries priority only for the inspected process, and enumerates sockets once.
 - The Windows desktop binary is a GUI subsystem app, so Start, the installer, and Task Manager launch no longer flash a console.
 
