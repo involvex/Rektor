@@ -8,8 +8,6 @@ use std::collections::HashMap;
 #[cfg(windows)]
 use std::time::Instant;
 
-use netstat2::{AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, get_sockets_info};
-
 use crate::Provenance;
 
 #[cfg(windows)]
@@ -37,9 +35,10 @@ impl ProcessNetTracker {
     }
 
     /// Returns approximate total (rx+tx) bytes/sec per PID and provenance.
-    pub fn rates(&mut self, host_total_bps: u64) -> ProcessNetRates {
-        let conn_weights = socket_weights();
-
+    ///
+    /// `conn_weights` is the per-PID socket snapshot from the same collect that
+    /// filled the Network table, so this path does not enumerate sockets again.
+    pub fn rates(&mut self, host_total_bps: u64, conn_weights: &HashMap<u32, u64>) -> ProcessNetRates {
         #[cfg(windows)]
         {
             let now = Instant::now();
@@ -54,7 +53,7 @@ impl ProcessNetTracker {
             }
         }
 
-        let rates = weighted_share(host_total_bps, &conn_weights);
+        let rates = weighted_share(host_total_bps, conn_weights);
         let provenance = if rates.is_empty() { Provenance::Unavailable } else { Provenance::Estimated };
         ProcessNetRates { rates, provenance }
     }
@@ -76,32 +75,6 @@ impl ProcessNetTracker {
         self.prev_at = Some(now);
         out
     }
-}
-
-fn socket_weights() -> HashMap<u32, u64> {
-    let mut weights = HashMap::new();
-    let Ok(sockets) = get_sockets_info(AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6, ProtocolFlags::TCP | ProtocolFlags::UDP) else {
-        return weights;
-    };
-
-    for sock in sockets {
-        // Listening sockets barely move bytes; bias established TCP more.
-        let weight = match &sock.protocol_socket_info {
-            ProtocolSocketInfo::Tcp(tcp) => {
-                use netstat2::TcpState;
-                match tcp.state {
-                    TcpState::Established => 4,
-                    TcpState::Listen => 1,
-                    _ => 2,
-                }
-            }
-            ProtocolSocketInfo::Udp(_) => 2,
-        };
-        for pid in sock.associated_pids {
-            *weights.entry(pid).or_default() += weight;
-        }
-    }
-    weights
 }
 
 fn weighted_share(host_total_bps: u64, weights: &HashMap<u32, u64>) -> HashMap<u32, u64> {
@@ -129,14 +102,9 @@ mod tests {
     }
 
     #[test]
-    fn socket_weights_does_not_panic() {
-        let _ = socket_weights();
-    }
-
-    #[test]
     fn rates_report_estimated_or_unavailable_without_estats() {
         let mut tracker = ProcessNetTracker::new();
-        let out = tracker.rates(0);
+        let out = tracker.rates(0, &HashMap::new());
         // With zero host throughput the share path yields an empty map.
         assert!(out.rates.is_empty());
         assert_eq!(out.provenance, Provenance::Unavailable);

@@ -75,14 +75,37 @@ pub fn seed_sockets() -> Vec<SocketRow> {
     ]
 }
 
-/// Live socket snapshot. Returns an empty list when `netstat2` fails.
-pub fn collect_sockets() -> Vec<SocketRow> {
+/// One `netstat2` collect: table rows plus per-PID connection weights.
+#[derive(Clone, Debug, Default)]
+pub struct SocketSnapshot {
+    pub rows: Vec<SocketRow>,
+    pub weights: HashMap<u32, u64>,
+}
+
+/// Live socket snapshot. Returns empty rows and weights when `netstat2` fails.
+pub fn collect_socket_snapshot() -> SocketSnapshot {
     let Ok(sockets) = get_sockets_info(AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6, ProtocolFlags::TCP | ProtocolFlags::UDP) else {
-        return Vec::new();
+        return SocketSnapshot::default();
     };
 
-    let mut out = Vec::with_capacity(sockets.len());
+    let mut rows = Vec::with_capacity(sockets.len());
+    let mut weights = HashMap::new();
     for sock in sockets {
+        // Listening sockets barely move bytes; bias established TCP more.
+        let weight = match &sock.protocol_socket_info {
+            ProtocolSocketInfo::Tcp(tcp) => {
+                use netstat2::TcpState;
+                match tcp.state {
+                    TcpState::Established => 4,
+                    TcpState::Listen => 1,
+                    _ => 2,
+                }
+            }
+            ProtocolSocketInfo::Udp(_) => 2,
+        };
+        for pid in &sock.associated_pids {
+            *weights.entry(*pid).or_default() += weight;
+        }
         let pid = sock.associated_pids.first().copied().unwrap_or(0);
         let row = match &sock.protocol_socket_info {
             ProtocolSocketInfo::Tcp(tcp) => SocketRow {
@@ -102,10 +125,15 @@ pub fn collect_sockets() -> Vec<SocketRow> {
                 state: "UDP".into(),
             },
         };
-        out.push(row);
+        rows.push(row);
     }
-    out.sort_by(|a, b| a.pid.cmp(&b.pid).then_with(|| a.local_addr.cmp(&b.local_addr)).then_with(|| a.remote_addr.cmp(&b.remote_addr)));
-    out
+    rows.sort_by(|a, b| a.pid.cmp(&b.pid).then_with(|| a.local_addr.cmp(&b.local_addr)).then_with(|| a.remote_addr.cmp(&b.remote_addr)));
+    SocketSnapshot { rows, weights }
+}
+
+/// Live socket snapshot. Returns an empty list when `netstat2` fails.
+pub fn collect_sockets() -> Vec<SocketRow> {
+    collect_socket_snapshot().rows
 }
 
 /// Fill `process_name` from the current process list (best-effort).
@@ -277,6 +305,7 @@ mod tests {
     #[test]
     fn collect_sockets_does_not_panic() {
         let _ = collect_sockets();
+        let _ = collect_socket_snapshot();
     }
 
     #[test]
