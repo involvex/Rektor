@@ -4,8 +4,6 @@
 
 ## Next
 
-- [ ] Virtualize the socket table with `El::virtual_rows` (the Processes pattern) plus a "Showing N of M" footer; sockets are the next cap candidate after the process table
-- [ ] Run new task from the toolbar — a small Dialog with a command `TextEdit`; `ShellExecuteW`/`Command::new` on Windows, `std::process::Command` elsewhere; Mock adds a synthetic row so headless tests can assert it
 - [ ] Opt-in short session history — capped on-disk ring of host CPU / memory / disk / network and the top few process names, default off, Settings toggle. Never write command lines, user names, or remote addresses. Pure telemetry module + file tests, same atomic-write pattern as `settings_file.rs`
 - [ ] "Who has this file open" — a path field using Windows Restart Manager (user-mode, no driver) listing the locking processes read-only. Add `Win32_System_RestartManagement` to the Windows features. Drag-and-drop only if the Rune window already accepts drops
 
@@ -13,7 +11,7 @@
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
-- Post SHARE.md for v0.1.5 now that the GitHub Release and `rektor-windows-x64.exe` are live (human posts; do not automate outbound)
+- Post SHARE.md for v0.1.6 now that the GitHub Release assets are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
 - Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - Efficiency mode (EcoQoS / `PROCESS_POWER_THROTTLING_STATE`) for the selected process, after priority works
@@ -38,6 +36,9 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Virtualize the socket table with `El::virtual_rows` (the Processes pattern) plus a "Showing N of M" footer; sockets cap at `SOCKET_TABLE_CAP` (200) after filter/sort
+- [x] Run new task from the toolbar — a small Dialog with a command `TextEdit`; `ShellExecuteW` on Windows, `std::process::Command` elsewhere; Mock adds a synthetic row so headless tests can assert it
+- [x] Prepare v0.1.6: workspace version bump, changelog, README, SHARE.md, and installer default version. The `v0.1.6` tag is not created in this change
 - [x] Windows installer with Task Manager replace and restore — Inno Setup to Program Files, default-on IFEO Debugger for `taskmgr.exe`, Start Menu restore, uninstall restore, CLI `--replace-task-manager` / `--restore-task-manager`. Portable exe stays. No System32 rewrite and no driver
 - [x] Keep the last non-empty socket / startup / service list when a collector transiently returns nothing, and mark it with a `Stale` provenance badge
 - [x] Cut v0.1.5 — End Task failure toasts, inspector file location and priority, HKCU StartupApproved, service Restart and start type, sortable sockets, keyboard row navigation, full per-core grid; tag `v0.1.5` and Windows asset

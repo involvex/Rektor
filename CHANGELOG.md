@@ -7,9 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-27
+
 ### Added
 
 - Windows installer (`rektor-setup-windows-x64.exe`) that installs Rektor under Program Files and, by default, registers it as the Task Manager via Image File Execution Options. Restore Windows Task Manager, `--restore-task-manager`, and uninstall remove that registration when it still points at this install. The portable `rektor-windows-x64.exe` stays available.
+- The Network socket table is capped at 200 rows after filter/sort, virtualized with `El::virtual_rows`, and shows `Showing N of M` when the cap hides rows.
+- Processes toolbar Run opens a dialog that launches a typed command. Windows uses `ShellExecuteW`; other hosts spawn with `std::process::Command`. Mock adds a synthetic process row. Empty input keeps Run disabled.
+
+### Changed
+
+- The desktop package and binary are named `rektor`.
+- The Processes copy action is labeled Copy so Run and End Task stay on the default window.
 
 ## [0.1.5] - 2026-12-14
 
@@ -39,5 +48,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Always on top, persisted with the sample interval and pause.
 - Toolbar polish and the v0.1.4 Windows release asset.
 
+[0.1.6]: https://github.com/involvex/Rektor/releases/tag/v0.1.6
 [0.1.5]: https://github.com/involvex/Rektor/releases/tag/v0.1.5
 [0.1.4]: https://github.com/involvex/Rektor/releases/tag/v0.1.4
