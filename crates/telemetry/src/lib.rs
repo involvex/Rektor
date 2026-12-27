@@ -24,8 +24,8 @@ pub use services::{
     start_service, stop_service, visible_services,
 };
 pub use sockets::{
-    SocketRow, SocketSortColumn, attach_socket_process_names, capped_visible_sockets, collect_sockets, filter_sockets, seed_sockets,
-    visible_sockets,
+    SocketRow, SocketSnapshot, SocketSortColumn, attach_socket_process_names, capped_visible_sockets, collect_socket_snapshot,
+    collect_sockets, filter_sockets, seed_sockets, visible_sockets,
 };
 pub use startup::{
     StartupApp, StartupFilter, StartupImpact, StartupMeasure, StartupSortColumn, apply_startup_impact, classify_startup_impact,

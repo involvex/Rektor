@@ -17,7 +17,7 @@ use crate::services::{
     restart_service as scm_restart_service, set_service_start_type as scm_set_service_start_type, start_service as scm_start_service,
     stop_service as scm_stop_service,
 };
-use crate::sockets::{SocketRow, attach_socket_process_names, collect_sockets};
+use crate::sockets::{SocketRow, attach_socket_process_names, collect_socket_snapshot};
 use crate::startup::{StartupApp, collect_startup_apps};
 use crate::{
     EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, keep_last_nonempty,
@@ -51,6 +51,7 @@ pub struct SysinfoSource {
     startup_apps: Vec<StartupApp>,
     services: Vec<ServiceRow>,
     sockets: Vec<SocketRow>,
+    socket_weights: HashMap<u32, u64>,
     startup_stale: bool,
     services_stale: bool,
     sockets_stale: bool,
@@ -119,6 +120,7 @@ impl SysinfoSource {
             startup_apps: Vec::new(),
             services: Vec::new(),
             sockets: Vec::new(),
+            socket_weights: HashMap::new(),
             startup_stale: false,
             services_stale: false,
             sockets_stale: false,
@@ -158,11 +160,21 @@ impl SysinfoSource {
         if let Some(disks) = self.disks.as_mut() {
             disks.refresh(true);
         }
-        self.users.refresh();
+        self.refresh_process_users_if_needed();
         self.gpus.refresh(true);
         self.last_gpu = read_gpu(&self.gpus);
         self.last_disk_provenance = Provenance::Measured;
         self.last_refresh = Instant::now();
+    }
+
+    /// `Users::refresh` enumerates every local account. Names stay cached until a
+    /// process shows up with a user id the last list does not contain.
+    fn refresh_process_users_if_needed(&mut self) {
+        let missing =
+            self.system.processes().values().any(|proc| proc.user_id().is_some_and(|uid| self.users.get_user_by_id(uid).is_none()));
+        if missing {
+            self.users.refresh();
+        }
     }
 
     fn refresh_lists(&mut self, force: bool) {
@@ -180,9 +192,24 @@ impl SysinfoSource {
     }
 
     fn refresh_sockets(&mut self) {
-        let (sockets, stale) = keep_last_nonempty(std::mem::take(&mut self.sockets), collect_sockets());
+        let snapshot = collect_socket_snapshot();
+        let (sockets, stale) = keep_last_nonempty(std::mem::take(&mut self.sockets), snapshot.rows);
+        if !stale {
+            self.socket_weights = snapshot.weights;
+        }
         self.sockets = sockets;
         self.sockets_stale = stale;
+    }
+
+    fn host_network_total_bps(&self) -> u64 {
+        let mut total = 0u64;
+        for (name, data) in self.networks.iter() {
+            if name.is_empty() {
+                continue;
+            }
+            total = total.saturating_add(data.received()).saturating_add(data.transmitted());
+        }
+        total
     }
 
     fn build_sample(&self) -> HostSample {
@@ -281,7 +308,9 @@ impl SysinfoSource {
                     parent_pid: proc.parent().map(|p| p.as_u32()).unwrap_or(0),
                     threads: proc.tasks().map(|t| t.len() as u32).unwrap_or(0),
                     fds: None,
-                    priority: crate::query_process_priority(pid_u),
+                    // Inspector queries the selected PID. Opening every process here is
+                    // thousands of syscalls on a busy host and the table never shows this.
+                    priority: None,
                 })
             })
             .collect();
@@ -354,16 +383,20 @@ impl TelemetrySource for SysinfoSource {
         self.refresh_lists(false);
         self.refresh_sockets();
         // Host interface rates first so process share can use them.
-        let provisional = self.build_sample();
-        let net = self.process_net.rates(provisional.network_total_bps());
+        let net = self.process_net.rates(self.host_network_total_bps(), &self.socket_weights);
         self.last_net_rates = net.rates;
         self.last_net_provenance = net.provenance;
         let gpu = self.process_gpu.rates();
         self.last_gpu_rates = gpu.rates;
         self.last_gpu_provenance = gpu.provenance;
-        let sample = self.build_sample();
+        let mut sample = self.build_sample();
         self.push_histories(&sample);
-        let sample = self.build_sample();
+        sample.cpu_history = self.cpu_history;
+        sample.memory_history = self.memory_history;
+        sample.gpu_history = self.gpu_history;
+        sample.vram_history = self.vram_history;
+        sample.network_history = self.network_history;
+        sample.disk_history = self.disk_history;
         if !self.sockets_stale {
             for (stored, shown) in self.sockets.iter_mut().zip(sample.sockets.iter()) {
                 stored.process_name.clone_from(&shown.process_name);

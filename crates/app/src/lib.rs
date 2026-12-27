@@ -168,6 +168,8 @@ pub struct State {
     pub service_toast: Option<ServiceToast>,
     /// Service name whose restart is waiting for `SERVICE_STOPPED` on a later poll.
     pub pending_restart: Option<String>,
+    /// Poll clock of the last OS sample. `None` until the first live sample.
+    pub last_sample_at: Option<f64>,
 }
 
 impl Default for State {
@@ -221,6 +223,7 @@ impl State {
             selected_service,
             service_toast: None,
             pending_restart: None,
+            last_sample_at: None,
         }
     }
 
@@ -907,6 +910,10 @@ fn startup_toast(name: &str, enabling: bool, outcome: ServiceActionOutcome) -> S
 }
 
 /// Live sampling poll: interval from Settings (`sample_secs`), skipped while paused.
+///
+/// Rune also calls this on input, hover, and spring frames. Those extra calls
+/// must not resample or reset the wake, or a mouse move would both burn CPU and
+/// postpone the next sample.
 pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let toast_expired = match s.service_toast.as_mut() {
         Some(toast) => match toast.until {
@@ -918,43 +925,57 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         },
         None => false,
     };
+    let mut changed = false;
     if toast_expired {
         s.service_toast = None;
+        changed = true;
     }
-    let restart_settled = s.poll_pending_restart();
+    if s.poll_pending_restart() {
+        changed = true;
+    }
     let secs = s.sample_secs.clamp(0.5, 2.0);
-    tx.wake_after_key(SAMPLE_WAKE, Duration::from_secs_f64(secs));
-    if s.paused {
-        return restart_settled;
-    }
-    s.sample = s.source.sample(secs as f32);
-    if let Some(pid) = s.selected_pid
-        && s.sample.process(pid).is_none()
-    {
-        s.selected_pid = s.sample.processes.first().map(|p| p.pid);
-    }
-    if let Some(name) = s.selected_iface.clone() {
-        if s.sample.iface(&name).is_none() {
+    let due = !s.paused && s.last_sample_at.is_none_or(|at| t - at + 1e-9 >= secs);
+    if due {
+        s.sample = s.source.sample(secs as f32);
+        s.last_sample_at = Some(t);
+        if let Some(pid) = s.selected_pid
+            && s.sample.process(pid).is_none()
+        {
+            s.selected_pid = s.sample.processes.first().map(|p| p.pid);
+        }
+        if let Some(name) = s.selected_iface.clone() {
+            if s.sample.iface(&name).is_none() {
+                s.selected_iface = s.sample.interfaces.first().map(|i| i.name.clone());
+            }
+        } else if s.selected_iface.is_none() {
             s.selected_iface = s.sample.interfaces.first().map(|i| i.name.clone());
         }
-    } else if s.selected_iface.is_none() {
-        s.selected_iface = s.sample.interfaces.first().map(|i| i.name.clone());
-    }
-    if let Some(id) = s.selected_startup.clone() {
-        if s.sample.startup(&id).is_none() {
+        if let Some(id) = s.selected_startup.clone() {
+            if s.sample.startup(&id).is_none() {
+                s.selected_startup = s.sample.startup_apps.first().map(|a| a.id.clone());
+            }
+        } else if s.selected_startup.is_none() {
             s.selected_startup = s.sample.startup_apps.first().map(|a| a.id.clone());
         }
-    } else if s.selected_startup.is_none() {
-        s.selected_startup = s.sample.startup_apps.first().map(|a| a.id.clone());
-    }
-    if let Some(name) = s.selected_service.clone() {
-        if s.sample.service(&name).is_none() {
+        if let Some(name) = s.selected_service.clone() {
+            if s.sample.service(&name).is_none() {
+                s.selected_service = s.sample.services.first().map(|svc| svc.name.clone());
+            }
+        } else if s.selected_service.is_none() {
             s.selected_service = s.sample.services.first().map(|svc| svc.name.clone());
         }
-    } else if s.selected_service.is_none() {
-        s.selected_service = s.sample.services.first().map(|svc| svc.name.clone());
+        changed = true;
     }
-    true
+    let wake_secs = if s.paused {
+        secs
+    } else if let Some(at) = s.last_sample_at {
+        let remaining = secs - (t - at);
+        if remaining > 0.0 { remaining } else { secs }
+    } else {
+        secs
+    };
+    tx.wake_after_key(SAMPLE_WAKE, Duration::from_secs_f64(wake_secs));
+    changed
 }
 
 /// What the desktop binary should do with argv.
@@ -1809,6 +1830,32 @@ mod tests {
         let mut tx = Tx::default();
         assert!(!poll(&mut rt.state, 1.0, &mut tx));
         assert_eq!(rt.state.sample.cpu, before);
+    }
+
+    #[test]
+    fn poll_inside_the_sample_interval_does_not_resample() {
+        let mut rt = runtime();
+        let mut tx = Tx::default();
+        assert!(poll(&mut rt.state, 1.0, &mut tx));
+        let cpu = rt.state.sample.cpu;
+        assert!(!poll(&mut rt.state, 1.4, &mut tx));
+        assert_eq!(rt.state.sample.cpu, cpu);
+        assert!(poll(&mut rt.state, 2.0, &mut tx));
+        assert_ne!(rt.state.sample.cpu, cpu);
+    }
+
+    #[test]
+    fn poll_dismisses_a_toast_without_resampling() {
+        let mut rt = runtime();
+        let mut tx = Tx::default();
+        rt.state.service_toast =
+            Some(ServiceToast { title: "Started Fax".into(), description: "Service is now Running.".into(), is_error: false, until: None });
+        assert!(poll(&mut rt.state, 1.0, &mut tx));
+        let cpu = rt.state.sample.cpu;
+        rt.state.service_toast.as_mut().expect("toast").until = Some(1.5);
+        assert!(poll(&mut rt.state, 1.5, &mut tx));
+        assert!(rt.state.service_toast.is_none());
+        assert_eq!(rt.state.sample.cpu, cpu);
     }
 
     #[test]

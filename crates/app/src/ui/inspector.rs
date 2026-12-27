@@ -2,7 +2,7 @@
 
 use rune::{El, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
-use telemetry::{ProcessPriority, format_bytes, format_pct, format_rate};
+use telemetry::{ProcessPriority, format_bytes, format_pct, format_rate, query_process_priority};
 
 use crate::State;
 use crate::ui::provenance::provenance_badge;
@@ -72,6 +72,9 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
             .child(text("Process ended").font(FONT_UI).color(k.c.text_muted));
     };
 
+    // Mock rows keep a stored class. Live samples leave `priority` empty so the
+    // sampler does not OpenProcess every PID; query only the inspected process.
+    let priority = proc.priority.or_else(|| query_process_priority(proc.pid));
     let cmd = proc.cmd.clone();
     let copy = Button::new("Copy Command")
         .variant(ButtonVariant::Outline)
@@ -154,7 +157,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .child(meta_row(k, "Parent PID", format!("{}", proc.parent_pid)))
                 .child(meta_row(k, "Threads", format!("{}", proc.threads)))
                 .child(meta_row(k, "FDs", proc.fds.map(|n| n.to_string()).unwrap_or_else(|| "—".into())))
-                .child(meta_row(k, "Priority", proc.priority.map(|p| p.as_str().to_string()).unwrap_or_else(|| "—".into()))),
+                .child(meta_row(k, "Priority", priority.map(|p| p.as_str().to_string()).unwrap_or_else(|| "—".into()))),
         )
         .child(
             col()
@@ -165,16 +168,16 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                     row()
                         .w_full()
                         .gap(4.0)
-                        .child(priority_button(k, "Idle", "priority-idle", ProcessPriority::Idle, proc.priority))
-                        .child(priority_button(k, "Below", "priority-below", ProcessPriority::BelowNormal, proc.priority))
-                        .child(priority_button(k, "Normal", "priority-normal", ProcessPriority::Normal, proc.priority)),
+                        .child(priority_button(k, "Idle", "priority-idle", ProcessPriority::Idle, priority))
+                        .child(priority_button(k, "Below", "priority-below", ProcessPriority::BelowNormal, priority))
+                        .child(priority_button(k, "Normal", "priority-normal", ProcessPriority::Normal, priority)),
                 )
                 .child(
                     row()
                         .w_full()
                         .gap(4.0)
-                        .child(priority_button(k, "Above", "priority-above", ProcessPriority::AboveNormal, proc.priority))
-                        .child(priority_button(k, "High", "priority-high", ProcessPriority::High, proc.priority)),
+                        .child(priority_button(k, "Above", "priority-above", ProcessPriority::AboveNormal, priority))
+                        .child(priority_button(k, "High", "priority-high", ProcessPriority::High, priority)),
                 ),
         );
 

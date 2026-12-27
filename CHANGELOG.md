@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Live sampling runs on the Settings interval instead of every input, hover, or spring frame. One sample builds the process list once, queries priority only for the inspected process, and enumerates sockets once.
+- The Windows desktop binary is a GUI subsystem app, so Start, the installer, and Task Manager launch no longer flash a console.
+
 ## [0.1.6] - 2026-12-27
 
 ### Added
