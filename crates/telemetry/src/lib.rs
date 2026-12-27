@@ -9,6 +9,7 @@
 mod priority;
 mod process_gpu;
 mod process_net;
+mod run_task;
 mod services;
 mod sockets;
 mod startup;
@@ -16,13 +17,15 @@ mod sysinfo_source;
 mod task_manager;
 
 pub use priority::{ProcessPriority, query_process_priority, set_process_priority};
+pub use run_task::{RunCommand, parse_run_command, run_command_name, spawn_run_command};
 pub use services::{
     ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, collect_services, filter_services,
     map_scm_error_code, parse_service_description_config, restart_service, seed_services, set_service_enabled, set_service_start_type,
     start_service, stop_service, visible_services,
 };
 pub use sockets::{
-    SocketRow, SocketSortColumn, attach_socket_process_names, collect_sockets, filter_sockets, seed_sockets, visible_sockets,
+    SocketRow, SocketSortColumn, attach_socket_process_names, capped_visible_sockets, collect_sockets, filter_sockets, seed_sockets,
+    visible_sockets,
 };
 pub use startup::{
     StartupApp, StartupFilter, StartupImpact, StartupMeasure, StartupSortColumn, apply_startup_impact, classify_startup_impact,
@@ -111,6 +114,9 @@ pub fn vram_commit_pct(used: u64, total: u64) -> f32 {
 
 /// Max process rows rendered after filter/sort (footer shows the uncapped total).
 pub const PROCESS_TABLE_CAP: usize = 200;
+
+/// Max socket rows rendered after filter/sort (footer shows the uncapped total).
+pub const SOCKET_TABLE_CAP: usize = 200;
 
 /// How a derived metric was obtained (badge copy for estimated / missing data).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -408,6 +414,10 @@ pub trait TelemetrySource {
     fn set_startup_enabled(&mut self, _id: &str, _enabled: bool) -> ServiceActionOutcome {
         ServiceActionOutcome::Unsupported
     }
+    /// Launch a user-typed command. Default is unsupported so older adapters keep compiling.
+    fn run_task(&mut self, _command: &str) -> ServiceActionOutcome {
+        ServiceActionOutcome::Unsupported
+    }
 }
 
 /// Runtime switch between mock and live backends.
@@ -538,6 +548,13 @@ impl TelemetrySource for LiveSource {
             Self::Sysinfo(s) => s.set_startup_enabled(id, enabled),
         }
     }
+
+    fn run_task(&mut self, command: &str) -> ServiceActionOutcome {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.run_task(command),
+            Self::Sysinfo(s) => s.run_task(command),
+        }
+    }
 }
 
 /// Seeded mock provider with gentle drift.
@@ -568,6 +585,10 @@ pub struct MockSource {
     priority_failure: Option<ServiceActionOutcome>,
     /// When set, the next startup toggle returns this and leaves the row alone.
     startup_failure: Option<ServiceActionOutcome>,
+    /// When set, the next Run new task returns this and does not add a row.
+    run_task_failure: Option<ServiceActionOutcome>,
+    /// Next synthetic pid for a successful Mock `run_task`.
+    next_run_pid: u32,
     /// Service name waiting for the next poll to finish a restart.
     pending_restart: Option<String>,
 }
@@ -600,6 +621,8 @@ impl MockSource {
             start_type_failure: None,
             priority_failure: None,
             startup_failure: None,
+            run_task_failure: None,
+            next_run_pid: 90_000,
             pending_restart: None,
             end_failures: Vec::new(),
         };
@@ -621,6 +644,11 @@ impl MockSource {
     /// The next `set_process_priority` returns `outcome` and leaves the row alone.
     pub fn fail_priority(&mut self, outcome: ServiceActionOutcome) {
         self.priority_failure = Some(outcome);
+    }
+
+    /// The next `run_task` returns `outcome` and does not add a row.
+    pub fn fail_run_task(&mut self, outcome: ServiceActionOutcome) {
+        self.run_task_failure = Some(outcome);
     }
 
     /// Next `end_task` / `end_tasks` for `pid` returns `outcome` and keeps the row.
@@ -859,6 +887,38 @@ impl TelemetrySource for MockSource {
             return ServiceActionOutcome::ElevationRequired;
         }
         app.enabled = enabled;
+        ServiceActionOutcome::Ok
+    }
+
+    fn run_task(&mut self, command: &str) -> ServiceActionOutcome {
+        if let Some(outcome) = self.run_task_failure.take() {
+            return outcome;
+        }
+        let parsed = match crate::parse_run_command(command) {
+            Ok(parsed) => parsed,
+            Err(_) => return ServiceActionOutcome::Failed,
+        };
+        let pid = self.next_run_pid;
+        self.next_run_pid = self.next_run_pid.saturating_add(1);
+        let name = crate::run_command_name(&parsed.program);
+        self.processes.push(ProcessRow {
+            pid,
+            name: name.clone(),
+            user: "dev".into(),
+            class: ProcessClass::App,
+            cpu: 0.1,
+            ram_bytes: 8_000_000,
+            gpu: 0.0,
+            network_bps: 0,
+            disk_bps: 0,
+            cmd: command.trim().to_string(),
+            cwd: "/".into(),
+            exe: parsed.program,
+            parent_pid: 0,
+            threads: 1,
+            fds: None,
+            priority: None,
+        });
         ServiceActionOutcome::Ok
     }
 }
@@ -1726,6 +1786,22 @@ mod tests {
         assert_eq!(shown.len(), PROCESS_TABLE_CAP);
         assert_eq!(shown[0].pid, 10_000);
         assert_eq!(shown.last().map(|p| p.pid), Some(10_000 + PROCESS_TABLE_CAP as u32 - 1));
+    }
+
+    #[test]
+    fn mock_run_task_adds_a_row_without_spawning() {
+        let mut src = MockSource::new();
+        let before = src.peek().processes.len();
+        assert_eq!(src.run_task("notepad.exe readme.txt"), ServiceActionOutcome::Ok);
+        let sample = src.peek();
+        assert_eq!(sample.processes.len(), before + 1);
+        let row = sample.processes.iter().find(|p| p.pid == 90_000).expect("synthetic run-task row");
+        assert_eq!(row.name, "notepad");
+        assert_eq!(row.cmd, "notepad.exe readme.txt");
+        src.fail_run_task(ServiceActionOutcome::Failed);
+        assert_eq!(src.run_task("calc.exe"), ServiceActionOutcome::Failed);
+        assert!(src.peek().process(90_001).is_none());
+        assert_eq!(src.run_task("   "), ServiceActionOutcome::Failed);
     }
 
     #[test]

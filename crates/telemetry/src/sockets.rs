@@ -8,7 +8,7 @@ use netstat2::{AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, get_socket
 use crate::ProcessRow;
 
 /// One TCP/UDP socket shown on the Network section table.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SocketRow {
     pub pid: u32,
     pub process_name: String,
@@ -139,6 +139,21 @@ pub fn filter_sockets<'a>(sockets: &'a [SocketRow], query: &str) -> Vec<&'a Sock
         .collect()
 }
 
+/// Filter + sort, then keep at most [`crate::SOCKET_TABLE_CAP`] rows.
+///
+/// Returns `(shown_rows, total_after_filter)` so the UI can render a "Showing N of M" footer.
+pub fn capped_visible_sockets<'a>(
+    sockets: &'a [SocketRow],
+    query: &str,
+    sort: SocketSortColumn,
+    dir: crate::SortDir,
+) -> (Vec<&'a SocketRow>, usize) {
+    let all = visible_sockets(sockets, query, sort, dir);
+    let total = all.len();
+    let shown = if total > crate::SOCKET_TABLE_CAP { all.into_iter().take(crate::SOCKET_TABLE_CAP).collect() } else { all };
+    (shown, total)
+}
+
 /// Filter + sort for the Network socket table. Pure; does not mutate `sockets`.
 pub fn visible_sockets<'a>(sockets: &'a [SocketRow], query: &str, sort: SocketSortColumn, dir: crate::SortDir) -> Vec<&'a SocketRow> {
     let mut out = filter_sockets(sockets, query);
@@ -216,6 +231,47 @@ mod tests {
         assert!(!sorted.is_empty());
         assert!(sorted.iter().all(|s| s.protocol == "TCP"));
         assert!(sorted.windows(2).all(|w| w[0].pid <= w[1].pid));
+    }
+
+    #[test]
+    fn capped_visible_sockets_under_exact_and_over_cap() {
+        let seed = seed_sockets();
+        let (shown, total) = capped_visible_sockets(&seed, "", SocketSortColumn::Pid, crate::SortDir::Asc);
+        assert_eq!(total, seed.len());
+        assert_eq!(shown.len(), seed.len());
+        assert!(total < crate::SOCKET_TABLE_CAP);
+
+        let mut many = Vec::with_capacity(crate::SOCKET_TABLE_CAP);
+        for i in 0..crate::SOCKET_TABLE_CAP {
+            many.push(SocketRow {
+                pid: 10_000 + i as u32,
+                process_name: format!("sock-{i}"),
+                protocol: "TCP",
+                local_addr: format!("127.0.0.1:{}", 10_000 + i),
+                remote_addr: "127.0.0.1:443".into(),
+                state: "ESTABLISHED".into(),
+            });
+        }
+        let (shown, total) = capped_visible_sockets(&many, "", SocketSortColumn::Pid, crate::SortDir::Asc);
+        assert_eq!(total, crate::SOCKET_TABLE_CAP);
+        assert_eq!(shown.len(), crate::SOCKET_TABLE_CAP);
+
+        let mut over = many;
+        for i in 0..25 {
+            over.push(SocketRow {
+                pid: 20_000 + i as u32,
+                process_name: format!("extra-{i}"),
+                protocol: "TCP",
+                local_addr: format!("127.0.0.1:{}", 20_000 + i),
+                remote_addr: "127.0.0.1:443".into(),
+                state: "ESTABLISHED".into(),
+            });
+        }
+        let (shown, total) = capped_visible_sockets(&over, "", SocketSortColumn::Pid, crate::SortDir::Asc);
+        assert_eq!(total, crate::SOCKET_TABLE_CAP + 25);
+        assert_eq!(shown.len(), crate::SOCKET_TABLE_CAP);
+        assert_eq!(shown[0].pid, 10_000);
+        assert_eq!(shown.last().map(|s| s.pid), Some(10_000 + crate::SOCKET_TABLE_CAP as u32 - 1));
     }
 
     #[test]

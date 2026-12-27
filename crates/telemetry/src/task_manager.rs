@@ -48,6 +48,7 @@ pub fn restore_action(current: Option<&str>, exe_path: &str) -> RestoreAction {
 }
 
 /// Native and WOW64 Debugger slots. Tests use an in-memory map so HKLM is never written.
+#[cfg(any(windows, test))]
 pub trait IfeoStore {
     fn read_debugger(&self, wow: bool) -> Result<Option<String>, ServiceActionOutcome>;
     fn write_debugger(&mut self, wow: bool, debugger: &str) -> Result<(), ServiceActionOutcome>;
@@ -101,6 +102,7 @@ pub fn task_manager_replaced_by(exe_path: &str) -> bool {
     }
 }
 
+#[cfg(any(windows, test))]
 pub fn replace_with_store(store: &mut impl IfeoStore, exe_path: &str, wow: bool) -> ServiceActionOutcome {
     let debugger = debugger_command(exe_path);
     if let Err(outcome) = store.write_debugger(false, &debugger) {
@@ -112,6 +114,7 @@ pub fn replace_with_store(store: &mut impl IfeoStore, exe_path: &str, wow: bool)
     ServiceActionOutcome::Ok
 }
 
+#[cfg(any(windows, test))]
 pub fn restore_with_store(store: &mut impl IfeoStore, exe_path: &str, wow: bool) -> ServiceActionOutcome {
     if let Err(outcome) = restore_view(store, exe_path, false) {
         return outcome;
@@ -122,12 +125,14 @@ pub fn restore_with_store(store: &mut impl IfeoStore, exe_path: &str, wow: bool)
     ServiceActionOutcome::Ok
 }
 
+#[cfg(any(windows, test))]
 pub fn replaced_by_store(store: &impl IfeoStore, exe_path: &str, wow: bool) -> bool {
     let native = store.read_debugger(false).ok().flatten().is_some_and(|debugger| debugger_targets_rektor(&debugger, exe_path));
     let wow_hit = wow && store.read_debugger(true).ok().flatten().is_some_and(|debugger| debugger_targets_rektor(&debugger, exe_path));
     native || wow_hit
 }
 
+#[cfg(any(windows, test))]
 fn restore_view(store: &mut impl IfeoStore, exe_path: &str, wow: bool) -> Result<(), ServiceActionOutcome> {
     let current = store.read_debugger(wow)?;
     match restore_action(current.as_deref(), exe_path) {

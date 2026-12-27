@@ -109,11 +109,23 @@ fn search_field(
     label: &str,
     on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static,
 ) -> El {
+    search_field_width(edit, k, key, placeholder, label, 280.0, on_edit)
+}
+
+fn search_field_width(
+    edit: &TextEdit,
+    k: &Kit,
+    key: &'static str,
+    placeholder: &str,
+    label: &str,
+    width: f32,
+    on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static,
+) -> El {
     TextInput::new(edit)
         .placeholder(placeholder)
         .label(label)
         .leading_icon(k.glyph.search)
-        .width(Some(280.0))
+        .width(Some(width))
         .height(32.0)
         .on_edit(on_edit)
         .build(k)
@@ -132,10 +144,15 @@ fn toolbar_shell(k: &Kit) -> El {
 }
 
 pub fn processes_toolbar(s: &State, k: &Kit) -> El {
-    let search =
-        search_field(&s.process_query, k, "search-processes", "Filter by name, PID, or cmd", "Search processes", |s: &mut State| {
-            &mut s.process_query
-        });
+    let search = search_field_width(
+        &s.process_query,
+        k,
+        "search-processes",
+        "Filter by name, PID, or cmd",
+        "Search processes",
+        200.0,
+        |s: &mut State| &mut s.process_query,
+    );
 
     let chips = row()
         .key("filter-chips")
@@ -185,7 +202,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .help(if s.inspector_open { "Hide the process inspector" } else { "Show the process inspector" })
         .help_keys(["Enter"]);
 
-    let copy = Button::new("Copy TSV")
+    let copy = Button::new("Copy")
         .variant(ButtonVariant::Ghost)
         .on_press(|s: &mut State, tx: &mut Tx| {
             let rows = s.visible_process_rows();
@@ -194,6 +211,16 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .build(k)
         .key("copy-processes-tsv")
         .help("Copy visible process rows as TSV");
+
+    let run = Button::new("Run")
+        .variant(ButtonVariant::Ghost)
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            s.request_run_task();
+            tx.focus("run-task-command", true);
+        })
+        .build(k)
+        .key("run-new-task")
+        .help("Run a new task");
 
     let end = Button::new("End Task")
         .variant(ButtonVariant::Danger)
@@ -210,6 +237,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .center_y()
         .child(sampling_badges(s, k))
         .child(pause_button(s, k))
+        .child(run)
         .child(copy)
         .child(inspector_toggle)
         .child(end);

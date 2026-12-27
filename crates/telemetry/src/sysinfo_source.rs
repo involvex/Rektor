@@ -469,6 +469,10 @@ impl TelemetrySource for SysinfoSource {
         }
         outcome
     }
+
+    fn run_task(&mut self, command: &str) -> ServiceActionOutcome {
+        crate::spawn_run_command(command)
+    }
 }
 
 fn read_gpu(gpus: &Gpus) -> GpuSnapshot {

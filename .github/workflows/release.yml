@@ -53,7 +53,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build desktop release binary
-        run: cargo build --release -p desktop --bin rektor
+        run: cargo build --release -p rektor --bin rektor
 
       - name: Stage portable release asset
         shell: bash

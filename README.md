@@ -4,9 +4,9 @@ System process and telemetry monitor built with [Rune](https://github.com/anomal
 
 ## Features
 
-- Processes: filter, sort, list or tree, a capped virtualized table, and End Task / End tree. A refused kill stays in the list and shows a toast.
+- Processes: filter, sort, list or tree, a capped virtualized table, Run, and End Task / End tree. A refused kill stays in the list and shows a toast.
 - Performance: CPU, memory, disk, and network. CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent. The per-core grid shows every logical CPU.
-- Network: host throughput and a filterable socket table.
+- Network: host throughput and a filterable, capped, virtualized socket table.
 - Inspector: command, executable path, open file location, and priority (Idle through High).
 - Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only) and Services (start, stop, restart, and Manual / Automatic / Disabled).
 - Settings: sample interval, pause, and always on top.
@@ -46,24 +46,24 @@ Bump every crate version from the workspace root (PowerShell on Windows, bash el
 The installer copies Rektor to Program Files, adds a Start Menu shortcut, and by default registers Rektor as the Task Manager (Ctrl+Shift+Esc / `taskmgr.exe`) through Image File Execution Options. It does not replace `C:\Windows\System32\taskmgr.exe`. **Restore Windows Task Manager** in the Start Menu, `rektor.exe --restore-task-manager`, and uninstall all remove that registration when it still points at this install. Setup and restore need elevation.
 
 ```powershell
-.\scripts\bump-version.ps1 0.1.5
+.\scripts\bump-version.ps1 0.1.6
 ```
 
 ```sh
-./scripts/bump-version.sh 0.1.5
+./scripts/bump-version.sh 0.1.6
 git add Cargo.toml crates/*/Cargo.toml CHANGELOG.md
-git commit -m "chore: release 0.1.5"
-git tag v0.1.5
-git push origin HEAD v0.1.5
+git commit -m "chore: release 0.1.6"
+git tag v0.1.6
+git push origin HEAD v0.1.6
 ```
 
-The current cut is [v0.1.5](https://github.com/involvex/Rektor/releases/tag/v0.1.5), with `rektor-windows-x64.exe` attached. Tagging remains a separate step from the version bump.
+This tree is prepared for v0.1.6. The last published release is [v0.1.5](https://github.com/involvex/Rektor/releases/tag/v0.1.5). Tagging remains a separate step from the version bump; the Release workflow then attaches `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`.
 
 Local installer build (Inno Setup 6 `iscc` on PATH, after a release binary exists). `iscc` reads `%CARGO_TARGET_DIR%\release\rektor.exe` when that variable is set, otherwise `target\release\rektor.exe`:
 
 ```powershell
-cargo build --release -p desktop --bin rektor
-iscc /DMyAppVersion=0.1.5 installers\rektor.iss
+cargo build --release -p rektor --bin rektor
+iscc /DMyAppVersion=0.1.6 installers\rektor.iss
 ```
 
 ## Layout

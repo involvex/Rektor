@@ -1,7 +1,7 @@
 //! Hot-patchable shell. Prefer editing function bodies under `rune dev`.
 
 use rune::{Cx, El, Spring, TextStyle, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, Kit, Toast, ToastRegion, WindowTitlebar, root};
+use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextInput, Toast, ToastRegion, WindowTitlebar, root};
 
 use crate::State;
 use crate::ui::{
@@ -158,6 +158,36 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fit()
         .on_close(|s: &mut State| s.cancel_end_task())
         .footer(footer)
+        .build(k, &mut layer);
+
+    let run_ready = s.run_task_ready();
+    let run_footer = row()
+        .gap(8.0)
+        .child(
+            Button::new("Cancel")
+                .variant(ButtonVariant::Ghost)
+                .on_press(|s: &mut State| s.cancel_run_task())
+                .build(k)
+                .key("run-task-cancel"),
+        )
+        .child(Button::new("Run").disabled(!run_ready).on_press(|s: &mut State| s.confirm_run_task()).build(k).key("run-task-confirm"));
+    Dialog::new("run-task-dialog", "Run new task")
+        .description("Type a program name or path. Arguments after the first token are passed through.")
+        .open(s.run_task_open)
+        .fit()
+        .body_padded(true)
+        .on_close(|s: &mut State| s.cancel_run_task())
+        .child(
+            TextInput::new(&s.run_task_command)
+                .placeholder(if cfg!(windows) { "notepad.exe" } else { "/bin/true" })
+                .label("Command")
+                .width(Some(360.0))
+                .height(32.0)
+                .on_edit(|s: &mut State| &mut s.run_task_command)
+                .build(k)
+                .key("run-task-command"),
+        )
+        .footer(run_footer)
         .build(k, &mut layer);
 
     if let Some(toast) = s.service_toast.as_ref() {
