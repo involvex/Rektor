@@ -136,6 +136,10 @@ pub struct State {
     pub selected_pid: Option<u32>,
     /// When true, the End Task confirm dialog is open.
     pub end_task_confirm: bool,
+    /// When true, the Run new task dialog is open.
+    pub run_task_open: bool,
+    /// Command line typed in the Run new task dialog.
+    pub run_task_command: TextEdit,
     pub paused: bool,
     /// Keep the desktop window above others (`WindowHandle::set_always_on_top`).
     pub always_on_top: bool,
@@ -193,6 +197,8 @@ impl State {
             sort_dir: SortDir::Desc,
             selected_pid,
             end_task_confirm: false,
+            run_task_open: false,
+            run_task_command: TextEdit::default(),
             paused: false,
             always_on_top: false,
             sample_secs: 1.0,
@@ -342,6 +348,49 @@ impl State {
 
     pub fn cancel_end_task(&mut self) {
         self.end_task_confirm = false;
+    }
+
+    pub fn request_run_task(&mut self) {
+        if self.end_task_confirm {
+            return;
+        }
+        self.run_task_open = true;
+    }
+
+    pub fn cancel_run_task(&mut self) {
+        self.run_task_open = false;
+    }
+
+    /// True when the Run new task field has a non-empty command.
+    pub fn run_task_ready(&self) -> bool {
+        !self.run_task_command.text.trim().is_empty()
+    }
+
+    /// Spawn the typed command. Mock adds a synthetic row; live hosts spawn and
+    /// leave the process list to the next sample. Empty input is a no-op.
+    pub fn confirm_run_task(&mut self) {
+        if !self.run_task_ready() {
+            return;
+        }
+        let command = self.run_task_command.text.trim().to_string();
+        let before: Vec<u32> = self.sample.processes.iter().map(|p| p.pid).collect();
+        let outcome = self.source.run_task(&command);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+            if let Some(pid) = self.sample.processes.iter().map(|p| p.pid).find(|pid| !before.contains(pid)) {
+                self.selected_pid = Some(pid);
+            }
+            self.run_task_command.clear();
+            self.run_task_open = false;
+            self.service_toast = Some(ServiceToast {
+                title: format!("Started {command}"),
+                description: "The command was launched.".into(),
+                is_error: false,
+                until: None,
+            });
+            return;
+        }
+        self.service_toast = Some(run_task_toast(&command, outcome));
     }
 
     /// Ends the selected process and selects the next visible table row (or the previous when
@@ -576,8 +625,8 @@ impl State {
 /// - Enter — open the process inspector on Processes (skipped while typing)
 /// - Delete — open End Task confirm on Processes (skipped while typing)
 ///
-/// While the End Task dialog is open, Escape closes it and the other shortcuts
-/// above are swallowed so the confirm stays put.
+/// While a confirm or Run new task dialog is open, Escape closes it and the other
+/// shortcuts above are swallowed so the dialog stays put.
 fn dialog_owns_shortcut(ev: &KeyEvent) -> bool {
     if ev.is_command('k') {
         return true;
@@ -599,6 +648,23 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return dialog_owns_shortcut(ev);
     }
 
+    if s.run_task_open {
+        if matches!(ev.key, Key::Escape) {
+            s.cancel_run_task();
+            return true;
+        }
+        if matches!(ev.key, Key::Enter) {
+            s.confirm_run_task();
+            return true;
+        }
+        // Typing belongs in the command field, including `/` and Space.
+        if ev.is_command('k') {
+            return true;
+        }
+        return matches!(ev.key, Key::Delete | Key::Up | Key::Down)
+            || matches!(&ev.key, Key::Text(t) if matches!(t.as_str(), "1" | "2" | "3" | "4" | "5" | "6" | "7"));
+    }
+
     if ev.is_command('k') {
         focus_search(s, tx);
         return true;
@@ -608,6 +674,10 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => {
             if s.end_task_confirm {
                 s.cancel_end_task();
+                return true;
+            }
+            if s.run_task_open {
+                s.cancel_run_task();
                 return true;
             }
             if !s.current_query_text().is_empty() {
@@ -666,6 +736,35 @@ fn focus_search(s: &mut State, tx: &mut Tx) {
         s.section = 0;
     }
     tx.focus(search_key(s.section), true);
+}
+
+fn run_task_toast(command: &str, outcome: ServiceActionOutcome) -> ServiceToast {
+    match outcome {
+        ServiceActionOutcome::Ok => ServiceToast {
+            title: format!("Started {command}"),
+            description: "The command was launched.".into(),
+            is_error: false,
+            until: None,
+        },
+        ServiceActionOutcome::ElevationRequired => ServiceToast {
+            title: "Needs elevation".into(),
+            description: format!("Could not run {command}. Re-run Rektor as Administrator."),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Unsupported => ServiceToast {
+            title: "Could not run task".into(),
+            description: "This host cannot launch a new task.".into(),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Pending | ServiceActionOutcome::Failed => ServiceToast {
+            title: format!("Could not run {command}"),
+            description: "The command did not start. Check the name and try again.".into(),
+            is_error: true,
+            until: None,
+        },
+    }
 }
 
 fn end_task_toast(name: &str, outcome: EndTaskOutcome) -> ServiceToast {
@@ -921,7 +1020,9 @@ mod tests {
 
     use super::*;
     use rune::{App, ElementInfo, Env, Key, KeyEvent, Mods, Runtime};
-    use telemetry::{EndTaskOutcome, LiveSource, PROCESS_TABLE_CAP, ProcessClass, ProcessRow, ProcessView, SysinfoInitError};
+    use telemetry::{
+        EndTaskOutcome, LiveSource, PROCESS_TABLE_CAP, ProcessClass, ProcessRow, ProcessView, SOCKET_TABLE_CAP, SocketRow, SysinfoInitError,
+    };
 
     fn runtime() -> Runtime<State> {
         // Same keymap as desktop (`App::on_key_capture` before focused fields). `State::default`
@@ -1029,6 +1130,8 @@ mod tests {
         assert!(rt.state.end_task_confirm);
         assert!(rt.state.sample.process(48210).is_some());
         assert!(rt.find("end-task-confirm").is_some());
+        let (end_x, _) = rt.find("end-task").expect("end-task stays mounted");
+        assert!(end_x < 1260.0, "End Task x={end_x} clipped past a 1267-wide window");
     }
 
     #[test]
@@ -1298,6 +1401,61 @@ mod tests {
         press(&mut rt, Key::Delete);
         assert!(rt.state.end_task_confirm);
         assert!(rt.find("end-task-confirm").is_some());
+    }
+
+    #[test]
+    fn run_new_task_dialog_adds_mock_row() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("run-new-task").is_some());
+        let (x, y) = rt.find("run-new-task").expect("run-new-task");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.run_task_open);
+        assert!(rt.find("run-task-confirm").is_some());
+        assert!(rt.find("run-task-command").is_some());
+
+        let (x, y) = rt.find("run-task-confirm").expect("run-task-confirm");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.run_task_open, "empty command stays in the dialog");
+
+        press(&mut rt, Key::Text("/".into()));
+        assert!(rt.state.run_task_open, "slash types into the command field instead of focusing search");
+        assert_eq!(rt.state.section, SECTION_PROCESSES);
+        rt.state.run_task_command.replace_text("/bin/true");
+        rt.frame(0.0);
+        press(&mut rt, Key::Enter);
+        assert!(!rt.state.run_task_open);
+        assert!(rt.state.sample.processes.iter().any(|p| p.cmd == "/bin/true"));
+        assert_eq!(rt.state.selected_pid, Some(90_000));
+
+        rt.state.request_run_task();
+        rt.frame(0.0);
+        press(&mut rt, Key::Text("2".into()));
+        assert!(rt.state.run_task_open, "a section digit does not dismiss Run new task");
+        press(&mut rt, Key::Escape);
+        assert!(!rt.state.run_task_open);
+    }
+
+    #[test]
+    fn run_new_task_failure_keeps_dialog_and_toasts() {
+        let mut rt = runtime();
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => src.fail_run_task(telemetry::ServiceActionOutcome::Failed),
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless uses Mock"),
+        }
+        rt.state.request_run_task();
+        rt.state.run_task_command.replace_text("missing-bin");
+        rt.frame(0.0);
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.run_task_open);
+        assert!(rt.state.sample.processes.iter().all(|p| p.cmd != "missing-bin"));
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("service-toast").is_some());
     }
 
     #[test]
@@ -1751,6 +1909,68 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("socket-UDP-3236-0.0.0.0:3702-—").is_some());
         assert!(rt.find("socket-UDP-3236-0.0.0.0:3702-—#1").is_some());
+    }
+
+    #[test]
+    fn socket_table_virtualizes_long_lists() {
+        let mut rt = App::new(desktop_spec())
+            .init(State::default)
+            .on_key_capture(on_key_capture)
+            .headless_runtime((900.0, 720.0), Env::new(true, 2.0));
+        rt.poll = None;
+        rt.state.section = 3;
+        rt.state.socket_sort = SocketSortColumn::Pid;
+        rt.state.socket_sort_dir = SortDir::Asc;
+        rt.state.selected_pid = Some(30_000);
+        rt.state.sample.sockets = (0..180)
+            .map(|i| SocketRow {
+                pid: 30_000 + i,
+                process_name: format!("sock-{i}"),
+                protocol: "TCP",
+                local_addr: format!("127.0.0.1:{}", 30_000 + i),
+                remote_addr: "127.0.0.1:443".into(),
+                state: "ESTABLISHED".into(),
+            })
+            .collect();
+        rt.frame(0.0);
+
+        let mounted = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                e.key.as_deref().is_some_and(|k| {
+                    k.starts_with("socket-")
+                        && !k.starts_with("socket-sort-")
+                        && !matches!(k, "socket-header" | "socket-scroll" | "socket-list" | "socket-empty" | "socket-cap-footer")
+                })
+            })
+            .count();
+        assert!(mounted < 180, "expected a virtual window, mounted {mounted}");
+        assert!(rt.find("socket-TCP-30000-127.0.0.1:30000-127.0.0.1:443").is_some(), "selected first row should stay mounted");
+        assert!(rt.find("socket-TCP-30179-127.0.0.1:30179-127.0.0.1:443").is_none(), "last row should stay offscreen");
+        assert!(rt.find("socket-cap-footer").is_none());
+    }
+
+    #[test]
+    fn socket_table_caps_and_shows_footer() {
+        let mut rt = runtime();
+        rt.state.section = 3;
+        rt.state.socket_sort = SocketSortColumn::Pid;
+        rt.state.socket_sort_dir = SortDir::Asc;
+        rt.state.sample.sockets = (0..SOCKET_TABLE_CAP + 5)
+            .map(|i| SocketRow {
+                pid: 40_000 + i as u32,
+                process_name: format!("cap-{i}"),
+                protocol: "TCP",
+                local_addr: format!("10.0.0.1:{}", 40_000 + i),
+                remote_addr: "10.0.0.2:443".into(),
+                state: "ESTABLISHED".into(),
+            })
+            .collect();
+        rt.frame(0.0);
+        assert!(rt.find("socket-cap-footer").is_some());
+        let past_cap = format!("socket-TCP-{}-10.0.0.1:{}-10.0.0.2:443", 40_000 + SOCKET_TABLE_CAP, 40_000 + SOCKET_TABLE_CAP);
+        assert!(rt.find(&past_cap).is_none(), "row past the cap must stay unmounted");
     }
 
     #[test]

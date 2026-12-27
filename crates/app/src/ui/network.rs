@@ -1,16 +1,20 @@
 //! Network workspace: interface cards, throughput chart, top talkers, sockets.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Color, El, GrowthSpec, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::Kit;
-use telemetry::{HISTORY_LEN, NetIface, SocketRow, SocketSortColumn, format_bytes, format_rate, history_ago_label, visible_sockets};
+use telemetry::{HISTORY_LEN, NetIface, SocketRow, SocketSortColumn, capped_visible_sockets, format_bytes, format_rate, history_ago_label};
 
 use crate::State;
 use crate::ui::provenance::provenance_footer;
 
 const RADIUS: f32 = 6.0;
 const ROW_H: f32 = 34.0;
+/// Fixed row + 1px hairline. Virtual rows use this as the height estimate.
+const ROW_STRIDE: f32 = ROW_H + 1.0;
 const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
 const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
 const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
@@ -146,26 +150,35 @@ fn socket_row(k: &Kit, sock: &SocketRow, selected: bool, key: String) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let pid = sock.pid;
     let name = if sock.process_name.is_empty() { "—".to_string() } else { sock.process_name.clone() };
-    col().key(key).w_full().role("row").label(name.clone()).help(format!("{name}, {pid}, {}", sock.local_addr)).child(
-        row()
-            .w_full()
-            .h(ROW_H)
-            .px(10.0)
-            .gap(8.0)
-            .center_y()
-            .fill(bg)
-            .on_press(move |s: &mut State| {
-                if pid != 0 {
-                    s.selected_pid = Some(pid);
-                }
-            })
-            .child(row().w(120.0).child(text(name).font(FONT_UI).color(k.c.text_base).truncate()))
-            .child(row().w(64.0).child(text(if pid == 0 { "—".into() } else { format!("{pid}") }).font(FONT_MONO).color(k.c.text_muted)))
-            .child(row().w(48.0).child(text(sock.protocol).font(FONT_MONO_SM).color(k.c.text_muted)))
-            .child(row().w(170.0).child(text(sock.local_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
-            .child(row().w(170.0).child(text(sock.remote_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
-            .child(el().grow(1.0).min_w(0.0).child(text(sock.state.clone()).font(FONT_MONO_SM).color(k.c.text_muted).truncate())),
-    )
+    col()
+        .key(key)
+        .w_full()
+        .role("row")
+        .label(name.clone())
+        .help(format!("{name}, {pid}, {}", sock.local_addr))
+        .child(
+            row()
+                .w_full()
+                .h(ROW_H)
+                .px(10.0)
+                .gap(8.0)
+                .center_y()
+                .fill(bg)
+                .on_press(move |s: &mut State| {
+                    if pid != 0 {
+                        s.selected_pid = Some(pid);
+                    }
+                })
+                .child(row().w(120.0).child(text(name).font(FONT_UI).color(k.c.text_base).truncate()))
+                .child(
+                    row().w(64.0).child(text(if pid == 0 { "—".into() } else { format!("{pid}") }).font(FONT_MONO).color(k.c.text_muted)),
+                )
+                .child(row().w(48.0).child(text(sock.protocol).font(FONT_MONO_SM).color(k.c.text_muted)))
+                .child(row().w(170.0).child(text(sock.local_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
+                .child(row().w(170.0).child(text(sock.remote_addr.clone()).font(FONT_MONO_SM).color(k.c.text_base).truncate()))
+                .child(el().grow(1.0).min_w(0.0).child(text(sock.state.clone()).font(FONT_MONO_SM).color(k.c.text_muted).truncate())),
+        )
+        .child(el().w_full().h(1.0).fill(k.c.border_muted))
 }
 
 pub fn network_workspace(s: &State, k: &Kit) -> El {
@@ -241,7 +254,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .radius(4.0)
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
-                .child(history_bars(&sample.network_history, mint, k.c.border_muted, 120.0))
+                .child(history_bars(&sample.network_history, mint, k.c.border_muted, 88.0))
                 .child(
                     row()
                         .w_full()
@@ -285,7 +298,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
     let talkers_panel = col()
         .key("net-talkers")
         .w_full()
-        .h(220.0)
+        .h(140.0)
         .min_w(0.0)
         .radius(RADIUS)
         .fill(k.c.bg_deep)
@@ -313,32 +326,69 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
             "net-provenance",
         ));
 
-    let sockets = visible_sockets(&sample.sockets, &s.socket_query.text, s.socket_sort, s.socket_sort_dir);
-    let mut socket_list = col().key("socket-list").w_full();
-    if sockets.is_empty() {
+    let (sockets, total) = capped_visible_sockets(&sample.sockets, &s.socket_query.text, s.socket_sort, s.socket_sort_dir);
+    let shown = sockets.len();
+    let keyed: Rc<Vec<(String, SocketRow)>> = {
+        let mut seen: HashMap<String, u32> = HashMap::new();
+        Rc::new(
+            sockets
+                .into_iter()
+                .map(|sock| {
+                    let identity = socket_identity(sock);
+                    let duplicate = seen.entry(identity.clone()).or_insert(0);
+                    let key = socket_row_key(&identity, *duplicate);
+                    *duplicate += 1;
+                    (key, sock.clone())
+                })
+                .collect(),
+        )
+    };
+    let key_at = Rc::clone(&keyed);
+    let row_at = Rc::clone(&keyed);
+    let kit = k.clone();
+    let selected_key = s.selected_pid.and_then(|pid| keyed.iter().find(|(_, sock)| sock.pid == pid).map(|(key, _)| key.clone()));
+
+    let socket_body = if shown == 0 {
         let empty =
             if sample.sockets.is_empty() { "No sockets (collection unavailable or empty)." } else { "No sockets match this filter." };
-        socket_list = socket_list
-            .child(row().key("socket-empty").w_full().h(48.0).px(12.0).center_y().child(text(empty).font(FONT_UI).color(k.c.text_muted)));
+        col()
+            .key("socket-list")
+            .w_full()
+            .child(row().key("socket-empty").w_full().h(48.0).px(12.0).center_y().child(text(empty).font(FONT_UI).color(k.c.text_muted)))
     } else {
-        let mut seen: HashMap<String, u32> = HashMap::new();
-        for sock in sockets {
-            let identity = socket_identity(sock);
-            let duplicate = seen.entry(identity.clone()).or_insert(0);
-            let key = socket_row_key(&identity, *duplicate);
-            *duplicate += 1;
-            socket_list = socket_list.child(socket_row(k, sock, s.selected_pid == Some(sock.pid), key));
-        }
-    }
+        // El::virtual_rows (same backend as the Processes table) mounts only the scroll window
+        // inside the SOCKET_TABLE_CAP list. Keys stay unique when two UDP sockets share a pid.
+        col()
+            .key("socket-list")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .growth(GrowthSpec::default())
+            .reveal_selected(true)
+            .virtual_selected_row(selected_key.as_deref())
+            .virtual_rows(
+                shown,
+                ROW_STRIDE,
+                move |_s: &State, i| Cow::Owned(key_at.get(i).map(|(key, _)| key.clone()).unwrap_or_else(|| format!("socket-missing-{i}"))),
+                move |s: &State, i| {
+                    let Some((key, sock)) = row_at.get(i) else {
+                        return el();
+                    };
+                    socket_row(&kit, sock, s.selected_pid == Some(sock.pid), key.clone())
+                },
+            )
+            .virtual_rows_version(keyed.as_slice())
+            .virtual_overscan(0.5, 0.25)
+    };
 
-    let sockets_panel = col()
+    let mut sockets_panel = col()
         .key("net-sockets")
         .role("table")
         .label("Sockets")
         .w_full()
         .grow(1.0)
         .min_w(0.0)
-        .min_h(0.0)
+        .min_h(160.0)
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
@@ -360,9 +410,22 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
             ),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(col().key("socket-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(socket_list));
+        .child(col().key("socket-scroll").w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll(ScrollSpec::default()).child(socket_body));
 
-    let mut page = col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
+    if total > shown {
+        sockets_panel = sockets_panel.child(el().w_full().h(1.0).fill(k.c.border_muted)).child(
+            row()
+                .key("socket-cap-footer")
+                .w_full()
+                .h(28.0)
+                .px(12.0)
+                .center_y()
+                .fill(k.c.layer_01)
+                .child(text(format!("Showing {shown} of {total}")).font(FONT_LABEL).color(k.c.text_muted)),
+        );
+    }
+
+    let mut page = col().key("content").grow(1.0).h_full().min_h(0.0).padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
     if s.sample.sockets_stale {
         page = page.child(super::provenance::stale_badge(k, "stale-sockets"));
     }

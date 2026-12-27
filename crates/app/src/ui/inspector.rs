@@ -1,6 +1,6 @@
 //! Right-hand process & command inspector.
 
-use rune::{El, Spring, TextStyle, Tx, col, el, row, spacer, text};
+use rune::{El, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 use telemetry::{ProcessPriority, format_bytes, format_pct, format_rate};
 
@@ -8,7 +8,7 @@ use crate::State;
 use crate::ui::provenance::provenance_badge;
 
 const RADIUS: f32 = 6.0;
-const INSPECTOR_W: f32 = 300.0;
+const INSPECTOR_W: f32 = 280.0;
 const SPRING: Spring = Spring::new(0.18, 0.0);
 
 const FONT_TITLE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
@@ -93,16 +93,10 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
         .build(k)
         .key("inspector-end-task");
 
-    col()
-        .key("inspector")
-        .w(INSPECTOR_W)
-        .h_full()
-        .padding(14.0)
+    let body = col()
+        .key("inspector-body")
+        .w_full()
         .gap(12.0)
-        .radius(RADIUS)
-        .fill(k.c.bg_deep)
-        .border(1.0, k.c.border_muted)
-        .motion(SPRING)
         .child(
             col()
                 .w_full()
@@ -163,17 +157,39 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .child(meta_row(k, "Priority", proc.priority.map(|p| p.as_str().to_string()).unwrap_or_else(|| "—".into()))),
         )
         .child(
-            row()
+            col()
                 .key("priority-controls")
                 .w_full()
                 .gap(4.0)
-                .child(priority_button(k, "Idle", "priority-idle", ProcessPriority::Idle, proc.priority))
-                .child(priority_button(k, "Below", "priority-below", ProcessPriority::BelowNormal, proc.priority))
-                .child(priority_button(k, "Normal", "priority-normal", ProcessPriority::Normal, proc.priority))
-                .child(priority_button(k, "Above", "priority-above", ProcessPriority::AboveNormal, proc.priority))
-                .child(priority_button(k, "High", "priority-high", ProcessPriority::High, proc.priority)),
-        )
-        .child(spacer())
+                .child(
+                    row()
+                        .w_full()
+                        .gap(4.0)
+                        .child(priority_button(k, "Idle", "priority-idle", ProcessPriority::Idle, proc.priority))
+                        .child(priority_button(k, "Below", "priority-below", ProcessPriority::BelowNormal, proc.priority))
+                        .child(priority_button(k, "Normal", "priority-normal", ProcessPriority::Normal, proc.priority)),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(4.0)
+                        .child(priority_button(k, "Above", "priority-above", ProcessPriority::AboveNormal, proc.priority))
+                        .child(priority_button(k, "High", "priority-high", ProcessPriority::High, proc.priority)),
+                ),
+        );
+
+    col()
+        .key("inspector")
+        .w(INSPECTOR_W)
+        .h_full()
+        .min_h(0.0)
+        .padding(14.0)
+        .gap(12.0)
+        .radius(RADIUS)
+        .fill(k.c.bg_deep)
+        .border(1.0, k.c.border_muted)
+        .motion(SPRING)
+        .child(col().key("inspector-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body))
         .child(open_location)
         .child(end)
 }
