@@ -3,9 +3,12 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{El, GrowthSpec, ScrollSpec, TextStyle, col, el, row, text};
-use rune_kit::Kit;
-use telemetry::{ProcessView, SortColumn, capped_visible_rows, capped_visible_tree, format_bytes, format_pct, format_rate};
+use rune::{Color, El, GrowthSpec, ScrollSpec, TextStyle, col, el, row, text};
+use rune_kit::{Kit, ScrollBar, ScrollBarStyle};
+use telemetry::{
+    GroupedRow, ProcessView, SortColumn, capped_visible_grouped, capped_visible_rows, capped_visible_tree, family_key, format_bytes,
+    format_pct, format_rate,
+};
 
 use crate::State;
 use crate::keymap::HotkeyAction;
@@ -20,12 +23,23 @@ const COL_RAM: f32 = 80.0;
 const COL_GPU: f32 = 64.0;
 const COL_NET: f32 = 88.0;
 const COL_DISK: f32 = 88.0;
-const COL_NAME: f32 = 140.0;
+const COL_NAME: f32 = 176.0;
+const CHIP: f32 = 18.0;
 
 const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
 const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
+const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
+const FONT_CHIP: TextStyle = TextStyle::new(10.0, 600.0).lh(12.0);
 const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
 const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono().features("'tnum' 1");
+
+const CHIP_SCALES: [&str; 6] = ["cobalt", "mint", "lilac", "amber", "coral", "yuzu"];
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum TableKey {
+    Family(String),
+    Process(u32),
+}
 
 fn sort_header(k: &Kit, label: &str, key: &str, col: SortColumn, s: &State, width: f32) -> El {
     let active = s.sort == col;
@@ -94,9 +108,75 @@ fn header_row(s: &State, k: &Kit) -> El {
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
 }
 
-fn name_cell(k: &Kit, s: &State, pid: u32, name: &str, depth: u16, has_children: bool) -> El {
+fn family_chip_color(key: &str) -> Color {
+    let mut hash = 2_166_136_261u32;
+    for byte in key.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    rune_theme_opencode::scale(CHIP_SCALES[hash as usize % CHIP_SCALES.len()], true, 8)
+}
+
+fn chip_letter(name: &str) -> String {
+    name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_ascii_uppercase().to_string()).unwrap_or_else(|| "?".into())
+}
+
+fn letter_chip(name: &str, key: &str, strong: bool) -> El {
+    let fill = family_chip_color(key);
+    row()
+        .w(CHIP)
+        .h(CHIP)
+        .radius(4.0)
+        .center()
+        .fill(if strong { fill } else { fill.alpha(0.72) })
+        .child(text(chip_letter(name)).font(FONT_CHIP).color(rune_theme_opencode::kit(true).c.text_inverse))
+}
+
+fn heat_cpu_gpu(k: &Kit, value: f32) -> Color {
+    if value >= 50.0 {
+        rune_theme_opencode::scale("coral", true, 8)
+    } else if value >= 25.0 {
+        rune_theme_opencode::scale("ember", true, 8)
+    } else if value < 1.0 {
+        k.c.text_muted
+    } else {
+        k.c.text_base
+    }
+}
+
+fn heat_ram(k: &Kit, bytes: u64) -> Color {
+    const WARM: u64 = 512 * 1024 * 1024;
+    const HOT: u64 = 2 * 1024 * 1024 * 1024;
+    if bytes >= HOT {
+        rune_theme_opencode::scale("coral", true, 8)
+    } else if bytes >= WARM {
+        rune_theme_opencode::scale("ember", true, 8)
+    } else if bytes == 0 {
+        k.c.text_muted
+    } else {
+        k.c.text_base
+    }
+}
+
+fn metric_cell(width: f32, value: String, color: Color, mono: TextStyle) -> El {
+    row().w(width).h_full().px(8.0).center_y().child(text(value).font(mono).color(color))
+}
+
+fn name_cell(k: &Kit, s: &State, pid: u32, name: &str, family: &str, depth: u16, has_children: bool) -> El {
+    let selected = s.selected_pid == Some(pid);
+    let name_font = if selected { FONT_UI_SEMI } else { FONT_UI };
+    let chip = letter_chip(name, family, false);
     if s.process_view != ProcessView::Tree {
-        return row().w(COL_NAME).h_full().px(8.0).center_y().child(text(name).font(FONT_UI).color(k.c.text_base).truncate());
+        let indent = if s.process_view == ProcessView::Grouped { 12.0 } else { 0.0 };
+        return row()
+            .w(COL_NAME)
+            .h_full()
+            .px(8.0)
+            .gap(6.0)
+            .center_y()
+            .child(el().w(indent))
+            .child(chip)
+            .child(text(name).font(name_font).color(k.c.text_base).truncate());
     }
     let indent = (depth.min(6) as f32) * 10.0;
     let expanded = !s.collapsed_pids.contains(&pid);
@@ -116,11 +196,12 @@ fn name_cell(k: &Kit, s: &State, pid: u32, name: &str, depth: u16, has_children:
         .w(COL_NAME)
         .h_full()
         .px(8.0)
-        .gap(2.0)
+        .gap(4.0)
         .center_y()
         .child(el().w(indent))
         .child(marker)
-        .child(text(name).font(FONT_UI).color(k.c.text_base).truncate())
+        .child(chip)
+        .child(text(name).font(name_font).color(k.c.text_base).truncate())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -129,6 +210,7 @@ fn process_row(
     s: &State,
     pid: u32,
     name: &str,
+    family: &str,
     cpu: f32,
     ram: u64,
     gpu: f32,
@@ -159,15 +241,14 @@ fn process_row(
                     st.selected_pid = Some(pid);
                     st.inspector_open = true;
                 })
-                .child(name_cell(k, s, pid, name, depth, has_children))
-                .child(row().w(COL_PID).h_full().px(8.0).center_y().child(text(format!("{pid}")).font(FONT_MONO).color(k.c.text_muted)))
-                .child(row().w(COL_CPU).h_full().px(8.0).center_y().child(text(format_pct(cpu)).font(FONT_MONO).color(k.c.text_base)))
-                .child(row().w(COL_RAM).h_full().px(8.0).center_y().child(text(format_bytes(ram)).font(FONT_MONO).color(k.c.text_base)))
-                .child(row().w(COL_GPU).h_full().px(8.0).center_y().child(text(format_pct(gpu)).font(FONT_MONO).color(k.c.text_base)))
-                .child(row().w(COL_NET).h_full().px(8.0).center_y().child(text(format_rate(net)).font(FONT_MONO_SM).color(k.c.text_muted)))
-                .child(
-                    row().w(COL_DISK).h_full().px(8.0).center_y().child(text(format_rate(disk)).font(FONT_MONO_SM).color(k.c.text_muted)),
-                )
+                .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
+                .child(name_cell(k, s, pid, name, family, depth, has_children))
+                .child(metric_cell(COL_PID, format!("{pid}"), k.c.text_muted, FONT_MONO))
+                .child(metric_cell(COL_CPU, format_pct(cpu), heat_cpu_gpu(k, cpu), FONT_MONO))
+                .child(metric_cell(COL_RAM, format_bytes(ram), heat_ram(k, ram), FONT_MONO))
+                .child(metric_cell(COL_GPU, format_pct(gpu), heat_cpu_gpu(k, gpu), FONT_MONO))
+                .child(metric_cell(COL_NET, format_rate(net), k.c.text_muted, FONT_MONO_SM))
+                .child(metric_cell(COL_DISK, format_rate(disk), k.c.text_muted, FONT_MONO_SM))
                 .child(
                     row()
                         .grow(1.0)
@@ -182,27 +263,129 @@ fn process_row(
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
 }
 
-pub fn process_table(s: &State, k: &Kit) -> El {
-    let (rows, total) = match s.process_view {
+fn family_header_row(k: &Kit, s: &State, key: &str) -> El {
+    let grouped =
+        capped_visible_grouped(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir, &s.collapsed_families).0;
+    let Some(header) = grouped.headers().iter().find(|header| header.key == key).cloned() else {
+        return el();
+    };
+    let expanded = !s.collapsed_families.iter().any(|collapsed| collapsed == key);
+    let toggle_key = key.to_string();
+    col()
+        .key(format!("family-{key}"))
+        .w_full()
+        .role("row")
+        .label(format!("{} ×{} CPU {}", header.name, header.count, format_pct(header.cpu)))
+        .help(format!("{} family, {} processes", header.name, header.count))
+        .child(
+            row()
+                .w_full()
+                .h(ROW_H)
+                .fill(k.c.layer_01)
+                .child(el().w(3.0).h_full().fill(k.c.bg_deep.alpha(0.0)))
+                .child(
+                    row()
+                        .w(COL_NAME)
+                        .h_full()
+                        .px(8.0)
+                        .gap(6.0)
+                        .center_y()
+                        .child(
+                            row()
+                                .key(format!("family-toggle-{key}"))
+                                .w(14.0)
+                                .h_full()
+                                .center_y()
+                                .on_press(move |st: &mut State| st.toggle_collapsed_family(toggle_key.clone()))
+                                .help(if expanded { "Collapse family" } else { "Expand family" })
+                                .child(text(if expanded { "▾" } else { "▸" }).font(FONT_LABEL).color(k.c.text_muted)),
+                        )
+                        .child(letter_chip(&header.name, &header.key, true))
+                        .child(text(format!("{} ×{}", header.name, header.count)).font(FONT_UI_SEMI).color(k.c.text_base).truncate()),
+                )
+                .child(metric_cell(COL_PID, String::new(), k.c.text_muted, FONT_MONO))
+                .child(metric_cell(COL_CPU, format_pct(header.cpu), heat_cpu_gpu(k, header.cpu), FONT_MONO))
+                .child(metric_cell(COL_RAM, format_bytes(header.ram_bytes), heat_ram(k, header.ram_bytes), FONT_MONO))
+                .child(metric_cell(COL_GPU, format_pct(header.gpu), heat_cpu_gpu(k, header.gpu), FONT_MONO))
+                .child(metric_cell(COL_NET, format_rate(header.network_bps), k.c.text_muted, FONT_MONO_SM))
+                .child(metric_cell(COL_DISK, format_rate(header.disk_bps), k.c.text_muted, FONT_MONO_SM))
+                .child(row().grow(1.0).h_full()),
+        )
+        .child(el().w_full().h(1.0).fill(k.c.border_muted))
+}
+
+fn table_keys(s: &State) -> Vec<TableKey> {
+    match s.process_view {
+        ProcessView::List => capped_visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir)
+            .0
+            .into_iter()
+            .map(|p| TableKey::Process(p.pid))
+            .collect(),
+        ProcessView::Tree => {
+            capped_visible_tree(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir, &s.collapsed_pids)
+                .0
+                .into_iter()
+                .map(|row| TableKey::Process(row.process.pid))
+                .collect()
+        }
+        ProcessView::Grouped => {
+            capped_visible_grouped(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir, &s.collapsed_families)
+                .0
+                .rows()
+                .into_iter()
+                .map(|row| match row {
+                    GroupedRow::Family(header) => TableKey::Family(header.key.clone()),
+                    GroupedRow::Process(process) => TableKey::Process(process.pid),
+                })
+                .collect()
+        }
+    }
+}
+
+fn paint_counts(s: &State) -> (usize, usize, usize) {
+    match s.process_view {
         ProcessView::List => {
-            let (flat, total) = capped_visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
-            let rows = flat.into_iter().map(|p| (p, 0u16, false)).collect::<Vec<_>>();
-            (rows, total)
+            let (rows, total) = capped_visible_rows(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir);
+            (rows.len(), rows.len(), total)
         }
         ProcessView::Tree => {
-            let (tree, total) =
+            let (rows, total) =
                 capped_visible_tree(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir, &s.collapsed_pids);
-            let rows = tree.into_iter().map(|row| (row.process, row.depth, row.has_children)).collect::<Vec<_>>();
-            (rows, total)
+            (rows.len(), rows.len(), total)
         }
-    };
-    let shown = rows.len();
-    // Paint order for virtual key/build (handlers capture pid, never index).
-    let order: Rc<Vec<(u32, u16, bool)>> = Rc::new(rows.iter().map(|(p, depth, has_children)| (p.pid, *depth, *has_children)).collect());
+        ProcessView::Grouped => {
+            let (grouped, shown, total) = capped_visible_grouped(
+                &s.sample.processes,
+                &s.process_query.text,
+                s.class_filter,
+                s.sort,
+                s.sort_dir,
+                &s.collapsed_families,
+            );
+            (grouped.rows().len(), shown, total)
+        }
+    }
+}
+
+pub fn process_table(s: &State, k: &Kit) -> El {
+    let keys = table_keys(s);
+    let (paint_len, shown, total) = paint_counts(s);
+    let order: Rc<Vec<TableKey>> = Rc::new(keys);
     let order_keys = Rc::clone(&order);
     let order_build = Rc::clone(&order);
     let kit = k.clone();
     let selected_key = s.selected_pid.map(|pid| format!("row-{pid}"));
+    let tree_meta: Rc<Vec<(u16, bool)>> = Rc::new(match s.process_view {
+        ProcessView::Tree => {
+            capped_visible_tree(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir, &s.collapsed_pids)
+                .0
+                .into_iter()
+                .map(|row| (row.depth, row.has_children))
+                .collect()
+        }
+        ProcessView::List | ProcessView::Grouped => Vec::new(),
+    });
+    let tree_build = Rc::clone(&tree_meta);
 
     let body = if s.sample.processes.is_empty() {
         col().key("table-body").w_full().child(
@@ -218,31 +401,50 @@ pub fn process_table(s: &State, k: &Kit) -> El {
             .reveal_selected(true)
             .virtual_selected_row(selected_key.as_deref())
             .virtual_rows(
-                shown,
+                paint_len,
                 ROW_STRIDE,
-                move |_s: &State, i| {
-                    let pid = order_keys.get(i).map(|(pid, _, _)| *pid).unwrap_or(0);
-                    Cow::Owned(format!("row-{pid}"))
+                move |_s: &State, i| match order_keys.get(i) {
+                    Some(TableKey::Family(key)) => Cow::Owned(format!("family-{key}")),
+                    Some(TableKey::Process(pid)) => Cow::Owned(format!("row-{pid}")),
+                    None => Cow::Borrowed("row-missing"),
                 },
-                move |s: &State, i| {
-                    let Some(&(pid, depth, has_children)) = order_build.get(i) else {
-                        return el();
-                    };
-                    let Some(p) = s.sample.process(pid) else {
-                        return el();
-                    };
-                    process_row(&kit, s, p.pid, &p.name, p.cpu, p.ram_bytes, p.gpu, p.network_bps, p.disk_bps, &p.cmd, depth, has_children)
+                move |s: &State, i| match order_build.get(i) {
+                    Some(TableKey::Family(key)) => family_header_row(&kit, s, key),
+                    Some(TableKey::Process(pid)) => {
+                        let Some(p) = s.sample.process(*pid) else {
+                            return el();
+                        };
+                        let (depth, has_children) = tree_build.get(i).copied().unwrap_or((0, false));
+                        process_row(
+                            &kit,
+                            s,
+                            p.pid,
+                            &p.name,
+                            &family_key(p),
+                            p.cpu,
+                            p.ram_bytes,
+                            p.gpu,
+                            p.network_bps,
+                            p.disk_bps,
+                            &p.cmd,
+                            depth,
+                            has_children,
+                        )
+                    }
+                    None => el(),
                 },
             )
             .virtual_rows_version(order.as_slice())
             .virtual_overscan(0.5, 0.25)
     };
 
+    let grouped = s.process_view == ProcessView::Grouped;
+    let tree = s.process_view == ProcessView::Tree;
     let mut table = col()
         .key("process-table")
-        .role(if s.process_view == ProcessView::Tree { "tree" } else { "table" })
+        .role(if tree || grouped { "tree" } else { "table" })
         .label("Processes")
-        .help("Sortable process list; use arrow keys to move the selection")
+        .help("Sortable process list; use arrow keys to move the selection or a letter key to jump by name")
         .help_keys({
             let mut keys = s.keymap.keycaps(HotkeyAction::SelectPrev);
             keys.extend(s.keymap.keycaps(HotkeyAction::SelectNext));
@@ -255,9 +457,27 @@ pub fn process_table(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
         .child(header_row(s, k))
-        .child(col().key("table-scroll").w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll(ScrollSpec::default()).child(body));
+        .child(
+            col()
+                .key("table-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .min_w(0.0)
+                .scroll(ScrollSpec::default())
+                .child(body)
+                .scroll_bar_styled(ScrollBarStyle::from_kit(k).always_visible()),
+        );
 
     if total > shown {
+        let footer = if grouped {
+            format!(
+                "Showing {shown} of {total} in {} families",
+                table_keys(s).iter().filter(|key| matches!(key, TableKey::Family(_))).count()
+            )
+        } else {
+            format!("Showing {shown} of {total}")
+        };
         table = table.child(el().w_full().h(1.0).fill(k.c.border_muted)).child(
             row()
                 .key("table-cap-footer")
@@ -266,7 +486,7 @@ pub fn process_table(s: &State, k: &Kit) -> El {
                 .px(12.0)
                 .center_y()
                 .fill(k.c.layer_01)
-                .child(text(format!("Showing {shown} of {total}")).font(FONT_LABEL).color(k.c.text_muted)),
+                .child(text(footer).font(FONT_LABEL).color(k.c.text_muted)),
         );
     }
 

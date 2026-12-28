@@ -37,6 +37,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Processes letter-jump, Groups family rows, always-visible table scrollbar, and row color/chip polish
 - [x] "Who has this file open" — a path field using Windows Restart Manager (user-mode, no driver) listing the locking processes read-only. Add `Win32_System_RestartManager` to the Windows features. Rune already accepts file drops, so the Settings card takes a typed path or a dropped file.
 - [x] Opt-in short session history — capped on-disk ring of host CPU / memory / disk / network and the top few process names, default off, Settings toggle. Never write command lines, user names, or remote addresses. Pure telemetry module + file tests, same atomic-write pattern as `settings_file.rs`
 - [x] Cut v0.1.6 — installer, virtualized sockets, Run new task, machine-wide process CPU, remappable Settings shortcuts; tag `v0.1.6` and both Windows assets
