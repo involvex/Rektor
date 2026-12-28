@@ -10,6 +10,7 @@
 - CI (`.github/workflows/ci.yml`) — `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, then `cargo fmt --all -- --check` on `windows-latest`
 - Release (`.github/workflows/release.yml`) — `cargo build --release -p rektor --bin rektor` then `iscc /DMyAppVersion=<semver> installers\rektor.iss` on `v*` tag push or dispatch; assets `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`. `iscc` packs `%CARGO_TARGET_DIR%\release\rektor.exe` when set, else `target\release\rektor.exe`
 - `./scripts/bump-version.sh <semver>` / `.\scripts\bump-version.ps1 <semver>` — set `[workspace.package].version` and keep crate `version = { workspace = true }`
+- `mdbook build` — render the user guide from `docs/guide` into `docs/book` (gitignored). Pages (`.github/workflows/pages.yml`) builds on pull requests and deploys `docs/book` on `main`. First deploy needs GitHub Pages source set to GitHub Actions.
 
 ## Layout
 
@@ -18,6 +19,7 @@
 - `installers/rektor.iss` — Windows Inno Setup script
 - `crates/telemetry` — process/host sample model + `MockSource` / `SysinfoSource` (no Rune)
 - `docs/DESIGN.md` and `docs/Design/` — design system and HTML mocks for Processes / Performance / Network
+- `docs/guide/` — mdBook user guide and Windows screenshots; `book.toml` publishes at `/Rektor/`
 - `.agents/skills` — project agent skills (`rune-ui`, `rune-cli`, `rune-kit`)
 - `rust-toolchain.toml` — stable channel (edition 2024)
 

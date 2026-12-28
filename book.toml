@@ -1,0 +1,17 @@
+[book]
+title = "Rektor"
+authors = ["Rektor"]
+description = "Desktop system process and telemetry monitor built with Rune"
+language = "en"
+src = "docs/guide"
+
+[build]
+build-dir = "docs/book"
+create-missing = false
+
+[output.html]
+default-theme = "navy"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/involvex/Rektor"
+edit-url-template = "https://github.com/involvex/Rektor/edit/main/docs/guide/{path}"
+site-url = "/Rektor/"

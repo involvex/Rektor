@@ -1,0 +1,19 @@
+# Network
+
+Network shows host interface cards, host throughput, top talkers, and a socket table.
+
+![Network](screenshots/network.png)
+
+Interface cards list name and current rates. The chart is host throughput and stays scaled to the series. The link summary reports host down, host up, selected totals, and hostname.
+
+## Sockets
+
+The socket table comes from the host socket enumerator. Columns are Process, PID, Protocol, Local, Remote, and State. Click a header to sort. The filter matches process, IP, or port.
+
+The table caps at 200 rows after filter and sort. The footer shows `Showing N of M` when the cap hides rows. Row keys include protocol and a `#N` suffix because two UDP sockets can share a PID and local address.
+
+A later empty collect keeps the last non-empty list and shows a **Stale** badge.
+
+## Per-process network
+
+Per-process rates prefer Windows TCP statistics bytes when those counters are readable. Otherwise Rektor estimates a connection-weighted share of host traffic. The inspector and Processes Network column show **Measured**, **Estimated**, or **Unavailable**.
