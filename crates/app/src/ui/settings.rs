@@ -1,4 +1,4 @@
-//! Settings workspace: sample interval, pause, always-on-top, remappable shortcuts, and backend notes.
+//! Settings workspace: sample interval, pause, always-on-top, session history, remappable shortcuts, and backend notes.
 
 use rune::{El, ScrollSpec, Spring, TextStyle, col, row, text};
 use rune_kit::{Button, ButtonVariant, Keybind, Kit};
@@ -125,6 +125,34 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(text("Keep this window above other windows.").font(FONT_UI).color(k.c.text_muted))
         .child(always_on_top);
 
+    let history_toggle = Button::new(if s.session_history { "Disable Session History" } else { "Enable Session History" })
+        .on_press(|s: &mut State| s.toggle_session_history())
+        .build(k)
+        .key("settings-session-history")
+        .role("switch")
+        .checked(s.session_history)
+        .help(if s.session_history { "Stop recording session history" } else { "Record a short host history" });
+
+    let mut history_body = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            text("Off by default. When on, Rektor keeps a short ring of host CPU, memory, disk, and network plus the top process names. Command lines, user names, and remote addresses are never written.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(history_toggle);
+    if s.session_history {
+        let summary = match s.session_log.last() {
+            Some(record) => format!("{} samples · last CPU {:.1}% · {}", s.session_log.len(), record.cpu, record.top_names.join(", ")),
+            None => "No samples recorded yet.".into(),
+        };
+        history_body = history_body.child(text(summary).font(FONT_MONO).color(k.c.text_base).key("settings-session-history-summary"));
+        if let Some(path) = &s.history_path {
+            history_body = history_body.child(settings_path_row(k, &path.display().to_string()));
+        }
+    }
+
     let mut backend_body = col()
         .key("settings-provenance")
         .w_full()
@@ -133,6 +161,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(info_row(k, "Sample interval", format!("{:.1}s", s.sample_secs)))
         .child(info_row(k, "Paused", if s.paused { "Yes".into() } else { "No".into() }))
         .child(info_row(k, "Always on top", if s.always_on_top { "Yes".into() } else { "No".into() }))
+        .child(info_row(k, "Session history", if s.session_history { "On".into() } else { "Off".into() }))
         .child(info_row(k, "Process network", s.sample.process_network_provenance.as_str().into()))
         .child(info_row(k, "Process GPU", s.sample.process_gpu_provenance.as_str().into()))
         .child(info_row(k, "Process disk", s.sample.process_disk_provenance.as_str().into()));
@@ -190,13 +219,13 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .on_press(|s: &mut State| s.reset_defaults())
         .build(k)
         .key("settings-reset")
-        .help("Restore sample interval, pause, always on top, and shortcuts");
+        .help("Restore sample interval, pause, always on top, session history, and shortcuts");
 
     let reset_body = col()
         .w_full()
         .gap(10.0)
         .child(
-            text("Restore the 1.0s interval, resume sampling, clear always on top, and put shortcuts back.")
+            text("Restore the 1.0s interval, resume sampling, clear always on top, turn session history off, and put shortcuts back.")
                 .font(FONT_UI)
                 .color(k.c.text_muted),
         )
@@ -207,6 +236,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .gap(12.0)
         .child(settings_card(k, "settings-sampling", "Sampling", sampling_body))
         .child(settings_card(k, "settings-window", "Window", window_body))
+        .child(settings_card(k, "settings-history", "Session history", history_body))
         .child(settings_card(k, "settings-shortcuts", "Keyboard shortcuts", shortcuts_body))
         .child(settings_card(k, "settings-reset-card", "Defaults", reset_body))
         .child(settings_card(k, "settings-backend", "Telemetry", backend_body))

@@ -1,8 +1,8 @@
-//! Desktop user settings: sample interval, pause, always-on-top, and hotkeys.
+//! Desktop user settings: sample interval, pause, always-on-top, session history, and hotkeys.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
-//! keeps the defaults (`1.0` seconds, not paused, not always on top, default
-//! hotkeys) and is not created until a setting changes.
+//! keeps the defaults (`1.0` seconds, not paused, not always on top, session
+//! history off, default hotkeys) and is not created until a setting changes.
 
 use std::fs;
 use std::io;
@@ -15,12 +15,13 @@ pub struct UserSettings {
     pub sample_secs: f64,
     pub paused: bool,
     pub always_on_top: bool,
+    pub session_history: bool,
     pub keymap: Keymap,
 }
 
 impl Default for UserSettings {
     fn default() -> Self {
-        Self { sample_secs: 1.0, paused: false, always_on_top: false, keymap: Keymap::default() }
+        Self { sample_secs: 1.0, paused: false, always_on_top: false, session_history: false, keymap: Keymap::default() }
     }
 }
 
@@ -40,6 +41,11 @@ pub fn user_settings_path() -> PathBuf {
     }
 }
 
+/// Sibling of [`user_settings_path`]: `session-history.txt` in the same directory.
+pub fn user_session_history_path() -> PathBuf {
+    user_settings_path().with_file_name("session-history.txt")
+}
+
 /// `Some` only for the Settings chips `0.5`, `1.0`, and `2.0`.
 pub fn canonical_sample_secs(secs: f64) -> Option<f64> {
     const CHOICES: [f64; 3] = [0.5, 1.0, 2.0];
@@ -54,7 +60,8 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
     };
     let paused = if settings.paused { "true" } else { "false" };
     let always_on_top = if settings.always_on_top { "true" } else { "false" };
-    let mut out = format!("sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\n");
+    let session_history = if settings.session_history { "true" } else { "false" };
+    let mut out = format!("sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\nsession_history={session_history}\n");
     for (action, chord) in settings.keymap.overrides() {
         out.push_str("hotkey.");
         out.push_str(&action.file_id());
@@ -67,11 +74,13 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
 
 /// `None` when a required key is missing, duplicated, unknown, or has a value outside the chip set.
 /// `always_on_top` is optional so pre-v0.1.4 files still load (`false`).
+/// `session_history` is optional so older files keep the default (`false`).
 /// `hotkey.*` keys are optional; missing binds keep [`Keymap::default`].
 pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
     let mut paused = None;
     let mut always_on_top = None;
+    let mut session_history = None;
     let mut keymap = Keymap::default();
     let mut seen_hotkeys: Vec<HotkeyAction> = Vec::new();
     for raw in text.lines() {
@@ -100,6 +109,13 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
                     _ => return None,
                 };
             }
+            "session_history" if session_history.is_none() => {
+                session_history = match value {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => return None,
+                };
+            }
             other if other.starts_with("hotkey.") => {
                 let action = HotkeyAction::from_file_id(other.strip_prefix("hotkey.")?)?;
                 if seen_hotkeys.contains(&action) {
@@ -112,7 +128,13 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
             _ => return None,
         }
     }
-    Some(UserSettings { sample_secs: sample_secs?, paused: paused?, always_on_top: always_on_top.unwrap_or(false), keymap })
+    Some(UserSettings {
+        sample_secs: sample_secs?,
+        paused: paused?,
+        always_on_top: always_on_top.unwrap_or(false),
+        session_history: session_history.unwrap_or(false),
+        keymap,
+    })
 }
 
 /// Missing, unreadable, or malformed files return [`UserSettings::default`].

@@ -2,7 +2,6 @@
 
 ## Now (v0.1.7)
 
-- [ ] Opt-in short session history — capped on-disk ring of host CPU / memory / disk / network and the top few process names, default off, Settings toggle. Never write command lines, user names, or remote addresses. Pure telemetry module + file tests, same atomic-write pattern as `settings_file.rs`
 - [ ] "Who has this file open" — a path field using Windows Restart Manager (user-mode, no driver) listing the locking processes read-only. Add `Win32_System_RestartManagement` to the Windows features. Drag-and-drop only if the Rune window already accepts drops
 
 ## Next
@@ -38,6 +37,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Opt-in short session history — capped on-disk ring of host CPU / memory / disk / network and the top few process names, default off, Settings toggle. Never write command lines, user names, or remote addresses. Pure telemetry module + file tests, same atomic-write pattern as `settings_file.rs`
 - [x] Cut v0.1.6 — installer, virtualized sockets, Run new task, machine-wide process CPU, remappable Settings shortcuts; tag `v0.1.6` and both Windows assets
 - [x] Virtualize the socket table with `El::virtual_rows` (the Processes pattern) plus a "Showing N of M" footer; sockets cap at `SOCKET_TABLE_CAP` (200) after filter/sort
 - [x] Run new task from the toolbar — a small Dialog with a command `TextEdit`; `ShellExecuteW` on Windows, `std::process::Command` elsewhere; Mock adds a synthetic row so headless tests can assert it
