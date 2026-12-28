@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Settings can turn on a short session history. It is off by default. When on, Rektor keeps a capped ring of host CPU, memory, disk, and network plus the top process names. Command lines, user names, and remote addresses are never written.
 - Windows Settings can look up who has a file open. Type a path or drop a file. Restart Manager lists the locking processes. The lookup is read-only.
+- Processes letter keys cycle the selection to the next visible name starting with that letter. A remapped shortcut on the same letter still wins.
+- Processes Groups view buckets rows that share an executable, shows summed CPU, RAM, GPU, network, and disk on the family header, and collapses children from the twisty.
+- The Processes table shows an always-visible scrollbar, letter chips, a selected-row accent, and heat-tinted CPU, RAM, and GPU values.
 
 ## [0.1.6] - 2026-12-28
 

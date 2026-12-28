@@ -12,7 +12,8 @@ use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
     ClassFilter, EndTaskOutcome, FileLockLookup, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
     ServiceSortColumn, ServiceStartType, SessionHistory, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn,
-    TelemetrySource, capped_visible_rows, capped_visible_tree, load_session_history, save_session_history, subtree_pids,
+    TelemetrySource, capped_visible_grouped, capped_visible_rows, capped_visible_tree, load_session_history, save_session_history,
+    subtree_pids,
 };
 
 pub use view::view;
@@ -132,6 +133,8 @@ pub struct State {
     pub process_view: ProcessView,
     /// Pids whose children are hidden in tree view.
     pub collapsed_pids: Vec<u32>,
+    /// Family keys whose children are hidden in Groups view.
+    pub collapsed_families: Vec<String>,
     pub sort: SortColumn,
     pub sort_dir: SortDir,
     pub selected_pid: Option<u32>,
@@ -212,6 +215,7 @@ impl State {
             class_filter: ClassFilter::All,
             process_view: ProcessView::List,
             collapsed_pids: Vec::new(),
+            collapsed_families: Vec::new(),
             sort: SortColumn::Cpu,
             sort_dir: SortDir::Desc,
             selected_pid,
@@ -387,6 +391,15 @@ impl State {
         }
     }
 
+    pub fn toggle_collapsed_family(&mut self, key: impl Into<String>) {
+        let key = key.into();
+        if let Some(index) = self.collapsed_families.iter().position(|k| k == &key) {
+            self.collapsed_families.swap_remove(index);
+        } else {
+            self.collapsed_families.push(key);
+        }
+    }
+
     /// Rows in the same order the table paints, after filter, sort, and the 200 cap.
     fn visible_process_rows(&self) -> Vec<&telemetry::ProcessRow> {
         match self.process_view {
@@ -405,6 +418,17 @@ impl State {
             .into_iter()
             .map(|row| row.process)
             .collect(),
+            ProcessView::Grouped => capped_visible_grouped(
+                &self.sample.processes,
+                &self.process_query.text,
+                self.class_filter,
+                self.sort,
+                self.sort_dir,
+                &self.collapsed_families,
+            )
+            .0
+            .processes()
+            .to_vec(),
         }
     }
 
@@ -440,6 +464,26 @@ impl State {
         if self.selected_pid.is_some() {
             self.inspector_open = true;
         }
+    }
+
+    /// Cycle the Processes selection to the next visible row whose name starts with `ch`.
+    ///
+    /// Search starts after the current selection and wraps. No match leaves the selection
+    /// unchanged. The inspector does not open.
+    fn jump_to_letter(&mut self, ch: char) -> bool {
+        let rows = self.visible_process_rows();
+        if rows.is_empty() {
+            return false;
+        }
+        let start = self.selected_pid.and_then(|pid| rows.iter().position(|p| p.pid == pid)).map(|i| i + 1).unwrap_or(0);
+        for offset in 0..rows.len() {
+            let row = rows[(start + offset) % rows.len()];
+            if name_starts_with_letter(&row.name, ch) {
+                self.selected_pid = Some(row.pid);
+                return true;
+            }
+        }
+        false
     }
 
     pub fn request_end_selected_task(&mut self) {
@@ -736,6 +780,8 @@ impl State {
 /// - Space — pause / resume (skipped while typing)
 /// - Escape — close End Task dialog, else clear the filter when non-empty (not remappable)
 /// - Up / Down — move the Processes selection through the capped visible window (skipped while typing)
+/// - Letter keys — cycle the Processes selection to the next visible name starting with that letter
+///   (skipped while typing; a remapped hotkey on that letter wins)
 /// - Enter — open the process inspector on Processes (skipped while typing)
 /// - Delete — open End Task confirm on Processes (skipped while typing)
 ///
@@ -840,12 +886,41 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 
     let Some(action) = s.keymap.action_for(ev) else {
-        return false;
+        return try_letter_jump(s, ev, tx);
     };
     if tx.text_focused() && !action.works_while_typing() {
         return false;
     }
     dispatch_hotkey(s, action, tx)
+}
+
+fn name_starts_with_letter(name: &str, letter: char) -> bool {
+    name.chars().next().is_some_and(|first| first.to_lowercase().eq(letter.to_lowercase()))
+}
+
+fn letter_jump_char(ev: &KeyEvent) -> Option<char> {
+    if ev.mods.cmd || ev.mods.alt {
+        return None;
+    }
+    let Key::Text(text) = &ev.key else {
+        return None;
+    };
+    let mut chars = text.chars();
+    let ch = chars.next()?;
+    if chars.next().is_some() || !ch.is_alphabetic() {
+        return None;
+    }
+    Some(ch)
+}
+
+fn try_letter_jump(s: &mut State, ev: &KeyEvent, tx: &Tx) -> bool {
+    if s.section != SECTION_PROCESSES || tx.text_focused() {
+        return false;
+    }
+    let Some(ch) = letter_jump_char(ev) else {
+        return false;
+    };
+    s.jump_to_letter(ch)
 }
 
 fn focus_search(s: &mut State, tx: &mut Tx) {
@@ -1615,6 +1690,109 @@ mod tests {
     }
 
     #[test]
+    fn process_letter_keys_cycle_matching_names() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        let matches: Vec<u32> = rt
+            .state
+            .visible_process_rows()
+            .iter()
+            .filter(|p| p.name.chars().next().is_some_and(|c| c.eq_ignore_ascii_case(&'c')))
+            .map(|p| p.pid)
+            .collect();
+        assert!(matches.len() >= 2, "mock seed should have several C names");
+        rt.state.selected_pid = Some(matches[0]);
+        press(&mut rt, Key::Text("c".into()));
+        assert_eq!(rt.state.selected_pid, Some(matches[1]));
+        press(&mut rt, Key::Text("C".into()));
+        let third = matches.get(2).copied().unwrap_or(matches[0]);
+        assert_eq!(rt.state.selected_pid, Some(third));
+        rt.state.selected_pid = Some(*matches.last().expect("last c"));
+        press(&mut rt, Key::Text("c".into()));
+        assert_eq!(rt.state.selected_pid, Some(matches[0]), "letter jump wraps");
+    }
+
+    #[test]
+    fn process_letter_keys_leave_selection_when_nothing_matches() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        rt.update(|s, tx| {
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Text("z".into()), mods: Mods::default() }, tx));
+        });
+        assert_eq!(rt.state.selected_pid, Some(48210));
+    }
+
+    #[test]
+    fn process_letter_keys_are_ignored_while_typing_dialogs_and_other_sections() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        let (x, y) = rt.find("search-processes").expect("search-processes");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.update(|s, tx| {
+            assert!(tx.text_focused());
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Text("c".into()), mods: Mods::default() }, tx));
+        });
+        assert_eq!(rt.state.selected_pid, Some(48210));
+
+        press(&mut rt, Key::Escape);
+        rt.state.selected_pid = Some(48210);
+        press(&mut rt, Key::Delete);
+        assert!(rt.state.end_task_confirm);
+        rt.update(|s, tx| {
+            assert!(!on_key_capture(s, &KeyEvent { key: Key::Text("c".into()), mods: Mods::default() }, tx));
+        });
+        assert_eq!(rt.state.selected_pid, Some(48210));
+        press(&mut rt, Key::Escape);
+
+        press(&mut rt, Key::Text("2".into()));
+        assert_eq!(rt.state.section, SECTION_PERFORMANCE);
+        rt.state.selected_pid = Some(48210);
+        press(&mut rt, Key::Text("c".into()));
+        assert_eq!(rt.state.selected_pid, Some(48210));
+    }
+
+    #[test]
+    fn remapped_letter_hotkey_wins_over_letter_jump() {
+        let mut rt = runtime();
+        rt.state.keymap.bind(keymap::HotkeyAction::Pause, keymap::Chord::text("p")).expect("bind p");
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        press(&mut rt, Key::Text("p".into()));
+        assert!(rt.state.paused);
+        assert_eq!(rt.state.selected_pid, Some(48210));
+    }
+
+    #[test]
+    fn process_letter_keys_skip_collapsed_families() {
+        let mut rt = runtime();
+        rt.state.process_view = ProcessView::Grouped;
+        rt.state.sort = SortColumn::Name;
+        rt.state.sort_dir = SortDir::Asc;
+        let mut extra = rt.state.sample.processes[0].clone();
+        extra.pid = 50_001;
+        extra.name = "cursor-helper".into();
+        extra.exe = extra.exe.clone();
+        extra.cmd = extra.name.clone();
+        rt.state.sample.processes.push(extra);
+        let key = telemetry::family_key(rt.state.sample.process(48210).expect("cursor"));
+        rt.state.collapsed_families = vec![key];
+        rt.state.selected_pid = Some(1204);
+        rt.frame(0.0);
+        assert!(!rt.state.visible_process_rows().iter().any(|p| p.pid == 48210 || p.pid == 50_001));
+        press(&mut rt, Key::Text("c".into()));
+        assert_ne!(rt.state.selected_pid, Some(48210));
+        assert_ne!(rt.state.selected_pid, Some(50_001));
+        if let Some(pid) = rt.state.selected_pid {
+            let name = rt.state.sample.process(pid).map(|p| p.name.as_str()).unwrap_or("");
+            assert!(name.chars().next().is_some_and(|c| c.eq_ignore_ascii_case(&'c')));
+        }
+    }
+
+    #[test]
     fn process_arrow_keys_skip_collapsed_tree_children() {
         let mut rt = runtime();
         rt.state.process_view = ProcessView::Tree;
@@ -1806,6 +1984,7 @@ mod tests {
         assert_eq!(keyed(&rt, "filter-chips").role, "radiogroup");
         assert_eq!(keyed(&rt, "view-chips").role, "radiogroup");
         assert_eq!(keyed(&rt, "view-list").role, "radio");
+        assert_eq!(keyed(&rt, "view-groups").role, "radio");
         let header = keyed(&rt, "sort-cpu");
         assert_eq!(header.role, "columnheader");
         assert!(header.help.as_deref().is_some_and(|h| h.contains("Sort by CPU")));
@@ -1864,6 +2043,48 @@ mod tests {
         assert_eq!(cursor.role, "treeitem");
         assert_eq!(cursor.level, Some(1));
         assert_eq!(cursor.expanded, Some(true));
+    }
+
+    #[test]
+    fn groups_view_shows_family_headers_and_hides_collapsed_children() {
+        let mut rt = runtime();
+        rt.state.sort = SortColumn::Name;
+        rt.state.sort_dir = SortDir::Asc;
+        rt.frame(0.0);
+        let (x, y) = rt.find("view-groups").expect("view-groups");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.process_view, ProcessView::Grouped);
+        assert_eq!(keyed(&rt, "process-table").role, "tree");
+        let key = telemetry::family_key(rt.state.sample.process(48210).expect("cursor"));
+        let header_key = format!("family-{key}");
+        assert!(rt.find(&header_key).is_some());
+        assert!(rt.find("row-48210").is_some());
+        let before = keyed(&rt, &header_key).label.clone();
+        rt.update(|s, _tx| {
+            if let Some(proc) = s.sample.processes.iter_mut().find(|proc| proc.pid == 48210) {
+                proc.cpu += 11.0;
+            }
+        });
+        rt.frame(1.0 / 60.0);
+        let after = keyed(&rt, &header_key).label.clone();
+        assert_ne!(before, after, "family header totals should follow the live sample");
+
+        let (x, y) = rt.find(&format!("family-toggle-{key}")).expect("family toggle");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.collapsed_families.iter().any(|collapsed| collapsed == &key));
+        assert!(rt.find("row-48210").is_none());
+        assert!(rt.find(&header_key).is_some());
+    }
+
+    #[test]
+    fn process_table_keeps_scroll_viewport_key() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("table-scroll").is_some());
     }
 
     #[test]

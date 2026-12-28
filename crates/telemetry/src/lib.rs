@@ -367,12 +367,14 @@ impl SortDir {
     }
 }
 
-/// Processes table shape. List is the flat sort; Tree nests rows by `parent_pid`.
+/// Processes table shape. List is the flat sort; Tree nests rows by `parent_pid`;
+/// Grouped buckets rows that share an executable family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ProcessView {
     #[default]
     List,
     Tree,
+    Grouped,
 }
 
 /// One flattened tree row. `depth` is 0 for roots.
@@ -1442,6 +1444,241 @@ pub fn capped_visible_tree<'a>(
     (shown, total)
 }
 
+/// Stable family id for Groups view.
+///
+/// Uses the executable basename when present, otherwise the process name. The
+/// token is lowercased and a trailing `.exe` is stripped so `Cursor.exe` and
+/// `cursor` land in the same family.
+pub fn family_key(row: &ProcessRow) -> String {
+    let raw = if !row.exe.trim().is_empty() {
+        std::path::Path::new(row.exe.trim())
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| row.name.clone())
+    } else {
+        row.name.clone()
+    };
+    normalize_family_token(&raw)
+}
+
+fn normalize_family_token(raw: &str) -> String {
+    let mut key = raw.trim().to_ascii_lowercase();
+    if let Some(stripped) = key.strip_suffix(".exe") {
+        key = stripped.to_string();
+    }
+    if key.is_empty() { "unknown".into() } else { key }
+}
+
+/// Aggregated totals for one executable family.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FamilyHeader {
+    pub key: String,
+    pub name: String,
+    pub count: usize,
+    pub cpu: f32,
+    pub ram_bytes: u64,
+    pub gpu: f32,
+    pub network_bps: u64,
+    pub disk_bps: u64,
+    min_pid: u32,
+}
+
+/// One Groups-view row: a family header or a process under it.
+#[derive(Clone, Copy, Debug)]
+pub enum GroupedRow<'list, 'a> {
+    Family(&'list FamilyHeader),
+    Process(&'a ProcessRow),
+}
+
+/// Owned Groups-view snapshot. Headers stay alive for [`GroupedRow`] borrows.
+#[derive(Clone, Debug)]
+pub struct GroupedList<'a> {
+    headers: Vec<FamilyHeader>,
+    entries: Vec<GroupedEntry>,
+    processes: Vec<&'a ProcessRow>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum GroupedEntry {
+    Family(usize),
+    Process(usize),
+}
+
+impl<'a> GroupedList<'a> {
+    /// Flattened header + process rows in paint order.
+    pub fn rows(&self) -> Vec<GroupedRow<'_, 'a>> {
+        self.entries
+            .iter()
+            .map(|entry| match *entry {
+                GroupedEntry::Family(i) => GroupedRow::Family(&self.headers[i]),
+                GroupedEntry::Process(i) => GroupedRow::Process(self.processes[i]),
+            })
+            .collect()
+    }
+
+    /// Process rows in paint order (headers skipped; collapsed children skipped).
+    pub fn processes(&self) -> &[&'a ProcessRow] {
+        &self.processes
+    }
+
+    /// Family headers in paint order.
+    pub fn headers(&self) -> &[FamilyHeader] {
+        &self.headers
+    }
+}
+
+struct FamilyBucket<'a> {
+    header: FamilyHeader,
+    children: Vec<&'a ProcessRow>,
+}
+
+fn family_header_ord(a: &FamilyHeader, b: &FamilyHeader, sort: SortColumn, dir: SortDir) -> std::cmp::Ordering {
+    let ord = match sort {
+        SortColumn::Name | SortColumn::Cmd => a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()),
+        SortColumn::Pid => a.min_pid.cmp(&b.min_pid),
+        SortColumn::Cpu => a.cpu.partial_cmp(&b.cpu).unwrap_or(std::cmp::Ordering::Equal),
+        SortColumn::Ram => a.ram_bytes.cmp(&b.ram_bytes),
+        SortColumn::Gpu => a.gpu.partial_cmp(&b.gpu).unwrap_or(std::cmp::Ordering::Equal),
+        SortColumn::Network => a.network_bps.cmp(&b.network_bps),
+        SortColumn::Disk => a.disk_bps.cmp(&b.disk_bps),
+    };
+    let ordered = match dir {
+        SortDir::Asc => ord,
+        SortDir::Desc => ord.reverse(),
+    };
+    ordered.then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())).then_with(|| a.key.cmp(&b.key))
+}
+
+/// Filter, bucket by [`family_key`], and flatten family headers plus children.
+///
+/// Children inside a family use the same sort as [`visible_rows`]. Families sort
+/// by the aggregate of the active metric (name/cmd use the family display name;
+/// pid uses the lowest pid). `collapsed` hides children and keeps the header.
+pub fn visible_grouped<'a>(
+    rows: &'a [ProcessRow],
+    query: &str,
+    filter: ClassFilter,
+    sort: SortColumn,
+    dir: SortDir,
+    collapsed: &[String],
+) -> GroupedList<'a> {
+    let q = query.trim().to_ascii_lowercase();
+    let collapsed: std::collections::HashSet<&str> = collapsed.iter().map(String::as_str).collect();
+    let mut buckets: std::collections::BTreeMap<String, FamilyBucket<'a>> = std::collections::BTreeMap::new();
+    for row in rows.iter().filter(|p| row_matches(p, &q, filter)) {
+        let key = family_key(row);
+        let bucket = buckets.entry(key.clone()).or_insert_with(|| FamilyBucket {
+            header: FamilyHeader {
+                key,
+                name: row.name.clone(),
+                count: 0,
+                cpu: 0.0,
+                ram_bytes: 0,
+                gpu: 0.0,
+                network_bps: 0,
+                disk_bps: 0,
+                min_pid: row.pid,
+            },
+            children: Vec::new(),
+        });
+        bucket.header.count += 1;
+        bucket.header.cpu += row.cpu;
+        bucket.header.ram_bytes = bucket.header.ram_bytes.saturating_add(row.ram_bytes);
+        bucket.header.gpu += row.gpu;
+        bucket.header.network_bps = bucket.header.network_bps.saturating_add(row.network_bps);
+        bucket.header.disk_bps = bucket.header.disk_bps.saturating_add(row.disk_bps);
+        bucket.header.min_pid = bucket.header.min_pid.min(row.pid);
+        bucket.children.push(row);
+    }
+
+    let mut families: Vec<FamilyBucket<'a>> = buckets.into_values().collect();
+    for family in &mut families {
+        family.children.sort_by(|a, b| process_ord(a, b, sort, dir));
+        if let Some(first) = family.children.first() {
+            family.header.name = first.name.clone();
+        }
+    }
+    families.sort_by(|a, b| family_header_ord(&a.header, &b.header, sort, dir));
+
+    let mut headers = Vec::with_capacity(families.len());
+    let mut entries = Vec::new();
+    let mut processes = Vec::new();
+    for family in families {
+        let header_index = headers.len();
+        let hide_children = collapsed.contains(family.header.key.as_str());
+        headers.push(family.header);
+        entries.push(GroupedEntry::Family(header_index));
+        if hide_children {
+            continue;
+        }
+        for child in family.children {
+            let process_index = processes.len();
+            processes.push(child);
+            entries.push(GroupedEntry::Process(process_index));
+        }
+    }
+    GroupedList { headers, entries, processes }
+}
+
+/// [`visible_grouped`], then keep at most [`PROCESS_TABLE_CAP`] process rows.
+///
+/// Headers do not count toward the cap. Collapsed children are omitted from
+/// both `shown_processes` and `total_processes`, matching the tree footer.
+pub fn capped_visible_grouped<'a>(
+    rows: &'a [ProcessRow],
+    query: &str,
+    filter: ClassFilter,
+    sort: SortColumn,
+    dir: SortDir,
+    collapsed: &[String],
+) -> (GroupedList<'a>, usize, usize) {
+    let all = visible_grouped(rows, query, filter, sort, dir, collapsed);
+    let total = all.processes.len();
+    if total <= PROCESS_TABLE_CAP {
+        return (all, total, total);
+    }
+
+    let mut headers = Vec::new();
+    let mut entries = Vec::new();
+    let mut processes = Vec::new();
+    let mut shown = 0usize;
+    let mut current_header: Option<FamilyHeader> = None;
+    for row in all.rows() {
+        match row {
+            GroupedRow::Family(header) => {
+                if shown >= PROCESS_TABLE_CAP {
+                    break;
+                }
+                current_header = Some(header.clone());
+                // Collapsed families emit a header and no processes. Keep those
+                // headers while the process cap still has room.
+                if collapsed.iter().any(|key| key == &header.key) {
+                    let index = headers.len();
+                    headers.push(header.clone());
+                    entries.push(GroupedEntry::Family(index));
+                    current_header = None;
+                }
+            }
+            GroupedRow::Process(process) => {
+                if shown >= PROCESS_TABLE_CAP {
+                    break;
+                }
+                if let Some(header) = current_header.take() {
+                    let index = headers.len();
+                    headers.push(header);
+                    entries.push(GroupedEntry::Family(index));
+                }
+                let index = processes.len();
+                processes.push(process);
+                entries.push(GroupedEntry::Process(index));
+                shown += 1;
+            }
+        }
+    }
+    (GroupedList { headers, entries, processes }, shown, total)
+}
+
 /// Tab-separated process table (header + rows) for clipboard export.
 ///
 /// Uses the same columns as the Processes table. `cmd` is normalized and tabs/newlines stripped
@@ -1944,5 +2181,101 @@ mod tests {
         assert_eq!(total, PROCESS_TABLE_CAP + 1);
         assert_eq!(shown.len(), PROCESS_TABLE_CAP);
         assert_eq!(shown[0].process.pid, 1);
+    }
+
+    fn family_row(pid: u32, name: &str, exe: &str, cpu: f32, ram: u64) -> ProcessRow {
+        let mut row = seed_processes().into_iter().next().expect("seed");
+        row.pid = pid;
+        row.name = name.into();
+        row.exe = exe.into();
+        row.cpu = cpu;
+        row.ram_bytes = ram;
+        row.gpu = 0.0;
+        row.network_bps = 0;
+        row.disk_bps = 0;
+        row.cmd = name.into();
+        row.parent_pid = 0;
+        row.class = ProcessClass::App;
+        row
+    }
+
+    #[test]
+    fn family_key_uses_exe_basename_and_falls_back_to_name() {
+        let with_exe = family_row(1, "Cursor.exe", r"C:\Apps\Cursor.exe", 1.0, 10);
+        assert_eq!(family_key(&with_exe), "cursor");
+        let no_exe = family_row(2, "Brave.exe", "", 1.0, 10);
+        assert_eq!(family_key(&no_exe), "brave");
+        let unix = family_row(3, "node", "/usr/bin/node", 1.0, 10);
+        assert_eq!(family_key(&unix), "node");
+    }
+
+    #[test]
+    fn grouped_view_buckets_same_exe_and_sums_metrics() {
+        let rows = vec![
+            family_row(10, "Cursor.exe", r"C:\Apps\Cursor.exe", 4.0, 100),
+            family_row(11, "Cursor.exe", r"C:\Apps\Cursor.exe", 6.0, 50),
+            family_row(20, "brave.exe", r"C:\Apps\brave.exe", 2.0, 20),
+        ];
+        let grouped = visible_grouped(&rows, "", ClassFilter::All, SortColumn::Cpu, SortDir::Desc, &[]);
+        let painted = grouped.rows();
+        assert_eq!(painted.len(), 5);
+        match painted[0] {
+            GroupedRow::Family(header) => {
+                assert_eq!(header.key, "cursor");
+                assert_eq!(header.count, 2);
+                assert!((header.cpu - 10.0).abs() < f32::EPSILON);
+                assert_eq!(header.ram_bytes, 150);
+            }
+            GroupedRow::Process(_) => panic!("expected cursor family first"),
+        }
+        match painted[3] {
+            GroupedRow::Family(header) => {
+                assert_eq!(header.key, "brave");
+                assert_eq!(header.count, 1);
+            }
+            GroupedRow::Process(_) => panic!("expected brave family"),
+        }
+        let pids: Vec<u32> = grouped.processes().iter().map(|p| p.pid).collect();
+        assert_eq!(pids, vec![11, 10, 20]);
+    }
+
+    #[test]
+    fn grouped_view_collapses_children_and_keeps_totals() {
+        let rows = vec![
+            family_row(10, "node.exe", r"C:\node.exe", 3.0, 30),
+            family_row(11, "node.exe", r"C:\node.exe", 1.0, 10),
+            family_row(20, "code.exe", r"C:\code.exe", 2.0, 20),
+        ];
+        let grouped = visible_grouped(&rows, "", ClassFilter::All, SortColumn::Name, SortDir::Asc, &["node".into()]);
+        assert_eq!(grouped.processes().iter().map(|p| p.pid).collect::<Vec<_>>(), vec![20]);
+        let node = grouped.headers().iter().find(|h| h.key == "node").expect("node family");
+        assert_eq!(node.count, 2);
+        assert_eq!(node.ram_bytes, 40);
+        assert!(grouped.rows().iter().any(|row| matches!(row, GroupedRow::Family(h) if h.key == "node")));
+        assert!(grouped.rows().iter().all(|row| !matches!(row, GroupedRow::Process(p) if p.pid == 10 || p.pid == 11)));
+    }
+
+    #[test]
+    fn grouped_filter_drops_families_with_no_match() {
+        let rows = vec![family_row(10, "cursor", r"C:\Cursor.exe", 1.0, 10), family_row(20, "brave", r"C:\brave.exe", 1.0, 10)];
+        let grouped = visible_grouped(&rows, "brave", ClassFilter::All, SortColumn::Name, SortDir::Asc, &[]);
+        assert_eq!(grouped.headers().len(), 1);
+        assert_eq!(grouped.headers()[0].key, "brave");
+        assert_eq!(grouped.processes().len(), 1);
+    }
+
+    #[test]
+    fn capped_visible_grouped_counts_processes_not_headers() {
+        let mut rows = Vec::new();
+        for i in 0..PROCESS_TABLE_CAP {
+            rows.push(family_row(10_000 + i as u32, &format!("proc-{i}"), "", 1.0, 10));
+        }
+        rows.push(family_row(30_000, "extra", "", 1.0, 10));
+        let (shown, shown_n, total) = capped_visible_grouped(&rows, "", ClassFilter::All, SortColumn::Pid, SortDir::Asc, &[]);
+        assert_eq!(total, PROCESS_TABLE_CAP + 1);
+        assert_eq!(shown_n, PROCESS_TABLE_CAP);
+        assert_eq!(shown.processes().len(), PROCESS_TABLE_CAP);
+        assert_eq!(shown.headers().len(), PROCESS_TABLE_CAP);
+        assert!(shown.processes().iter().all(|p| p.pid != 30_000));
     }
 }

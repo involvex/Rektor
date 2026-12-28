@@ -44,7 +44,7 @@ fn view_chip(k: &Kit, label: &str, key: &str, selected: bool, view: ProcessView)
     row()
         .key(key)
         .h(26.0)
-        .px(12.0)
+        .px(10.0)
         .center_y()
         .radius(9999.0)
         .fill(bg)
@@ -53,7 +53,11 @@ fn view_chip(k: &Kit, label: &str, key: &str, selected: bool, view: ProcessView)
         .on_press(move |s: &mut State| s.set_process_view(view))
         .role("radio")
         .checked(selected)
-        .help(if view == ProcessView::Tree { "Show processes by parent" } else { "Show a flat process list" })
+        .help(match view {
+            ProcessView::Tree => "Show processes by parent",
+            ProcessView::Grouped => "Group processes by executable",
+            ProcessView::List => "Show a flat process list",
+        })
         .child(text(label).font(FONT_LABEL).color(fg))
 }
 
@@ -157,7 +161,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         "search-processes",
         "Filter by name, PID, or cmd",
         "Search processes",
-        200.0,
+        160.0,
         |s: &mut State| &mut s.process_query,
     );
 
@@ -197,7 +201,8 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .gap(6.0)
         .center_y()
         .child(view_chip(k, "List", "view-list", s.process_view == ProcessView::List, ProcessView::List))
-        .child(view_chip(k, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree));
+        .child(view_chip(k, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree))
+        .child(view_chip(k, "Groups", "view-groups", s.process_view == ProcessView::Grouped, ProcessView::Grouped));
 
     let filters = row().key("toolbar-filters").gap(10.0).center_y().min_w(0.0).child(search).child(chips).child(view);
 
@@ -211,6 +216,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
 
     let copy = Button::new("Copy")
         .variant(ButtonVariant::Ghost)
+        .icon(k.glyph.copy)
         .on_press(|s: &mut State, tx: &mut Tx| {
             let rows = s.visible_process_rows();
             tx.copy(telemetry::processes_tsv(&rows));
