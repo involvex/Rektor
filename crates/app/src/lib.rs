@@ -292,10 +292,8 @@ impl State {
 
     pub fn set_session_history(&mut self, on: bool) {
         self.session_history = on;
-        if on {
-            if let Some(path) = &self.history_path {
-                self.session_log = load_session_history(path);
-            }
+        if on && let Some(path) = &self.history_path {
+            self.session_log = load_session_history(path);
         }
         self.persist_settings();
     }
