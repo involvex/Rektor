@@ -4,12 +4,12 @@ System process and telemetry monitor built with [Rune](https://github.com/anomal
 
 ## Features
 
-- Processes: filter, sort, list or tree, a capped virtualized table, Run, and End Task / End tree. A refused kill stays in the list and shows a toast.
+- Processes: filter, sort, list or tree, a capped virtualized table, Run, and End Task / End tree. Live process CPU is machine-wide `0–100%`. A refused kill stays in the list and shows a toast.
 - Performance: CPU, memory, disk, and network. CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent. The per-core grid shows every logical CPU.
 - Network: host throughput and a filterable, capped, virtualized socket table.
 - Inspector: command, executable path, open file location, and priority (Idle through High).
 - Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only) and Services (start, stop, restart, and Manual / Automatic / Disabled).
-- Settings: sample interval, pause, and always on top.
+- Settings: sample interval, pause, always on top, remappable in-app shortcuts, and Reset defaults.
 
 Startup Apps and Services are hidden off Windows, so the Linux screenshots below are Processes, Performance, and Network.
 

@@ -7,28 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Settings can remap in-app shortcuts. Click a shortcut row, press the new chord, and Escape cancels. A chord already used by another action is refused. Overrides persist in the settings file; older files keep the defaults. Reset defaults restores the 1.0s interval, sampling, always on top, and shortcuts.
-
-### Fixed
-
-- Live process CPU is machine-wide (`0–100%`), matching the host card and Task Manager. sysinfo's per-core figure is divided by the logical CPU count.
-- Live sampling runs on the Settings interval instead of every input, hover, or spring frame. One sample builds the process list once, queries priority only for the inspected process, and enumerates sockets once.
-- The Windows desktop binary is a GUI subsystem app, so Start, the installer, and Task Manager launch no longer flash a console.
-
-## [0.1.6] - 2026-12-27
+## [0.1.6] - 2026-12-28
 
 ### Added
 
-- Windows installer (`rektor-setup-windows-x64.exe`) that installs Rektor under Program Files and, by default, registers it as the Task Manager via Image File Execution Options. Restore Windows Task Manager, `--restore-task-manager`, and uninstall remove that registration when it still points at this install. The portable `rektor-windows-x64.exe` stays available.
-- The Network socket table is capped at 200 rows after filter/sort, virtualized with `El::virtual_rows`, and shows `Showing N of M` when the cap hides rows.
-- Processes toolbar Run opens a dialog that launches a typed command. Windows uses `ShellExecuteW`; other hosts spawn with `std::process::Command`. Mock adds a synthetic process row. Empty input keeps Run disabled.
+- Windows installer (`rektor-setup-windows-x64.exe`) that installs Rektor under Program Files and, by default, registers it as the Task Manager via Image File Execution Options. Restore Windows Task Manager, `--restore-task-manager`, and uninstall remove that registration when it still points at this install. The portable `rektor-windows-x64.exe` stays available ([#44](https://github.com/involvex/Rektor/pull/44)).
+- The Network socket table is capped at 200 rows after filter/sort, virtualized with `El::virtual_rows`, and shows `Showing N of M` when the cap hides rows ([#45](https://github.com/involvex/Rektor/pull/45)).
+- Processes toolbar Run opens a dialog that launches a typed command. Windows uses `ShellExecuteW`; other hosts spawn with `std::process::Command`. Mock adds a synthetic process row. Empty input keeps Run disabled ([#45](https://github.com/involvex/Rektor/pull/45)).
+- Settings can remap in-app shortcuts. Click a shortcut row, press the new chord, and Escape cancels. A chord already used by another action is refused. Overrides persist in the settings file; older files keep the defaults. Reset defaults restores the 1.0s interval, sampling, always on top, and shortcuts ([#47](https://github.com/involvex/Rektor/pull/47)).
 
 ### Changed
 
 - The desktop package and binary are named `rektor`.
 - The Processes copy action is labeled Copy so Run and End Task stay on the default window.
+
+### Fixed
+
+- Live process CPU is machine-wide (`0–100%`), matching the host card and Task Manager. sysinfo's per-core figure is divided by the logical CPU count ([#47](https://github.com/involvex/Rektor/pull/47)).
+- Live sampling runs on the Settings interval instead of every input, hover, or spring frame. One sample builds the process list once, queries priority only for the inspected process, and enumerates sockets once ([#46](https://github.com/involvex/Rektor/pull/46)).
+- The Windows desktop binary is a GUI subsystem app, so Start, the installer, and Task Manager launch no longer flash a console ([#46](https://github.com/involvex/Rektor/pull/46)).
 
 ## [0.1.5] - 2026-12-14
 

@@ -2,6 +2,8 @@
 
 ## Now (v0.1.6)
 
+- [ ] Cut v0.1.6 — installer, virtualized sockets, Run new task, machine-wide process CPU, remappable Settings shortcuts; tag `v0.1.6` and both Windows assets
+
 ## Next
 
 - [ ] Opt-in short session history — capped on-disk ring of host CPU / memory / disk / network and the top few process names, default off, Settings toggle. Never write command lines, user names, or remote addresses. Pure telemetry module + file tests, same atomic-write pattern as `settings_file.rs`
