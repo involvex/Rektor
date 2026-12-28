@@ -506,6 +506,10 @@ impl TelemetrySource for SysinfoSource {
     fn run_task(&mut self, command: &str) -> ServiceActionOutcome {
         crate::spawn_run_command(command)
     }
+
+    fn who_has_file_open(&mut self, path: &str) -> crate::FileLockLookup {
+        crate::who_has_file_open(path)
+    }
 }
 
 fn read_gpu(gpus: &Gpus) -> GpuSnapshot {

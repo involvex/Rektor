@@ -1,7 +1,11 @@
 //! Settings workspace: sample interval, pause, always-on-top, session history, remappable shortcuts, and backend notes.
 
 use rune::{El, ScrollSpec, Spring, TextStyle, col, row, text};
+#[cfg(windows)]
+use rune_kit::TextInput;
 use rune_kit::{Button, ButtonVariant, Keybind, Kit};
+#[cfg(windows)]
+use telemetry::FileLockLookup;
 
 use crate::State;
 use crate::keymap::{HotkeyAction, visible_actions};
@@ -236,7 +240,18 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .gap(12.0)
         .child(settings_card(k, "settings-sampling", "Sampling", sampling_body))
         .child(settings_card(k, "settings-window", "Window", window_body))
-        .child(settings_card(k, "settings-history", "Session history", history_body))
+        .child(settings_card(k, "settings-history", "Session history", history_body));
+    let cards = {
+        #[cfg(windows)]
+        {
+            cards.child(settings_card(k, "settings-file-locks", "Who has this file open", file_lock_card(s, k)))
+        }
+        #[cfg(not(windows))]
+        {
+            cards
+        }
+    };
+    let cards = cards
         .child(settings_card(k, "settings-shortcuts", "Keyboard shortcuts", shortcuts_body))
         .child(settings_card(k, "settings-reset-card", "Defaults", reset_body))
         .child(settings_card(k, "settings-backend", "Telemetry", backend_body))
@@ -254,4 +269,65 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .fill(k.c.layer_01)
         .child(text("Settings").font(FONT_UI_SEMI).color(k.c.text_base))
         .child(col().key("settings-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(cards))
+}
+
+#[cfg(windows)]
+fn file_lock_card(s: &State, k: &Kit) -> El {
+    let lookup = Button::new("Lookup")
+        .on_press(|s: &mut State| s.lookup_file_locks())
+        .build(k)
+        .key("settings-file-lock-lookup")
+        .help("List processes that have this path open");
+
+    let mut body = col()
+        .w_full()
+        .gap(10.0)
+        .child(
+            text("Type a path or drop a file. Restart Manager lists the locking processes. This lookup is read-only.")
+                .font(FONT_UI)
+                .color(k.c.text_muted),
+        )
+        .child(
+            TextInput::new(&s.file_lock_query)
+                .placeholder(r"C:\path\to\file.txt")
+                .label("File path")
+                .width(Some(360.0))
+                .height(32.0)
+                .on_edit(|s: &mut State| &mut s.file_lock_query)
+                .build(k)
+                .key("settings-file-lock-path"),
+        )
+        .child(lookup)
+        .on_drop_files(|s: &mut State, files, _| {
+            if let Some(path) = files.first() {
+                s.accept_dropped_lock_path(path);
+            }
+        });
+
+    match &s.file_lock_result {
+        None => body,
+        Some(FileLockLookup::Lockers(lockers)) if lockers.is_empty() => {
+            body.child(text("No processes have that file open.").font(FONT_UI).color(k.c.text_muted).key("settings-file-lock-empty"))
+        }
+        Some(FileLockLookup::Lockers(lockers)) => {
+            for (index, locker) in lockers.iter().enumerate() {
+                body = body.child(
+                    text(format!("{}  PID {}", locker.name, locker.pid))
+                        .font(FONT_MONO)
+                        .color(k.c.text_base)
+                        .key(format!("settings-file-lock-row-{index}")),
+                );
+            }
+            body
+        }
+        Some(FileLockLookup::Failed(err)) => {
+            body.child(text(err.clone()).font(FONT_UI).color(k.c.danger.fg).key("settings-file-lock-error"))
+        }
+        Some(FileLockLookup::Unsupported) => body.child(
+            text("Who has this file open is available on Windows.")
+                .font(FONT_UI)
+                .color(k.c.text_muted)
+                .key("settings-file-lock-unsupported"),
+        ),
+    }
 }

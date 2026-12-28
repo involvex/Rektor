@@ -6,6 +6,7 @@
 
 #![deny(unsafe_code)]
 
+mod file_locks;
 mod priority;
 mod process_gpu;
 mod process_net;
@@ -17,6 +18,10 @@ mod startup;
 mod sysinfo_source;
 mod task_manager;
 
+pub use file_locks::{
+    FileLockLookup, FileLocker, MOCK_LOCKED_PATH, filter_lockers, mock_who_has_file_open, normalize_lock_path, parse_rm_app_name,
+    seed_file_lockers, who_has_file_open,
+};
 pub use priority::{ProcessPriority, query_process_priority, set_process_priority};
 pub use run_task::{RunCommand, parse_run_command, run_command_name, spawn_run_command};
 pub use services::{
@@ -436,6 +441,10 @@ pub trait TelemetrySource {
     fn run_task(&mut self, _command: &str) -> ServiceActionOutcome {
         ServiceActionOutcome::Unsupported
     }
+    /// Read-only list of processes using `path`. Default is unsupported.
+    fn who_has_file_open(&mut self, _path: &str) -> crate::FileLockLookup {
+        crate::FileLockLookup::Unsupported
+    }
 }
 
 /// Runtime switch between mock and live backends.
@@ -571,6 +580,13 @@ impl TelemetrySource for LiveSource {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.run_task(command),
             Self::Sysinfo(s) => s.run_task(command),
+        }
+    }
+
+    fn who_has_file_open(&mut self, path: &str) -> FileLockLookup {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.who_has_file_open(path),
+            Self::Sysinfo(s) => s.who_has_file_open(path),
         }
     }
 }
@@ -938,6 +954,10 @@ impl TelemetrySource for MockSource {
             priority: None,
         });
         ServiceActionOutcome::Ok
+    }
+
+    fn who_has_file_open(&mut self, path: &str) -> FileLockLookup {
+        mock_who_has_file_open(path)
     }
 }
 

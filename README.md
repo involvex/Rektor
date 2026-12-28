@@ -8,7 +8,7 @@ System process and telemetry monitor built with [Rune](https://github.com/anomal
 - Performance: CPU, memory, disk, and network. CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent. The per-core grid shows every logical CPU.
 - Network: host throughput and a filterable, capped, virtualized socket table.
 - Inspector: command, executable path, open file location, and priority (Idle through High).
-- Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only) and Services (start, stop, restart, and Manual / Automatic / Disabled).
+- Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only), Services (start, stop, restart, and Manual / Automatic / Disabled), and a read-only "Who has this file open" lookup.
 - Settings: sample interval, pause, always on top, opt-in session history, remappable in-app shortcuts, and Reset defaults.
 
 Startup Apps and Services are hidden off Windows, so the Linux screenshots below are Processes, Performance, and Network.
