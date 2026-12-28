@@ -1,10 +1,11 @@
 //! Shell toolbars: Processes filters plus shared sampling controls.
 
-use rune::{El, HelpKey, Spring, TextEdit, TextStyle, Tx, el, row, spacer, text};
+use rune::{El, Spring, TextEdit, TextStyle, Tx, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 use telemetry::{ClassFilter, ProcessClass, ProcessView, ServiceFilter, StartupFilter};
 
 use crate::State;
+use crate::keymap::HotkeyAction;
 
 const TOOLBAR_H: f32 = 50.0;
 const CHIP_SPRING: Spring = Spring::new(0.16, 0.0);
@@ -98,10 +99,11 @@ fn pause_button(s: &State, k: &Kit) -> El {
         .build(k)
         .key("pause")
         .help(if s.paused { "Resume telemetry" } else { "Pause telemetry" })
-        .help_keys(["Space"])
+        .help_keys(s.keymap.keycaps(HotkeyAction::Pause))
 }
 
 fn search_field(
+    s: &State,
     edit: &TextEdit,
     k: &Kit,
     key: &'static str,
@@ -109,10 +111,12 @@ fn search_field(
     label: &str,
     on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static,
 ) -> El {
-    search_field_width(edit, k, key, placeholder, label, 280.0, on_edit)
+    search_field_width(s, edit, k, key, placeholder, label, 280.0, on_edit)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn search_field_width(
+    s: &State,
     edit: &TextEdit,
     k: &Kit,
     key: &'static str,
@@ -121,6 +125,8 @@ fn search_field_width(
     width: f32,
     on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static,
 ) -> El {
+    let search_caps = s.keymap.keycaps(HotkeyAction::FocusSearch);
+    let cmd_caps = s.keymap.keycaps(HotkeyAction::FocusSearchCmd);
     TextInput::new(edit)
         .placeholder(placeholder)
         .label(label)
@@ -133,9 +139,9 @@ fn search_field_width(
         // Startup / Services (shared "search" was wiping the other sections' queries).
         .key(key)
         .help("Focus filter")
-        .help_keys(["/"])
+        .help_keys(search_caps)
         .help_row("Focus filter")
-        .help_keys([HelpKey::cmd(), HelpKey::text("K")])
+        .help_keys(cmd_caps)
 }
 
 fn toolbar_shell(k: &Kit) -> El {
@@ -145,6 +151,7 @@ fn toolbar_shell(k: &Kit) -> El {
 
 pub fn processes_toolbar(s: &State, k: &Kit) -> El {
     let search = search_field_width(
+        s,
         &s.process_query,
         k,
         "search-processes",
@@ -200,7 +207,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .build(k)
         .key("toggle-inspector")
         .help(if s.inspector_open { "Hide the process inspector" } else { "Show the process inspector" })
-        .help_keys(["Enter"]);
+        .help_keys(s.keymap.keycaps(HotkeyAction::OpenInspector));
 
     let copy = Button::new("Copy")
         .variant(ButtonVariant::Ghost)
@@ -229,7 +236,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .build(k)
         .key("end-task")
         .help("End the selected process")
-        .help_keys(["Delete"]);
+        .help_keys(s.keymap.keycaps(HotkeyAction::EndTask));
 
     let actions = row()
         .key("toolbar-actions")
@@ -294,6 +301,7 @@ fn service_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Service
 
 pub fn startup_toolbar(s: &State, k: &Kit) -> El {
     let search = search_field(
+        s,
         &s.startup_query,
         k,
         "search-startup",
@@ -317,7 +325,7 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
 
 pub fn services_toolbar(s: &State, k: &Kit) -> El {
     let search =
-        search_field(&s.service_query, k, "search-services", "Filter by name or description", "Search services", |s: &mut State| {
+        search_field(s, &s.service_query, k, "search-services", "Filter by name or description", "Search services", |s: &mut State| {
             &mut s.service_query
         });
 
@@ -337,10 +345,15 @@ pub fn services_toolbar(s: &State, k: &Kit) -> El {
 }
 
 pub fn network_toolbar(s: &State, k: &Kit) -> El {
-    let search =
-        search_field(&s.socket_query, k, "search-sockets", "Filter sockets by process, IP, or port", "Search sockets", |s: &mut State| {
-            &mut s.socket_query
-        });
+    let search = search_field(
+        s,
+        &s.socket_query,
+        k,
+        "search-sockets",
+        "Filter sockets by process, IP, or port",
+        "Search sockets",
+        |s: &mut State| &mut s.socket_query,
+    );
 
     toolbar_shell(k)
         .child(text("Network").font(FONT_UI_SEMI).color(k.c.text_base))

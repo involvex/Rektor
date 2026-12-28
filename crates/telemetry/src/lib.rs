@@ -97,6 +97,19 @@ pub fn keep_last_nonempty<T>(previous: Vec<T>, next: Vec<T>) -> (Vec<T>, bool) {
 
 /// Bar height as a fraction of the track, clamped to `0.0..=1.0`.
 ///
+/// Convert sysinfo per-core process CPU to a machine-wide percent (`0–100`).
+///
+/// `Process::cpu_usage()` reports 100% when a process saturates one logical CPU,
+/// so a busy thread can read over 100% on a multi-core host. Divide by the
+/// logical CPU count so the Processes table matches the host card and Task Manager.
+pub fn machine_cpu_pct(per_core_pct: f32, logical_cpus: usize) -> f32 {
+    if !per_core_pct.is_finite() || per_core_pct <= 0.0 {
+        return 0.0;
+    }
+    let cores = logical_cpus.max(1) as f32;
+    (per_core_pct / cores).clamp(0.0, 100.0)
+}
+
 /// CPU and GPU charts pass `scale_max = 100.0` so a quiet 2% sample stays short.
 /// Throughput charts pass the series maximum instead.
 pub fn bar_fill(value: f32, scale_max: f32) -> f32 {
@@ -193,7 +206,7 @@ pub struct ProcessRow {
     pub name: String,
     pub user: String,
     pub class: ProcessClass,
-    /// CPU percent of one logical core (0–100+).
+    /// Machine-wide CPU percent (`0–100`). Live samples convert sysinfo's per-core figure.
     pub cpu: f32,
     pub ram_bytes: u64,
     pub gpu: f32,
@@ -1733,6 +1746,16 @@ mod tests {
     fn normalize_cmd_collapses_control_and_space() {
         let raw = "pwsh.exe\n-Command\t{ \"a\": 1 }";
         assert_eq!(normalize_cmd(raw), "pwsh.exe -Command { \"a\": 1 }");
+    }
+
+    #[test]
+    fn machine_cpu_pct_divides_by_logical_cores() {
+        assert!((machine_cpu_pct(103.2, 12) - 8.6).abs() < 0.001);
+        assert_eq!(machine_cpu_pct(100.0, 1), 100.0);
+        assert_eq!(machine_cpu_pct(50.0, 0), 50.0);
+        assert_eq!(machine_cpu_pct(0.0, 12), 0.0);
+        assert_eq!(machine_cpu_pct(f32::NAN, 12), 0.0);
+        assert_eq!(machine_cpu_pct(2400.0, 12), 100.0);
     }
 
     #[test]

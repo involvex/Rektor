@@ -21,7 +21,7 @@ use crate::sockets::{SocketRow, attach_socket_process_names, collect_socket_snap
 use crate::startup::{StartupApp, collect_startup_apps};
 use crate::{
     EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, keep_last_nonempty,
-    normalize_cmd, shift_push, vram_commit_pct,
+    machine_cpu_pct, normalize_cmd, shift_push, vram_commit_pct,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -297,7 +297,7 @@ impl SysinfoSource {
                     name,
                     user,
                     class,
-                    cpu: proc.cpu_usage().clamp(0.0, 400.0),
+                    cpu: machine_cpu_pct(proc.cpu_usage(), cpu_cores),
                     ram_bytes: proc.memory(),
                     gpu: self.last_gpu_rates.get(&pid_u).copied().unwrap_or(0.0).clamp(0.0, 400.0),
                     network_bps: self.last_net_rates.get(&pid_u).copied().unwrap_or(0),
@@ -605,6 +605,9 @@ mod tests {
         assert!(!sample.processes.is_empty());
         assert!(sample.cpu_cores >= 1);
         assert!(!sample.gpu_name.is_empty());
+        for proc in &sample.processes {
+            assert!((0.0..=100.0).contains(&proc.cpu), "pid {} cpu {}", proc.pid, proc.cpu);
+        }
     }
 
     #[test]

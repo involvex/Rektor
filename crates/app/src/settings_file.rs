@@ -1,23 +1,26 @@
-//! Desktop user settings: sample interval, pause, and always-on-top.
+//! Desktop user settings: sample interval, pause, always-on-top, and hotkeys.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
-//! keeps the defaults (`1.0` seconds, not paused, not always on top) and is not
-//! created until a setting changes.
+//! keeps the defaults (`1.0` seconds, not paused, not always on top, default
+//! hotkeys) and is not created until a setting changes.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+use crate::keymap::{Chord, HotkeyAction, Keymap};
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct UserSettings {
     pub sample_secs: f64,
     pub paused: bool,
     pub always_on_top: bool,
+    pub keymap: Keymap,
 }
 
 impl Default for UserSettings {
     fn default() -> Self {
-        Self { sample_secs: 1.0, paused: false, always_on_top: false }
+        Self { sample_secs: 1.0, paused: false, always_on_top: false, keymap: Keymap::default() }
     }
 }
 
@@ -51,15 +54,26 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
     };
     let paused = if settings.paused { "true" } else { "false" };
     let always_on_top = if settings.always_on_top { "true" } else { "false" };
-    format!("sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\n")
+    let mut out = format!("sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\n");
+    for (action, chord) in settings.keymap.overrides() {
+        out.push_str("hotkey.");
+        out.push_str(&action.file_id());
+        out.push('=');
+        out.push_str(&chord.to_file());
+        out.push('\n');
+    }
+    out
 }
 
 /// `None` when a required key is missing, duplicated, unknown, or has a value outside the chip set.
 /// `always_on_top` is optional so pre-v0.1.4 files still load (`false`).
+/// `hotkey.*` keys are optional; missing binds keep [`Keymap::default`].
 pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
     let mut paused = None;
     let mut always_on_top = None;
+    let mut keymap = Keymap::default();
+    let mut seen_hotkeys: Vec<HotkeyAction> = Vec::new();
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -86,10 +100,19 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
                     _ => return None,
                 };
             }
+            other if other.starts_with("hotkey.") => {
+                let action = HotkeyAction::from_file_id(other.strip_prefix("hotkey.")?)?;
+                if seen_hotkeys.contains(&action) {
+                    return None;
+                }
+                let chord = Chord::parse(value)?;
+                keymap.apply_file_binding(action, chord);
+                seen_hotkeys.push(action);
+            }
             _ => return None,
         }
     }
-    Some(UserSettings { sample_secs: sample_secs?, paused: paused?, always_on_top: always_on_top.unwrap_or(false) })
+    Some(UserSettings { sample_secs: sample_secs?, paused: paused?, always_on_top: always_on_top.unwrap_or(false), keymap })
 }
 
 /// Missing, unreadable, or malformed files return [`UserSettings::default`].
