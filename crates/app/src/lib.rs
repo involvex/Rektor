@@ -337,6 +337,7 @@ impl State {
         self.capturing_hotkey = None;
         self.hotkey_error = None;
         self.session_history = false;
+        self.session_log = SessionHistory::new();
         self.set_always_on_top(false);
         self.persist_settings();
     }
@@ -2775,11 +2776,14 @@ mod tests {
         });
         assert!(rt.state.capturing_hotkey.is_none());
 
+        rt.state.session_history = true;
+        rt.state.session_log.push_sample(&rt.state.sample, 1);
         rt.state.reset_defaults();
         assert_eq!(rt.state.sample_secs, 1.0);
         assert!(!rt.state.paused);
         assert!(!rt.state.always_on_top);
         assert!(!rt.state.session_history);
+        assert!(rt.state.session_log.is_empty());
         assert!(rt.state.keymap.is_default());
         press(&mut rt, Key::Text(" ".into()));
         assert!(rt.state.paused);
