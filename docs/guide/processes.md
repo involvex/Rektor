@@ -1,0 +1,45 @@
+# Processes
+
+Processes is the start screen. The toolbar filters by name, PID, or command, and by class: All, Apps, Background, or System. **List** is the flat sort. **Tree** nests rows by parent PID, keeps ancestors of a filter match, and collapses on the row twisty. **Groups** buckets rows that share an executable.
+
+![Processes with the inspector open](screenshots/processes.png)
+
+The table caps at 200 rows after filter and sort. The footer shows `Showing N of M` when the cap hides rows. Only the scroll window is mounted. **Copy** writes the same capped window as TSV. Command lines are normalized so control characters cannot paint over rows. Each row starts with a colored letter chip. CPU, RAM, and GPU values tint as they rise. The scrollbar stays visible.
+
+Live process CPU is machine-wide `0–100%`. Per-process GPU, network, and disk cells carry a provenance badge when the counter is estimated or unavailable. See [Telemetry](telemetry.md).
+
+Letter keys cycle the selection to the next visible name that starts with that letter. A remapped shortcut on the same letter still wins. Typing in the filter or a dialog does not jump.
+
+## Tree view
+
+![Processes in tree view](screenshots/processes-tree.png)
+
+Tree view follows `parent_pid`. Copy and End Task next-row selection stay inside the same capped window, including collapsed branches.
+
+## Groups view
+
+![Processes in groups view](screenshots/processes-groups.png)
+
+Groups view buckets rows by executable. The family header is not selectable and shows summed CPU, RAM, GPU, network, and disk. Collapse children from the family twisty. The 200-row cap counts processes, not headers.
+
+## Inspector
+
+Select a row, or press Enter, to open the inspector. It shows the process name, PID, user, class, command, CPU, RAM, GPU, network, disk, executable path, working directory, parent PID, threads, and file descriptors. Live file descriptors show `—`.
+
+**Copy Command** copies the command line. **Open file location** opens the executable in the file manager (`explorer.exe /select,` on Windows). An empty path or a spawn error is a toast.
+
+Priority buttons set Idle, Below normal, Normal, Above normal, or High. Access denied toasts **Needs elevation**.
+
+## Run a new task
+
+![Run new task dialog](screenshots/run-task.png)
+
+**Run** opens a command dialog. Empty input keeps Run disabled. Windows launches with `ShellExecuteW`. Arguments after the first token are passed through. Failures toast. Run does not add elevation.
+
+## End Task
+
+![End Task confirm dialog](screenshots/end-task.png)
+
+**End Task** on the toolbar or in the inspector opens a confirm dialog. Escape or Cancel dismisses it. Confirm ends the task and selects the next visible table row. A refused kill stays in the list and shows a toast. Unix `EPERM` / `EACCES` toast elevation; other refusals toast failure.
+
+When the selection has children, the dialog also offers **End tree**. Children end first, then the parent.

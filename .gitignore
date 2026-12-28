@@ -2,6 +2,7 @@
 /target-agent
 /target-a11y
 /dist
+/docs/book
 /.idea
 *.iml
 .DS_Store

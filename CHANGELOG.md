@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Processes letter keys cycle the selection to the next visible name starting with that letter. A remapped shortcut on the same letter still wins.
 - Processes Groups view buckets rows that share an executable, shows summed CPU, RAM, GPU, network, and disk on the family header, and collapses children from the twisty.
 - The Processes table shows an always-visible scrollbar, letter chips, a selected-row accent, and heat-tinted CPU, RAM, and GPU values.
+- A user guide with Windows screenshots, published to GitHub Pages from `docs/guide`.
 
 ## [0.1.6] - 2026-12-28
 

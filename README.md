@@ -4,20 +4,22 @@ System process and telemetry monitor built with [Rune](https://github.com/anomal
 
 ## Features
 
-- Processes: filter, sort, list or tree, a capped virtualized table, Run, and End Task / End tree. Live process CPU is machine-wide `0–100%`. A refused kill stays in the list and shows a toast.
+- Processes: filter, sort, list, tree, or groups, a capped virtualized table, Run, and End Task / End tree. Live process CPU is machine-wide `0–100%`. A refused kill stays in the list and shows a toast.
 - Performance: CPU, memory, disk, and network. CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent. The per-core grid shows every logical CPU.
 - Network: host throughput and a filterable, capped, virtualized socket table.
 - Inspector: command, executable path, open file location, and priority (Idle through High).
 - Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only), Services (start, stop, restart, and Manual / Automatic / Disabled), and a read-only "Who has this file open" lookup.
 - Settings: sample interval, pause, always on top, opt-in session history, remappable in-app shortcuts, and Reset defaults.
 
-Startup Apps and Services are hidden off Windows, so the Linux screenshots below are Processes, Performance, and Network.
+Startup Apps and Services are hidden off Windows.
 
-![Processes](docs/screenshots/processes.png)
+Full guide: [https://involvex.github.io/Rektor/](https://involvex.github.io/Rektor/). Sources live in [`docs/guide`](docs/guide). Build locally with `mdbook build`.
 
-![Performance](docs/screenshots/performance.png)
+![Processes](docs/guide/screenshots/processes.png)
 
-![Network](docs/screenshots/network.png)
+![Performance](docs/guide/screenshots/performance.png)
+
+![Network](docs/guide/screenshots/network.png)
 
 ## Develop (desktop)
 
@@ -26,6 +28,14 @@ rune dev
 ```
 
 Edit `crates/app/src/view.rs` and `crates/app/src/ui/**/*.rs` for hot patch. Struct / `State` or signature changes rebuild and relaunch.
+
+Build the documentation site with [mdBook](https://rust-lang.github.io/mdBook/):
+
+```sh
+mdbook build
+```
+
+That writes static HTML to `docs/book`. `.github/workflows/pages.yml` builds the book on pull requests and deploys it to GitHub Pages on `main`.
 
 ## Verify
 
