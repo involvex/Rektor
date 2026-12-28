@@ -11,8 +11,8 @@ use std::time::Duration;
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
     ClassFilter, EndTaskOutcome, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
-    ServiceSortColumn, ServiceStartType, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn, TelemetrySource,
-    capped_visible_rows, capped_visible_tree, subtree_pids,
+    ServiceSortColumn, ServiceStartType, SessionHistory, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn,
+    TelemetrySource, capped_visible_rows, capped_visible_tree, load_session_history, save_session_history, subtree_pids,
 };
 
 pub use view::view;
@@ -144,10 +144,16 @@ pub struct State {
     pub paused: bool,
     /// Keep the desktop window above others (`WindowHandle::set_always_on_top`).
     pub always_on_top: bool,
+    /// Opt-in short session history. Default off. Never records command lines, users, or remotes.
+    pub session_history: bool,
+    /// In-memory ring mirrored to [`Self::history_path`] when history is on.
+    pub session_log: SessionHistory,
     /// Live sample interval in seconds (Settings chips: 0.5 / 1.0 / 2.0).
     pub sample_secs: f64,
     /// Desktop config path. `None` in headless tests so they never read or write the user file.
     pub settings_path: Option<PathBuf>,
+    /// Desktop history path. `None` in headless tests so they never write the user history file.
+    pub history_path: Option<PathBuf>,
     /// Native window for always-on-top. Set from desktop `App::on_window`; stays `None` headless.
     pub window: Option<WindowHandle>,
     pub inspector_open: bool,
@@ -210,8 +216,11 @@ impl State {
             run_task_command: TextEdit::default(),
             paused: false,
             always_on_top: false,
+            session_history: false,
+            session_log: SessionHistory::new(),
             sample_secs: 1.0,
             settings_path: None,
+            history_path: None,
             window: None,
             inspector_open: true,
             sample,
@@ -244,8 +253,14 @@ impl State {
         state.sample_secs = loaded.sample_secs;
         state.paused = loaded.paused;
         state.always_on_top = loaded.always_on_top;
+        state.session_history = loaded.session_history;
         state.keymap = loaded.keymap;
         state.settings_path = Some(path);
+        let history_path = settings_file::user_session_history_path();
+        if state.session_history {
+            state.session_log = load_session_history(&history_path);
+        }
+        state.history_path = Some(history_path);
         state
     }
 
@@ -271,6 +286,20 @@ impl State {
         self.persist_settings();
     }
 
+    pub fn toggle_session_history(&mut self) {
+        self.set_session_history(!self.session_history);
+    }
+
+    pub fn set_session_history(&mut self, on: bool) {
+        self.session_history = on;
+        if on {
+            if let Some(path) = &self.history_path {
+                self.session_log = load_session_history(path);
+            }
+        }
+        self.persist_settings();
+    }
+
     /// Desktop `App::on_window`: remember the handle and apply the persisted stacking flag.
     pub fn attach_window(&mut self, window: WindowHandle) {
         window.set_always_on_top(self.always_on_top);
@@ -285,6 +314,7 @@ impl State {
             sample_secs: self.sample_secs,
             paused: self.paused,
             always_on_top: self.always_on_top,
+            session_history: self.session_history,
             keymap: self.keymap.clone(),
         };
         // A failed write keeps the in-memory setting. The next change tries again.
@@ -301,15 +331,27 @@ impl State {
         self.hotkey_error = None;
     }
 
-    /// Restore sample interval, pause, always-on-top, and hotkeys.
+    /// Restore sample interval, pause, always-on-top, session history, and hotkeys.
     pub fn reset_defaults(&mut self) {
         self.sample_secs = 1.0;
         self.paused = false;
         self.keymap = keymap::Keymap::default();
         self.capturing_hotkey = None;
         self.hotkey_error = None;
+        self.session_history = false;
         self.set_always_on_top(false);
         self.persist_settings();
+    }
+
+    fn record_session_sample(&mut self) {
+        if !self.session_history {
+            return;
+        }
+        let unix_secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        self.session_log.push_sample(&self.sample, unix_secs);
+        if let Some(path) = &self.history_path {
+            drop(save_session_history(path, &self.session_log));
+        }
     }
 
     fn apply_captured_chord(&mut self, chord: keymap::Chord) {
@@ -1020,6 +1062,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         } else if s.selected_service.is_none() {
             s.selected_service = s.sample.services.first().map(|svc| svc.name.clone());
         }
+        s.record_session_sample();
         changed = true;
     }
     let wake_secs = if s.paused {
@@ -2592,6 +2635,7 @@ mod tests {
         assert!(rt.find("settings-sampling").is_some());
         assert!(rt.find("settings-window").is_some());
         assert!(rt.find("settings-always-on-top").is_some());
+        assert!(rt.find("settings-session-history").is_some());
         assert!(rt.find("settings-shortcuts").is_some());
         assert!(rt.find("settings-shortcut-0").is_some());
         assert!(rt.find("settings-interval-1").is_some());
@@ -2629,8 +2673,13 @@ mod tests {
         assert_eq!(missing, settings_file::UserSettings::default());
         assert!(!path.exists(), "loading a missing file must not create it");
 
-        let written =
-            settings_file::UserSettings { sample_secs: 2.0, paused: true, always_on_top: true, keymap: keymap::Keymap::default() };
+        let written = settings_file::UserSettings {
+            sample_secs: 2.0,
+            paused: true,
+            always_on_top: true,
+            session_history: true,
+            keymap: keymap::Keymap::default(),
+        };
         settings_file::save_user_settings(&path, &written).expect("save");
         assert_eq!(settings_file::load_user_settings(&path), written);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
@@ -2666,7 +2715,21 @@ mod tests {
         assert_eq!(loaded.sample_secs, 0.5);
         assert!(loaded.paused);
         assert!(!loaded.always_on_top);
+        assert!(!loaded.session_history);
         assert!(loaded.keymap.is_default());
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_file_accepts_legacy_without_session_history() {
+        let path = temp_settings_path("legacy-history");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\nalways_on_top=true\n").expect("write");
+        let loaded = settings_file::load_user_settings(&path);
+        assert!(loaded.always_on_top);
+        assert!(!loaded.session_history);
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\nsession_history=maybe\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 
@@ -2680,7 +2743,7 @@ mod tests {
 
         let mut keymap = keymap::Keymap::default();
         keymap.bind(keymap::HotkeyAction::Pause, keymap::Chord::text("p")).expect("bind p");
-        let written = settings_file::UserSettings { sample_secs: 1.0, paused: false, always_on_top: false, keymap };
+        let written = settings_file::UserSettings { sample_secs: 1.0, paused: false, always_on_top: false, session_history: false, keymap };
         settings_file::save_user_settings(&path, &written).expect("save");
         let loaded = settings_file::load_user_settings(&path);
         assert_eq!(loaded, written);
@@ -2718,6 +2781,7 @@ mod tests {
         assert_eq!(rt.state.sample_secs, 1.0);
         assert!(!rt.state.paused);
         assert!(!rt.state.always_on_top);
+        assert!(!rt.state.session_history);
         assert!(rt.state.keymap.is_default());
         press(&mut rt, Key::Text(" ".into()));
         assert!(rt.state.paused);
@@ -2735,7 +2799,37 @@ mod tests {
         rt.state.reset_defaults();
         assert_eq!(rt.state.sample_secs, 1.0);
         assert!(!rt.state.always_on_top);
+        assert!(!rt.state.session_history);
         assert!(rt.state.keymap.is_default());
+    }
+
+    #[test]
+    fn session_history_stays_off_until_enabled_and_writes_only_with_a_path() {
+        let settings_path = temp_settings_path("history-toggle");
+        let history_path = settings_path.with_file_name("session-history.txt");
+        let mut rt = runtime();
+        assert!(!rt.state.session_history);
+        rt.state.toggle_session_history();
+        assert!(rt.state.session_history);
+        let mut tx = Tx::default();
+        assert!(poll(&mut rt.state, 1.0, &mut tx));
+        assert_eq!(rt.state.session_log.len(), 1);
+        assert!(!history_path.exists(), "headless default must not write a history file");
+
+        rt.state.session_history = false;
+        rt.state.session_log = telemetry::SessionHistory::new();
+        rt.state.settings_path = Some(settings_path.clone());
+        rt.state.history_path = Some(history_path.clone());
+        rt.state.toggle_session_history();
+        assert!(poll(&mut rt.state, 3.0, &mut tx));
+        assert!(history_path.exists());
+        let text = std::fs::read_to_string(&history_path).expect("read history");
+        assert!(text.contains("names="));
+        assert!(!text.contains("--type=renderer"));
+        assert!(!text.contains("cmd="));
+        let loaded = settings_file::load_user_settings(&settings_path);
+        assert!(loaded.session_history);
+        std::fs::remove_dir_all(settings_path.parent().expect("parent")).expect("cleanup");
     }
 
     #[test]
@@ -2754,10 +2848,12 @@ mod tests {
         state.set_sample_secs(0.5);
         state.toggle_paused();
         state.toggle_always_on_top();
+        state.toggle_session_history();
         let loaded = settings_file::load_user_settings(&path);
         assert_eq!(loaded.sample_secs, 0.5);
         assert!(!loaded.paused);
         assert!(!loaded.always_on_top);
+        assert!(loaded.session_history);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 

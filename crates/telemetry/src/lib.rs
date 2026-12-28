@@ -11,6 +11,7 @@ mod process_gpu;
 mod process_net;
 mod run_task;
 mod services;
+mod session_history;
 mod sockets;
 mod startup;
 mod sysinfo_source;
@@ -22,6 +23,10 @@ pub use services::{
     ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, collect_services, filter_services,
     map_scm_error_code, parse_service_description_config, restart_service, seed_services, set_service_enabled, set_service_start_type,
     start_service, stop_service, visible_services,
+};
+pub use session_history::{
+    SESSION_HISTORY_CAP, SESSION_TOP_NAMES, SessionHistory, SessionRecord, load_session_history, parse_session_history, record_from_sample,
+    save_session_history,
 };
 pub use sockets::{
     SocketRow, SocketSnapshot, SocketSortColumn, attach_socket_process_names, capped_visible_sockets, collect_socket_snapshot,

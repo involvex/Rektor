@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Settings can turn on a short session history. It is off by default. When on, Rektor keeps a capped ring of host CPU, memory, disk, and network plus the top process names. Command lines, user names, and remote addresses are never written.
+
 ## [0.1.6] - 2026-12-28
 
 ### Added
