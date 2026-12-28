@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
-    ClassFilter, EndTaskOutcome, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
+    ClassFilter, EndTaskOutcome, FileLockLookup, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
     ServiceSortColumn, ServiceStartType, SessionHistory, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn,
     TelemetrySource, capped_visible_rows, capped_visible_tree, load_session_history, save_session_history, subtree_pids,
 };
@@ -141,6 +141,10 @@ pub struct State {
     pub run_task_open: bool,
     /// Command line typed in the Run new task dialog.
     pub run_task_command: TextEdit,
+    /// Path typed or dropped for the Windows file-lock lookup.
+    pub file_lock_query: TextEdit,
+    /// Last file-lock lookup. `None` until Lookup runs.
+    pub file_lock_result: Option<FileLockLookup>,
     pub paused: bool,
     /// Keep the desktop window above others (`WindowHandle::set_always_on_top`).
     pub always_on_top: bool,
@@ -214,6 +218,8 @@ impl State {
             end_task_confirm: false,
             run_task_open: false,
             run_task_command: TextEdit::default(),
+            file_lock_query: TextEdit::default(),
+            file_lock_result: None,
             paused: false,
             always_on_top: false,
             session_history: false,
@@ -455,6 +461,17 @@ impl State {
 
     pub fn cancel_run_task(&mut self) {
         self.run_task_open = false;
+    }
+
+    /// Read-only lookup of processes using the typed or dropped path.
+    pub fn lookup_file_locks(&mut self) {
+        self.file_lock_result = Some(self.source.who_has_file_open(&self.file_lock_query.text));
+    }
+
+    /// Fill the path field from a dropped file and run the lookup.
+    pub fn accept_dropped_lock_path(&mut self, path: &std::path::Path) {
+        self.file_lock_query.replace_text(path.to_string_lossy());
+        self.lookup_file_locks();
     }
 
     /// True when the Run new task field has a non-empty command.
@@ -2898,5 +2915,40 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert!(rt.find("settings-fallback").is_some());
+    }
+
+    #[test]
+    fn mock_file_lock_lookup_lists_seeded_lockers() {
+        let mut state = State::default();
+        state.file_lock_query.replace_text(telemetry::MOCK_LOCKED_PATH);
+        state.lookup_file_locks();
+        match state.file_lock_result.as_ref() {
+            Some(telemetry::FileLockLookup::Lockers(lockers)) => {
+                assert_eq!(lockers.len(), 2);
+                assert!(lockers.iter().any(|locker| locker.name == "cursor"));
+            }
+            other => panic!("expected lockers, got {other:?}"),
+        }
+        state.file_lock_query.replace_text("");
+        state.lookup_file_locks();
+        assert!(matches!(state.file_lock_result, Some(telemetry::FileLockLookup::Failed(_))));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_settings_shows_file_lock_card_and_accepts_a_drop() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_SETTINGS;
+        rt.frame(0.0);
+        assert!(rt.find("settings-file-locks").is_some());
+        assert!(rt.find("settings-file-lock-path").is_some());
+        let (x, y) = rt.find("settings-file-lock-path").expect("settings-file-lock-path");
+        rt.drop_files(vec![std::path::PathBuf::from(telemetry::MOCK_LOCKED_PATH)], Some((x, y)));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.file_lock_query.text, telemetry::MOCK_LOCKED_PATH);
+        match rt.state.file_lock_result.as_ref() {
+            Some(telemetry::FileLockLookup::Lockers(lockers)) => assert_eq!(lockers.len(), 2),
+            other => panic!("drop should look up the seeded path, got {other:?}"),
+        }
     }
 }
