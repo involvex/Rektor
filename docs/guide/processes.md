@@ -1,18 +1,26 @@
 # Processes
 
-Processes is the start screen. The toolbar filters by name, PID, or command, and by class: All, Apps, Background, or System. **List** is the flat sort. **Tree** nests rows by parent PID, keeps ancestors of a filter match, and collapses on the row twisty.
+Processes is the start screen. The toolbar filters by name, PID, or command, and by class: All, Apps, Background, or System. **List** is the flat sort. **Tree** nests rows by parent PID, keeps ancestors of a filter match, and collapses on the row twisty. **Groups** buckets rows that share an executable.
 
 ![Processes with the inspector open](screenshots/processes.png)
 
-The table caps at 200 rows after filter and sort. The footer shows `Showing N of M` when the cap hides rows. Only the scroll window is mounted. **Copy** writes the same capped window as TSV. Command lines are normalized so control characters cannot paint over rows.
+The table caps at 200 rows after filter and sort. The footer shows `Showing N of M` when the cap hides rows. Only the scroll window is mounted. **Copy** writes the same capped window as TSV. Command lines are normalized so control characters cannot paint over rows. Each row starts with a colored letter chip. CPU, RAM, and GPU values tint as they rise. The scrollbar stays visible.
 
 Live process CPU is machine-wide `0–100%`. Per-process GPU, network, and disk cells carry a provenance badge when the counter is estimated or unavailable. See [Telemetry](telemetry.md).
+
+Letter keys cycle the selection to the next visible name that starts with that letter. A remapped shortcut on the same letter still wins. Typing in the filter or a dialog does not jump.
 
 ## Tree view
 
 ![Processes in tree view](screenshots/processes-tree.png)
 
 Tree view follows `parent_pid`. Copy and End Task next-row selection stay inside the same capped window, including collapsed branches.
+
+## Groups view
+
+![Processes in groups view](screenshots/processes-groups.png)
+
+Groups view buckets rows by executable. The family header is not selectable and shows summed CPU, RAM, GPU, network, and disk. Collapse children from the family twisty. The 200-row cap counts processes, not headers.
 
 ## Inspector
 

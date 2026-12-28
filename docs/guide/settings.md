@@ -20,9 +20,7 @@ On Windows the file is `%APPDATA%\Rektor\session-history.txt`.
 
 ## Who has this file open
 
-Windows Settings includes a read-only lookup. Type a path or drop a file. Restart Manager lists the locking processes. The lookup never shuts a process down.
-
-![Who has this file open](screenshots/file-locks.png)
+Windows Settings includes a read-only lookup. Type a path or drop a file. Restart Manager lists the locking processes. The lookup never shuts a process down. The Settings screenshot above shows a live lookup.
 
 ## Keyboard shortcuts
 
