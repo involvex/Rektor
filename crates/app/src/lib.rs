@@ -1302,6 +1302,31 @@ mod tests {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing {key}"))
     }
 
+    /// Settings cards below the fold stay mounted, but a headless drop or click at
+    /// the unclipped centre misses the scroll viewport. Wheel until `key` sits fully
+    /// inside `settings-scroll`.
+    #[cfg(windows)]
+    fn reveal_settings_key(rt: &mut Runtime<State>, key: &str) {
+        for _ in 0..24 {
+            let scroll = keyed(rt, "settings-scroll");
+            let target = keyed(rt, key);
+            let view_top = scroll.rect[1];
+            let view_bottom = scroll.rect[1] + scroll.rect[3];
+            let field_top = target.rect[1];
+            let field_bottom = target.rect[1] + target.rect[3];
+            if field_top >= view_top && field_bottom <= view_bottom {
+                return;
+            }
+            let (sx, sy) = (scroll.rect[0] + scroll.rect[2] * 0.5, scroll.rect[1] + scroll.rect[3] * 0.5);
+            let dy = if field_bottom > view_bottom { -80.0 } else { 80.0 };
+            rt.wheel(sx, sy, dy);
+            rt.frame(1.0 / 60.0);
+        }
+        let scroll = keyed(rt, "settings-scroll");
+        let target = keyed(rt, key);
+        panic!("{key} stayed outside the settings viewport: field={:?} scroll={:?}", target.rect, scroll.rect);
+    }
+
     #[test]
     fn right_panels_fit_inside_narrow_window() {
         let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
@@ -3320,6 +3345,7 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("settings-file-locks").is_some());
         assert!(rt.find("settings-file-lock-path").is_some());
+        reveal_settings_key(&mut rt, "settings-file-lock-path");
         let (x, y) = rt.find("settings-file-lock-path").expect("settings-file-lock-path");
         rt.drop_files(vec![std::path::PathBuf::from(telemetry::MOCK_LOCKED_PATH)], Some((x, y)));
         rt.frame(1.0 / 60.0);
