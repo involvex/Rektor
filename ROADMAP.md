@@ -12,6 +12,9 @@ No further items are queued beyond Now.
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
+- Open the Processes row context menu from the keyboard (Menu key / Shift+F10). Rows are not focusable today, and the kit menu anchors to a pointer press
+- Context menus on Network, Startup Apps, and Services rows, using the same confirm-dialog pattern as Processes
+
 - Post SHARE.md for v0.1.6 now that the GitHub Release assets are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
 - Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
@@ -37,6 +40,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Processes row context menu — right-click a process for View details, End Task / End tree (confirm dialog), Set priority, Open file location, and Copy path / command
 - [x] Processes letter-jump, Groups family rows, always-visible table scrollbar, and row color/chip polish
 - [x] "Who has this file open" — a path field using Windows Restart Manager (user-mode, no driver) listing the locking processes read-only. Add `Win32_System_RestartManager` to the Windows features. Rune already accepts file drops, so the Settings card takes a typed path or a dropped file.
 - [x] Opt-in short session history — capped on-disk ring of host CPU / memory / disk / network and the top few process names, default off, Settings toggle. Never write command lines, user names, or remote addresses. Pure telemetry module + file tests, same atomic-write pattern as `settings_file.rs`

@@ -241,6 +241,9 @@ fn process_row(
                     st.selected_pid = Some(pid);
                     st.inspector_open = true;
                 })
+                .on_secondary_press(move |st: &mut State, point, _tx| {
+                    st.open_process_menu(pid, point);
+                })
                 .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
                 .child(name_cell(k, s, pid, name, family, depth, has_children))
                 .child(metric_cell(COL_PID, format!("{pid}"), k.c.text_muted, FONT_MONO))
@@ -444,7 +447,7 @@ pub fn process_table(s: &State, k: &Kit) -> El {
         .key("process-table")
         .role(if tree || grouped { "tree" } else { "table" })
         .label("Processes")
-        .help("Sortable process list; use arrow keys to move the selection or a letter key to jump by name")
+        .help("Sortable process list; use arrow keys to move the selection, a letter key to jump by name, or right-click a row for actions")
         .help_keys({
             let mut keys = s.keymap.keycaps(HotkeyAction::SelectPrev);
             keys.extend(s.keymap.keycaps(HotkeyAction::SelectNext));
