@@ -6,6 +6,8 @@ Processes is the start screen. The toolbar filters by name, PID, or command, and
 
 The table caps at 200 rows after filter and sort. The footer shows `Showing N of M` when the cap hides rows. Only the scroll window is mounted. **Copy** writes the same capped window as TSV. Command lines are normalized so control characters cannot paint over rows. Each row starts with a colored letter chip. CPU, RAM, and GPU values tint as they rise. The scrollbar stays visible.
 
+**Columns** on the Processes toolbar opens a chooser for the table. Process stays first and always visible. Command stays last when it is shown. The middle columns can hide or move up and down. Hiding the column the table is sorted by sorts by Process, ascending. Visible columns and their order persist in the settings file. Escape or Close dismisses the dialog.
+
 Live process CPU is machine-wide `0–100%`. Per-process GPU, network, and disk cells carry a provenance badge when the counter is estimated or unavailable. See [Telemetry](telemetry.md).
 
 Letter keys cycle the selection to the next visible name that starts with that letter. A remapped shortcut on the same letter still wins. Typing in the filter or a dialog does not jump.

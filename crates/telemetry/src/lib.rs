@@ -339,7 +339,7 @@ pub enum ClassFilter {
     Only(ProcessClass),
 }
 
-/// Sortable table columns.
+/// Sortable table columns. The same ids are the Processes column chooser keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SortColumn {
     Name,
@@ -350,6 +350,101 @@ pub enum SortColumn {
     Network,
     Disk,
     Cmd,
+}
+
+impl SortColumn {
+    /// Default Processes display order: Process through Command.
+    pub const ALL: [Self; 8] = [Self::Name, Self::Pid, Self::Cpu, Self::Ram, Self::Gpu, Self::Network, Self::Disk, Self::Cmd];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Name => "Process",
+            Self::Pid => "PID",
+            Self::Cpu => "CPU",
+            Self::Ram => "RAM",
+            Self::Gpu => "GPU",
+            Self::Network => "Network",
+            Self::Disk => "Disk",
+            Self::Cmd => "Command",
+        }
+    }
+
+    /// Stable settings-file token (`name`, `pid`, `cpu`, …).
+    pub const fn file_id(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Pid => "pid",
+            Self::Cpu => "cpu",
+            Self::Ram => "ram",
+            Self::Gpu => "gpu",
+            Self::Network => "network",
+            Self::Disk => "disk",
+            Self::Cmd => "cmd",
+        }
+    }
+
+    pub fn from_file_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|col| col.file_id() == id)
+    }
+}
+
+/// Visible Processes columns in display order.
+///
+/// Drops duplicates (first occurrence wins), pins Process first and always
+/// visible, and keeps Command last when it is shown. Hidden columns are absent.
+pub fn normalize_process_columns(cols: Vec<SortColumn>) -> Vec<SortColumn> {
+    let mut out = Vec::with_capacity(SortColumn::ALL.len());
+    for col in cols {
+        if !out.contains(&col) {
+            out.push(col);
+        }
+    }
+    if let Some(pos) = out.iter().position(|col| *col == SortColumn::Name) {
+        if pos != 0 {
+            out.remove(pos);
+            out.insert(0, SortColumn::Name);
+        }
+    } else {
+        out.insert(0, SortColumn::Name);
+    }
+    if let Some(pos) = out.iter().position(|col| *col == SortColumn::Cmd)
+        && pos != out.len() - 1
+    {
+        out.remove(pos);
+        out.push(SortColumn::Cmd);
+    }
+    out
+}
+
+/// Default visible columns, matching today's Processes table.
+pub fn default_process_columns() -> Vec<SortColumn> {
+    SortColumn::ALL.to_vec()
+}
+
+/// Re-show `col` after its nearest visible predecessor in [`SortColumn::ALL`].
+/// If none of those predecessors are visible, insert before the first visible
+/// column, then normalize so Process stays first and Command stays last.
+pub fn insert_visible_position(layout: &[SortColumn], col: SortColumn) -> Vec<SortColumn> {
+    let mut next: Vec<SortColumn> = layout.iter().copied().filter(|item| *item != col).collect();
+    if col == SortColumn::Name {
+        next.insert(0, SortColumn::Name);
+        return normalize_process_columns(next);
+    }
+    if col == SortColumn::Cmd {
+        next.push(SortColumn::Cmd);
+        return normalize_process_columns(next);
+    }
+    let pred = SortColumn::ALL.iter().copied().take_while(|item| *item != col).filter(|item| next.contains(item)).last();
+    let idx = match pred {
+        Some(item) => next.iter().position(|visible| *visible == item).map(|pos| pos + 1).unwrap_or(next.len()),
+        None => 0,
+    };
+    let idx = match next.iter().position(|item| *item == SortColumn::Cmd) {
+        Some(cmd_at) => idx.min(cmd_at),
+        None => idx.min(next.len()),
+    };
+    next.insert(idx, col);
+    normalize_process_columns(next)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1774,6 +1869,73 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn sort_column_all_ids_round_trip_and_labels() {
+        assert_eq!(
+            SortColumn::ALL,
+            [
+                SortColumn::Name,
+                SortColumn::Pid,
+                SortColumn::Cpu,
+                SortColumn::Ram,
+                SortColumn::Gpu,
+                SortColumn::Network,
+                SortColumn::Disk,
+                SortColumn::Cmd,
+            ]
+        );
+        assert_eq!(default_process_columns(), SortColumn::ALL);
+        for col in SortColumn::ALL {
+            assert_eq!(SortColumn::from_file_id(col.file_id()), Some(col));
+            assert!(!col.label().is_empty());
+        }
+        assert_eq!(SortColumn::Name.label(), "Process");
+        assert_eq!(SortColumn::Cmd.label(), "Command");
+        assert_eq!(SortColumn::from_file_id("CMD"), None);
+        assert_eq!(SortColumn::from_file_id(""), None);
+    }
+
+    #[test]
+    fn normalize_process_columns_pins_name_and_cmd() {
+        assert_eq!(normalize_process_columns(Vec::new()), vec![SortColumn::Name]);
+        assert_eq!(
+            normalize_process_columns(vec![SortColumn::Cpu, SortColumn::Pid, SortColumn::Cpu]),
+            vec![SortColumn::Name, SortColumn::Cpu, SortColumn::Pid]
+        );
+        assert_eq!(
+            normalize_process_columns(vec![SortColumn::Cmd, SortColumn::Gpu, SortColumn::Name]),
+            vec![SortColumn::Name, SortColumn::Gpu, SortColumn::Cmd]
+        );
+        assert_eq!(normalize_process_columns(default_process_columns()), default_process_columns());
+    }
+
+    #[test]
+    fn insert_visible_position_follows_all_predecessors() {
+        let hidden_gpu = vec![
+            SortColumn::Name,
+            SortColumn::Pid,
+            SortColumn::Cpu,
+            SortColumn::Ram,
+            SortColumn::Network,
+            SortColumn::Disk,
+            SortColumn::Cmd,
+        ];
+        assert_eq!(insert_visible_position(&hidden_gpu, SortColumn::Gpu), default_process_columns());
+
+        let name_and_cmd = vec![SortColumn::Name, SortColumn::Cmd];
+        assert_eq!(insert_visible_position(&name_and_cmd, SortColumn::Disk), vec![SortColumn::Name, SortColumn::Disk, SortColumn::Cmd]);
+
+        let custom = vec![SortColumn::Name, SortColumn::Gpu, SortColumn::Pid, SortColumn::Cmd];
+        assert_eq!(
+            insert_visible_position(&custom, SortColumn::Cpu),
+            vec![SortColumn::Name, SortColumn::Gpu, SortColumn::Pid, SortColumn::Cpu, SortColumn::Cmd]
+        );
+
+        let no_cmd = vec![SortColumn::Name, SortColumn::Cpu];
+        assert_eq!(insert_visible_position(&no_cmd, SortColumn::Cmd), vec![SortColumn::Name, SortColumn::Cpu, SortColumn::Cmd]);
+        assert_eq!(insert_visible_position(&no_cmd, SortColumn::Name), vec![SortColumn::Name, SortColumn::Cpu]);
+    }
 
     #[test]
     fn filter_by_class_and_query() {

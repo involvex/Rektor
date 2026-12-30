@@ -38,10 +38,10 @@ Click a shortcut row, press the new chord, and Escape cancels. A chord already u
 
 ## Defaults and telemetry
 
-**Reset defaults** restores the 1.0s interval, sampling, always on top off, session history off, Dark / Ember / Default / IBM Plex Mono, default panel widths, and default shortcuts.
+**Reset defaults** restores the 1.0s interval, sampling, always on top off, session history off, Dark / Ember / Default / IBM Plex Mono, default panel widths, the default Processes columns, and default shortcuts.
 
 The Telemetry card shows the backend, interval, pause, appearance, provenance, and settings path. If live sampling cannot open, the session stays on sample data and the toolbar shows a **Sample data** badge.
 
-On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, session history off, Dark / Ember / Default / IBM Plex Mono, 200px sidebar and 280px detail panels, and default shortcuts.
+On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, session history off, Dark / Ember / Default / IBM Plex Mono, 200px sidebar and 280px detail panels, the default Processes columns, and default shortcuts. Older files without `process_columns` keep Process, PID, CPU, RAM, GPU, Network, Disk, and Command.
 
 Drag the hairline between the sidebar and the content, or between a table and its detail panel, to resize that panel. Double-click the handle to restore the default width.

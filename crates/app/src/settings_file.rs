@@ -1,13 +1,16 @@
-//! Desktop user settings: sample interval, pause, always-on-top, session history, appearance, panel widths, and hotkeys.
+//! Desktop user settings: sample interval, pause, always-on-top, session history, appearance, panel widths, Processes columns, and hotkeys.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
 //! keeps the defaults (`1.0` seconds, not paused, not always on top, session
 //! history off, Dark / Ember / Default / bundled mono, 200px sidebar / 280px
-//! detail panels, default hotkeys) and is not created until a setting changes.
+//! detail panels, the default Processes column order, default hotkeys) and is
+//! not created until a setting changes.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+use telemetry::{SortColumn, default_process_columns, normalize_process_columns};
 
 use crate::appearance::{AccentPreset, AppearanceMode, FontSize, MonoFont};
 use crate::keymap::{Chord, HotkeyAction, Keymap};
@@ -171,6 +174,8 @@ pub struct UserSettings {
     pub font_size: FontSize,
     pub mono_font: MonoFont,
     pub panel_widths: PanelWidths,
+    /// Visible Processes columns in display order. Process is always first.
+    pub process_columns: Vec<SortColumn>,
     pub keymap: Keymap,
 }
 
@@ -186,6 +191,7 @@ impl Default for UserSettings {
             font_size: FontSize::default(),
             mono_font: MonoFont::default(),
             panel_widths: PanelWidths::default(),
+            process_columns: default_process_columns(),
             keymap: Keymap::default(),
         }
     }
@@ -241,6 +247,15 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
         out.push_str(&format!("{:.0}", clamp_panel_width(id, settings.panel_widths.get(id))));
         out.push('\n');
     }
+    out.push_str("process_columns=");
+    let columns = normalize_process_columns(settings.process_columns.clone());
+    for (index, col) in columns.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str(col.file_id());
+    }
+    out.push('\n');
     for (action, chord) in settings.keymap.overrides() {
         out.push_str("hotkey.");
         out.push_str(&action.file_id());
@@ -257,6 +272,8 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
 /// Appearance keys are optional so older files keep Dark / Ember / Default / bundled mono.
 /// `panel.*` keys are optional; missing widths keep 200px sidebar and 280px detail panels.
 /// Out-of-range widths clamp. Duplicate or unreadable panel keys reject the file.
+/// `process_columns` is optional so older files keep today's Process…Command order.
+/// An unknown, empty, or duplicate column token rejects the file.
 /// `hotkey.*` keys are optional; missing binds keep [`Keymap::default`].
 pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
@@ -269,6 +286,7 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut mono_font = None;
     let mut panel_widths = PanelWidths::default();
     let mut seen_panels: Vec<PanelId> = Vec::new();
+    let mut process_columns = None;
     let mut keymap = Keymap::default();
     let mut seen_hotkeys: Vec<HotkeyAction> = Vec::new();
     for raw in text.lines() {
@@ -325,6 +343,9 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
                 panel_widths.set(id, parsed);
                 seen_panels.push(id);
             }
+            "process_columns" if process_columns.is_none() => {
+                process_columns = Some(parse_process_columns(value)?);
+            }
             other if other.starts_with("hotkey.") => {
                 let action = HotkeyAction::from_file_id(other.strip_prefix("hotkey.")?)?;
                 if seen_hotkeys.contains(&action) {
@@ -347,8 +368,31 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
         font_size: font_size.unwrap_or_default(),
         mono_font: mono_font.unwrap_or_default(),
         panel_widths: panel_widths.clamped(),
+        process_columns: process_columns.unwrap_or_else(default_process_columns),
         keymap,
     })
+}
+
+/// Comma-separated [`SortColumn::file_id`] tokens. Empty, unknown, or duplicate
+/// tokens reject the file. The parsed list is then pinned to Process first and
+/// Command last when those columns are present.
+fn parse_process_columns(value: &str) -> Option<Vec<SortColumn>> {
+    if value.is_empty() {
+        return None;
+    }
+    let mut cols = Vec::new();
+    for raw in value.split(',') {
+        let token = raw.trim();
+        if token.is_empty() {
+            return None;
+        }
+        let col = SortColumn::from_file_id(token)?;
+        if cols.contains(&col) {
+            return None;
+        }
+        cols.push(col);
+    }
+    Some(normalize_process_columns(cols))
 }
 
 /// Missing, unreadable, or malformed files return [`UserSettings::default`].
