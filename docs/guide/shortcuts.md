@@ -15,6 +15,6 @@ Shortcuts are window-local. Settings can remap them. Escape is reserved.
 
 Up and Down move through the same capped visible window used by Copy and End Task, including collapsed tree and group branches. A letter key cycles the selection to the next visible name that starts with that letter. A remapped shortcut on the same letter still wins. Typing in search or a dialog does not jump.
 
-While End Task or Run new task is open, Escape closes the dialog and mapped shortcuts are swallowed. Enter in the Run dialog launches a non-empty command. While a Processes row context menu is open, Escape closes the menu and leaves the filter in place; mapped shortcuts and letter jump wait until the menu closes.
+While End Task, Run new task, or a Stop / Restart / Disable startup confirm is open, Escape closes the dialog and mapped shortcuts are swallowed. Enter in the Run dialog launches a non-empty command. While a row context menu is open, Escape closes the menu and leaves the filter in place; mapped shortcuts and letter jump wait until the menu closes.
 
 Sidebar tabs, filter chips, column headers, and table rows expose roles and help text. Settings lists the live map.

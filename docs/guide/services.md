@@ -4,9 +4,9 @@ Services is a Windows section. It enumerates services from the Service Control M
 
 ![Services](screenshots/services.png)
 
-Summary cards count services, running, stopped, and automatic start. The table is sortable. Filter by name or status. Select a row to see the live description and actions.
+Summary cards count services, running, stopped, and automatic start. The table is sortable. Filter by name or status. Select a row to see the live description and actions. Right-click a row (Ctrl-click on macOS) for Start, Stop, Restart, and Start type.
 
-- **Start**, **Stop**, and **Restart** call the service controller.
+- **Start**, **Stop**, and **Restart** call the service controller. **Stop** and **Restart** ask for confirmation from the detail panel and the row menu.
 - Restart of a running service stops it, then starts it after it reports stopped, or fails after 15 seconds. A stopped service starts immediately.
 - Startup type can be set to Manual, Automatic, or Disabled.
 

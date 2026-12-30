@@ -6,6 +6,7 @@ use telemetry::{ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, 
 
 use crate::State;
 use crate::settings_file::PanelId;
+use crate::ui::context_menu::{SERVICE_ROW_MENU, table_with_menu};
 use crate::ui::fonts::{UiFonts, row_h};
 use crate::ui::panel_splitter;
 
@@ -69,7 +70,14 @@ fn service_row(k: &Kit, fonts: &UiFonts, row_h: f32, svc: &ServiceRow, selected:
                 .gap(8.0)
                 .center_y()
                 .fill(bg)
-                .on_press(move |s: &mut State| s.selected_service = Some(name.clone()))
+                .on_press({
+                    let name = name.clone();
+                    move |s: &mut State| s.selected_service = Some(name.clone())
+                })
+                .on_secondary_press({
+                    let name = svc.name.clone();
+                    move |s: &mut State, point, _tx| s.open_service_menu(name.clone(), point)
+                })
                 .child(
                     row()
                         .w(180.0)
@@ -147,12 +155,12 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
             let stop = Button::new("Stop")
                 .variant(ButtonVariant::Danger)
                 .disabled(!can_stop)
-                .on_press(|s: &mut State| s.stop_selected_service())
+                .on_press(|s: &mut State| s.request_stop_selected_service())
                 .build(k)
                 .key("service-stop");
             let restart = Button::new("Restart")
                 .disabled(!can_restart)
-                .on_press(|s: &mut State| s.restart_selected_service())
+                .on_press(|s: &mut State| s.request_restart_selected_service())
                 .build(k)
                 .key("service-restart");
             let enable = Button::new("Automatic")
@@ -255,6 +263,7 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
     if s.sample.services_stale {
         page = page.child(super::provenance::stale_badge(k, &fonts, "stale-services"));
     }
+    let table = table_with_menu(SERVICE_ROW_MENU, table, s.service_menu.as_ref().map(|(_, point)| *point), k);
     page.child(cards).child(
         row()
             .key("services-split")

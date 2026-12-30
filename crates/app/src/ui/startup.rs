@@ -6,6 +6,7 @@ use telemetry::{StartupApp, StartupSortColumn, visible_startup};
 
 use crate::State;
 use crate::settings_file::PanelId;
+use crate::ui::context_menu::{STARTUP_ROW_MENU, table_with_menu};
 use crate::ui::fonts::{UiFonts, row_h};
 use crate::ui::panel_splitter;
 use crate::ui::provenance::provenance_badge;
@@ -87,7 +88,14 @@ fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected:
                 .gap(8.0)
                 .center_y()
                 .fill(bg)
-                .on_press(move |s: &mut State| s.selected_startup = Some(id.clone()))
+                .on_press({
+                    let id = id.clone();
+                    move |s: &mut State| s.selected_startup = Some(id.clone())
+                })
+                .on_secondary_press({
+                    let id = app.id.clone();
+                    move |s: &mut State, point, _tx| s.open_startup_menu(id.clone(), point)
+                })
                 .child(
                     row()
                         .w(160.0)
@@ -189,7 +197,7 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                 )
                 .child(
                     Button::new(if app.enabled { "Disable" } else { "Enable" })
-                        .on_press(|s: &mut State| s.toggle_selected_startup())
+                        .on_press(|s: &mut State| s.request_disable_selected_startup())
                         .build(k)
                         .key("startup-toggle")
                         .help(if app.origin.writable() {
@@ -234,6 +242,7 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
     if s.sample.startup_stale {
         page = page.child(super::provenance::stale_badge(k, &fonts, "stale-startup"));
     }
+    let table = table_with_menu(STARTUP_ROW_MENU, table, s.startup_menu.as_ref().map(|(_, point)| *point), k);
     page.child(cards).child(
         row()
             .key("startup-split")
