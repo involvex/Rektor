@@ -1801,6 +1801,34 @@ fn tsv_cell(value: &str) -> String {
     value.replace(['\t', '\n', '\r'], " ")
 }
 
+/// Comma-separated process table (header + rows) for clipboard export.
+///
+/// Uses the same columns as the Processes table. `cmd` is normalized. Cells that
+/// contain a comma, quote, or newline are quoted, and internal quotes are doubled
+/// (RFC 4180).
+pub fn processes_csv(rows: &[&ProcessRow]) -> String {
+    let mut out = String::from("Process,PID,CPU,RAM,GPU,Network,Disk,Command\n");
+    for p in rows {
+        let cmd = csv_cell(&normalize_cmd(&p.cmd));
+        out.push_str(&format!(
+            "{},{},{},{},{},{},{},{}\n",
+            csv_cell(&p.name),
+            p.pid,
+            csv_cell(&format_pct(p.cpu)),
+            csv_cell(&format_bytes(p.ram_bytes)),
+            csv_cell(&format_pct(p.gpu)),
+            csv_cell(&format_rate(p.network_bps)),
+            csv_cell(&format_rate(p.disk_bps)),
+            cmd
+        ));
+    }
+    out
+}
+
+fn csv_cell(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) { format!("\"{}\"", value.replace('"', "\"\"")) } else { value.to_string() }
+}
+
 /// Format bytes as a short human string (`3.84 GB`).
 pub fn format_bytes(bytes: u64) -> String {
     const KIB: f64 = 1024.0;
@@ -2200,6 +2228,19 @@ mod tests {
         assert!(tsv.contains("cursor\t48210\t"));
         assert!(tsv.contains("/usr/lib/cursor/cursor --type=renderer --no-sandbox"));
         assert_eq!(tsv.lines().count(), 2);
+    }
+
+    #[test]
+    fn processes_csv_quotes_comma_quote_and_normalized_cmd() {
+        let mut rows = seed_processes();
+        rows[0].name = r#"cursor, "dev""#.into();
+        rows[0].cmd = "cursor\n--type=renderer, --no-sandbox".into();
+        let visible: Vec<&ProcessRow> = rows.iter().take(1).collect();
+        let csv = processes_csv(&visible);
+        assert!(csv.starts_with("Process,PID,CPU,RAM,GPU,Network,Disk,Command\n"));
+        assert!(csv.contains("\"cursor, \"\"dev\"\"\",48210,"));
+        assert!(csv.contains("\"cursor --type=renderer, --no-sandbox\""));
+        assert_eq!(csv.lines().count(), 2);
     }
 
     #[test]

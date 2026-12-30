@@ -243,6 +243,16 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .key("copy-processes-tsv")
         .help("Copy visible process rows as TSV");
 
+    let csv = Button::new("CSV")
+        .variant(ButtonVariant::Ghost)
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            let rows = s.visible_process_rows();
+            tx.copy(telemetry::processes_csv(&rows));
+        })
+        .build(k)
+        .key("copy-processes-csv")
+        .help("Copy visible process rows as CSV");
+
     let run = Button::new("Run")
         .variant(ButtonVariant::Ghost)
         .on_press(|s: &mut State, tx: &mut Tx| {
@@ -271,6 +281,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .child(pause_button(s, k))
         .child(run)
         .child(copy)
+        .child(csv)
         .child(inspector_toggle)
         .child(end);
 
