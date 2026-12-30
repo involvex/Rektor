@@ -1606,6 +1606,13 @@ mod tests {
         rt.frame(1.0 / 60.0);
     }
 
+    /// Toast sits on the bottom-right detail panel. Drop it before a later hit-test.
+    #[cfg(windows)]
+    fn clear_toast(rt: &mut Runtime<State>) {
+        rt.state.dismiss_service_toast();
+        rt.frame(1.0 / 60.0);
+    }
+
     fn secondary_click_key(rt: &mut Runtime<State>, key: &str) {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
         rt.secondary_down(x, y);
@@ -3197,6 +3204,15 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.pending_confirm.as_ref().map(|(kind, name)| (*kind, name.as_str())),
+            Some((ConfirmKind::RestartService, "Spooler"))
+        );
+        assert_eq!(rt.state.sample.service("Spooler").and_then(|row| row.pid), before_pid);
+        let (x, y) = rt.find("service-confirm-confirm").expect("service-confirm-confirm");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
         if rt.state.pending_restart.is_some() {
             assert!(rt.state.poll_pending_restart());
             rt.frame(1.0 / 60.0);
@@ -4091,17 +4107,20 @@ mod tests {
         click_key(&mut rt, "startup-confirm-confirm");
         assert!(rt.state.pending_confirm.is_none());
         assert_eq!(rt.state.sample.startup("hkcu-run:OneDrive").map(|app| app.enabled), Some(false));
+        clear_toast(&mut rt);
 
         secondary_click_key(&mut rt, "startup-startup-folder:Notion");
         click_key(&mut rt, "startup-ctx-toggle");
         assert!(rt.state.pending_confirm.is_none());
-        assert_eq!(rt.state.sample.startup("startup-startup-folder:Notion").map(|app| app.enabled), Some(true));
+        assert_eq!(rt.state.sample.startup("startup-folder:Notion").map(|app| app.enabled), Some(true));
+        clear_toast(&mut rt);
 
         secondary_click_key(&mut rt, "startup-hklm-run:SecurityHealth");
         click_key(&mut rt, "startup-ctx-toggle");
         assert!(rt.state.pending_confirm.is_none());
         assert_eq!(rt.state.sample.startup("hklm-run:SecurityHealth").map(|app| app.enabled), Some(true));
         assert_eq!(rt.state.service_toast.as_ref().map(|toast| toast.title.as_str()), Some("Needs elevation"));
+        clear_toast(&mut rt);
 
         rt.state.selected_startup = Some("hkcu-run:Docker Desktop".into());
         rt.frame(1.0 / 60.0);
@@ -4155,6 +4174,7 @@ mod tests {
         click_key(&mut rt, "svc-starttype-manual");
         assert!(rt.state.pending_confirm.is_none());
         assert_eq!(rt.state.sample.service("Spooler").map(|row| row.start_type), Some(ServiceStartType::Manual));
+        clear_toast(&mut rt);
 
         rt.state.selected_service = Some("SysMain".into());
         rt.frame(1.0 / 60.0);
