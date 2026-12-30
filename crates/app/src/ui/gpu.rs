@@ -1,21 +1,14 @@
 //! GPU & NPU workspace: adapter cards, utilization chart, top GPU consumers.
 
-use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{Color, El, ScrollSpec, col, el, row, text};
 use rune_kit::Kit;
 use telemetry::{HISTORY_LEN, Provenance, bar_fill, format_bytes, format_pct, history_ago_label, vram_commit_pct};
 
 use crate::State;
+use crate::ui::fonts::{UiFonts, control_h, row_h};
 use crate::ui::provenance::provenance_footer;
 
 const RADIUS: f32 = 6.0;
-const ROW_H: f32 = 34.0;
-const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
-const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
-const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
-const FONT_TITLE: TextStyle = TextStyle::new(16.0, 600.0).lh(22.0).tracking(-0.1);
-const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
-const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono().features("'tnum' 1");
-const FONT_KPI: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0).mono().features("'tnum' 1");
 
 fn history_bars(history: &[f32; HISTORY_LEN], fill: Color, track: Color, height: f32, scale_max: Option<f32>) -> El {
     let max = scale_max.unwrap_or_else(|| history.iter().cloned().fold(0.01_f32, f32::max));
@@ -30,6 +23,7 @@ fn history_bars(history: &[f32; HISTORY_LEN], fill: Color, track: Color, height:
 #[allow(clippy::too_many_arguments)]
 fn adapter_card(
     k: &Kit,
+    fonts: &UiFonts,
     key: &str,
     title: &str,
     value: String,
@@ -52,30 +46,30 @@ fn adapter_card(
             row()
                 .w_full()
                 .center_y()
-                .child(text(title).font(FONT_UI_SEMI).color(if selected { k.c.bg_accent } else { k.c.text_muted }))
+                .child(text(title).font(fonts.ui_semi).color(if selected { k.c.bg_accent } else { k.c.text_muted }))
                 .child(el().grow(1.0))
-                .child(text(value).font(FONT_KPI).color(k.c.text_base)),
+                .child(text(value).font(fonts.kpi).color(k.c.text_base)),
         )
         .child(history_bars(history, accent, k.c.border_muted, 28.0, Some(100.0)))
-        .child(text(sub).font(FONT_MONO_SM).color(k.c.text_muted))
+        .child(text(sub).font(fonts.mono_sm).color(k.c.text_muted))
 }
 
-fn detail_row(k: &Kit, label: &str, value: String, accent: bool) -> El {
+fn detail_row(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, value: String, accent: bool) -> El {
     row()
         .w_full()
-        .h(28.0)
+        .h(row_h)
         .center_y()
-        .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
+        .child(text(label).font(fonts.label).color(k.c.text_muted))
         .child(el().grow(1.0))
-        .child(text(value).font(FONT_MONO).color(if accent { k.c.bg_accent } else { k.c.text_base }))
+        .child(text(value).font(fonts.mono).color(if accent { k.c.bg_accent } else { k.c.text_base }))
 }
 
-fn consumer_row(k: &Kit, name: &str, pid: u32, gpu: f32, selected: bool) -> El {
+fn consumer_row(k: &Kit, fonts: &UiFonts, row_h: f32, name: &str, pid: u32, gpu: f32, selected: bool) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     row()
         .key(format!("gpu-consumer-{pid}"))
         .w_full()
-        .h(ROW_H)
+        .h(row_h)
         .px(10.0)
         .gap(8.0)
         .center_y()
@@ -85,16 +79,19 @@ fn consumer_row(k: &Kit, name: &str, pid: u32, gpu: f32, selected: bool) -> El {
             s.section = 0;
             s.inspector_open = true;
         })
-        .child(row().w(160.0).child(text(name.to_string()).font(FONT_UI).color(k.c.text_base).truncate()))
-        .child(row().w(72.0).child(text(format!("{pid}")).font(FONT_MONO).color(k.c.text_muted)))
+        .child(row().w(160.0).child(text(name.to_string()).font(fonts.ui).color(k.c.text_base).truncate()))
+        .child(row().w(72.0).child(text(format!("{pid}")).font(fonts.mono).color(k.c.text_muted)))
         .child(el().grow(1.0))
-        .child(text(format_pct(gpu)).font(FONT_MONO).color(k.c.text_base))
+        .child(text(format_pct(gpu)).font(fonts.mono).color(k.c.text_base))
 }
 
 pub fn gpu_workspace(s: &State, k: &Kit) -> El {
     let sample = &s.sample;
-    let mint = rune_theme_opencode::scale("mint", true, 8);
-    let cobalt = rune_theme_opencode::scale("cobalt", true, 8);
+    let fonts = UiFonts::for_state(s);
+    let row_h = row_h(s.font_size);
+    let detail_h = control_h(s.font_size, 28.0);
+    let mint = rune_theme_opencode::scale("mint", k.dark, 8);
+    let cobalt = rune_theme_opencode::scale("cobalt", k.dark, 8);
 
     let vram = if sample.gpu_memory_total > 0 {
         format!("{} / {}", format_bytes(sample.gpu_memory_used), format_bytes(sample.gpu_memory_total))
@@ -107,10 +104,31 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         .key("gpu-cards")
         .w_full()
         .gap(10.0)
-        .child(adapter_card(k, "gpu-card-util", "GPU", format_pct(sample.gpu), sample.gpu_name.clone(), &sample.gpu_history, mint, true))
-        .child(adapter_card(k, "gpu-card-vram", "VRAM", vram, format!("{vram_ratio:.1}% committed"), &sample.vram_history, cobalt, false))
         .child(adapter_card(
             k,
+            &fonts,
+            "gpu-card-util",
+            "GPU",
+            format_pct(sample.gpu),
+            sample.gpu_name.clone(),
+            &sample.gpu_history,
+            mint,
+            true,
+        ))
+        .child(adapter_card(
+            k,
+            &fonts,
+            "gpu-card-vram",
+            "VRAM",
+            vram,
+            format!("{vram_ratio:.1}% committed"),
+            &sample.vram_history,
+            cobalt,
+            false,
+        ))
+        .child(adapter_card(
+            k,
+            &fonts,
             "gpu-card-npu",
             "NPU",
             "Not sampled".into(),
@@ -121,6 +139,7 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         ))
         .child(adapter_card(
             k,
+            &fonts,
             "gpu-card-host",
             "Host",
             format_pct(sample.cpu),
@@ -139,7 +158,7 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
-        .child(text("GPU Utilization").font(FONT_TITLE).color(k.c.text_base))
+        .child(text("GPU Utilization").font(fonts.title).color(k.c.text_base))
         .child(
             text(format!(
                 "{} · {}",
@@ -150,7 +169,7 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                     "VRAM unavailable".into()
                 }
             ))
-            .font(FONT_MONO_SM)
+            .font(fonts.mono_sm)
             .color(k.c.text_muted),
         )
         .child(
@@ -165,9 +184,9 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(text(history_ago_label(s.sample_secs)).font(FONT_MONO_SM).color(k.c.text_muted))
+                        .child(text(history_ago_label(s.sample_secs)).font(fonts.mono_sm).color(k.c.text_muted))
                         .child(el().grow(1.0))
-                        .child(text("Now").font(FONT_MONO_SM).color(k.c.text_muted)),
+                        .child(text("Now").font(fonts.mono_sm).color(k.c.text_muted)),
                 ),
         );
 
@@ -179,15 +198,15 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
-        .child(text("Adapter").font(FONT_UI_SEMI).color(k.c.text_base))
+        .child(text("Adapter").font(fonts.ui_semi).color(k.c.text_base))
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(detail_row(k, "Name", sample.gpu_name.clone(), true))
-        .child(detail_row(k, "Utilization", format_pct(sample.gpu), false))
-        .child(detail_row(k, "VRAM used", format_bytes(sample.gpu_memory_used), false))
-        .child(detail_row(k, "VRAM total", format_bytes(sample.gpu_memory_total), false))
-        .child(detail_row(k, "Hostname", sample.hostname.clone(), false))
-        .child(detail_row(k, "Host source", "sysinfo Gpus".into(), false))
-        .child(detail_row(k, "Per-process", sample.process_gpu_provenance.as_str().into(), false));
+        .child(detail_row(k, &fonts, detail_h, "Name", sample.gpu_name.clone(), true))
+        .child(detail_row(k, &fonts, detail_h, "Utilization", format_pct(sample.gpu), false))
+        .child(detail_row(k, &fonts, detail_h, "VRAM used", format_bytes(sample.gpu_memory_used), false))
+        .child(detail_row(k, &fonts, detail_h, "VRAM total", format_bytes(sample.gpu_memory_total), false))
+        .child(detail_row(k, &fonts, detail_h, "Hostname", sample.hostname.clone(), false))
+        .child(detail_row(k, &fonts, detail_h, "Host source", "sysinfo Gpus".into(), false))
+        .child(detail_row(k, &fonts, detail_h, "Per-process", sample.process_gpu_provenance.as_str().into(), false));
 
     let mut consumers: Vec<_> = sample.processes.iter().filter(|p| p.gpu > 0.05).collect();
     consumers.sort_by(|a, b| b.gpu.partial_cmp(&a.gpu).unwrap_or(std::cmp::Ordering::Equal));
@@ -207,11 +226,11 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                 .h(48.0)
                 .px(10.0)
                 .center_y()
-                .child(text(empty_msg).font(FONT_MONO_SM).color(k.c.text_muted)),
+                .child(text(empty_msg).font(fonts.mono_sm).color(k.c.text_muted)),
         );
     } else {
         for p in consumers {
-            list = list.child(consumer_row(k, &p.name, p.pid, p.gpu, s.selected_pid == Some(p.pid)));
+            list = list.child(consumer_row(k, &fonts, row_h, &p.name, p.pid, p.gpu, s.selected_pid == Some(p.pid)));
         }
     }
 
@@ -226,19 +245,19 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         .child(
             row()
                 .w_full()
-                .h(ROW_H)
+                .h(row_h)
                 .px(10.0)
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
-                .child(row().w(160.0).child(text("Process").font(FONT_LABEL).color(k.c.text_muted)))
-                .child(row().w(72.0).child(text("PID").font(FONT_LABEL).color(k.c.text_muted)))
+                .child(row().w(160.0).child(text("Process").font(fonts.label).color(k.c.text_muted)))
+                .child(row().w(72.0).child(text("PID").font(fonts.label).color(k.c.text_muted)))
                 .child(el().grow(1.0))
-                .child(text("GPU").font(FONT_LABEL).color(k.c.text_muted)),
+                .child(text("GPU").font(fonts.label).color(k.c.text_muted)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(col().key("gpu-consumer-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list))
-        .child(provenance_footer(k, sample.process_gpu_provenance, sample.process_gpu_provenance.gpu_detail(), "gpu-provenance"));
+        .child(provenance_footer(k, &fonts, sample.process_gpu_provenance, sample.process_gpu_provenance.gpu_detail(), "gpu-provenance"));
 
     col()
         .key("content")

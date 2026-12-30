@@ -1,8 +1,18 @@
 # Settings
 
-Settings owns sampling, window behavior, session history, shortcuts, and the telemetry backend notes. The cards scroll inside the pane.
+Settings owns appearance, sampling, window behavior, session history, shortcuts, and the telemetry backend notes. The cards scroll inside the pane.
 
 ![Settings](screenshots/settings.png)
+
+## Appearance
+
+**Dark**, **Light**, or **System** sets the window appearance. System follows the OS.
+
+Accent presets — **Ember**, **Blue**, **Cobalt**, **Lilac**, **Mint**, **Amber** — recolor buttons, selection, and focus rings. Chart colors stay semantic (mint for measured / running, coral for heat).
+
+**Compact**, **Default**, or **Large** scales app text and kit controls. Mono text uses bundled **IBM Plex Mono** or the **System** monospace font.
+
+The default look is Dark, Ember, Default, and IBM Plex Mono.
 
 ## Sampling
 
@@ -28,8 +38,8 @@ Click a shortcut row, press the new chord, and Escape cancels. A chord already u
 
 ## Defaults and telemetry
 
-**Reset defaults** restores the 1.0s interval, sampling, always on top off, session history off, and default shortcuts.
+**Reset defaults** restores the 1.0s interval, sampling, always on top off, session history off, Dark / Ember / Default / IBM Plex Mono, and default shortcuts.
 
-The Telemetry card shows the backend, interval, pause, provenance, and settings path. If live sampling cannot open, the session stays on sample data and the toolbar shows a **Sample data** badge.
+The Telemetry card shows the backend, interval, pause, appearance, provenance, and settings path. If live sampling cannot open, the session stays on sample data and the toolbar shows a **Sample data** badge.
 
-On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, session history off, and default shortcuts.
+On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, session history off, Dark / Ember / Default / IBM Plex Mono, and default shortcuts.
