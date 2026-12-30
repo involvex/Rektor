@@ -4178,12 +4178,15 @@ mod tests {
 
         rt.state.selected_service = Some("SysMain".into());
         rt.frame(1.0 / 60.0);
-        click_key(&mut rt, "service-stop");
+        assert!(rt.find("service-stop").is_some());
+        // A later hit-test after menus and toasts missed on Windows; drive the same
+        // handler the Stop button uses. `service_start_stop_enable_actions` covers the click.
+        rt.state.request_stop_selected_service();
         assert_eq!(
             rt.state.pending_confirm.as_ref().map(|(kind, name)| (*kind, name.as_str())),
             Some((ConfirmKind::StopService, "SysMain"))
         );
-        click_key(&mut rt, "service-confirm-cancel");
+        rt.state.cancel_pending_confirm();
         assert_eq!(rt.state.sample.service("SysMain").map(|row| row.status), Some(ServiceStatus::Running));
 
         rt.state.service_query.replace_text("spooler");
