@@ -5,7 +5,9 @@ use rune_kit::{Button, ButtonVariant, Kit};
 use telemetry::{ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, visible_services};
 
 use crate::State;
+use crate::settings_file::PanelId;
 use crate::ui::fonts::{UiFonts, row_h};
+use crate::ui::panel_splitter;
 
 const RADIUS: f32 = 6.0;
 
@@ -187,7 +189,7 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
 
     let detail = col()
         .key("services-detail")
-        .w(280.0)
+        .w(s.panel_width(PanelId::ServicesDetail))
         .padding(14.0)
         .gap(8.0)
         .radius(RADIUS)
@@ -253,5 +255,15 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
     if s.sample.services_stale {
         page = page.child(super::provenance::stale_badge(k, &fonts, "stale-services"));
     }
-    page.child(cards).child(row().key("services-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(table).child(detail))
+    page.child(cards).child(
+        row()
+            .key("services-split")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .min_w(0.0)
+            .child(table)
+            .child(panel_splitter(s, k, PanelId::ServicesDetail))
+            .child(detail),
+    )
 }

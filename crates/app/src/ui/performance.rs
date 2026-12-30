@@ -4,7 +4,9 @@ use rune::{Color, El, ScrollSpec, col, el, row, text};
 use rune_kit::Kit;
 use telemetry::{HISTORY_LEN, HostSample, bar_fill, format_bytes, format_pct, format_rate, history_ago_label};
 
+use crate::settings_file::PanelId;
 use crate::ui::fonts::{UiFonts, control_h};
+use crate::ui::panel_splitter;
 use crate::{PerfFocus, State};
 
 const RADIUS: f32 = 6.0;
@@ -314,7 +316,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
 
     let hardware = col()
         .key("perf-hardware")
-        .w(280.0)
+        .w(s.panel_width(PanelId::PerfHardware))
         .padding(14.0)
         .gap(8.0)
         .radius(RADIUS)
@@ -349,7 +351,7 @@ pub fn performance_workspace(s: &State, k: &Kit) -> El {
         ))
         .child(detail_row(k, &fonts, detail_h, "Processes", format!("{}", sample.processes.len()), false));
 
-    let body = row().key("perf-body").w_full().min_w(0.0).gap(12.0).child(chart).child(hardware);
+    let body = row().key("perf-body").w_full().min_w(0.0).child(chart).child(panel_splitter(s, k, PanelId::PerfHardware)).child(hardware);
 
     col()
         .key("content")

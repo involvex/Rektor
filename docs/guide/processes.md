@@ -26,7 +26,7 @@ Groups view buckets rows by executable. The family header is not selectable and 
 
 ## Inspector
 
-Select a row, or press Enter, to open the inspector. It shows the process name, PID, user, class, command, CPU, RAM, GPU, network, disk, executable path, working directory, parent PID, threads, and file descriptors. Live file descriptors show `—`.
+Select a row, or press Enter, to open the inspector. It shows the process name, PID, user, class, command, CPU, RAM, GPU, network, disk, executable path, working directory, parent PID, threads, and file descriptors. Live file descriptors show `—`. Drag the handle between the table and the inspector to change its width. Double-click the handle to restore the default.
 
 **Copy Command** copies the command line. **Open file location** opens the executable in the file manager (`explorer.exe /select,` on Windows). An empty path or a spawn error is a toast.
 

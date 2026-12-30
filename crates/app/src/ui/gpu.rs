@@ -5,7 +5,9 @@ use rune_kit::Kit;
 use telemetry::{HISTORY_LEN, Provenance, bar_fill, format_bytes, format_pct, history_ago_label, vram_commit_pct};
 
 use crate::State;
+use crate::settings_file::PanelId;
 use crate::ui::fonts::{UiFonts, control_h, row_h};
+use crate::ui::panel_splitter;
 use crate::ui::provenance::provenance_footer;
 
 const RADIUS: f32 = 6.0;
@@ -192,7 +194,7 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
 
     let details = col()
         .key("gpu-details")
-        .w(280.0)
+        .w(s.panel_width(PanelId::GpuDetails))
         .padding(14.0)
         .gap(6.0)
         .radius(RADIUS)
@@ -268,6 +270,6 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         .min_w(0.0)
         .fill(k.c.layer_01)
         .child(cards)
-        .child(row().key("gpu-body").w_full().min_w(0.0).gap(12.0).child(chart).child(details))
+        .child(row().key("gpu-body").w_full().min_w(0.0).child(chart).child(panel_splitter(s, k, PanelId::GpuDetails)).child(details))
         .child(table)
 }
