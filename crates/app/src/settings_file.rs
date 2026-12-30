@@ -1,9 +1,9 @@
-//! Desktop user settings: sample interval, pause, always-on-top, session history, appearance, and hotkeys.
+//! Desktop user settings: sample interval, pause, always-on-top, session history, appearance, panel widths, and hotkeys.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
 //! keeps the defaults (`1.0` seconds, not paused, not always on top, session
-//! history off, Dark / Ember / Default / bundled mono, default hotkeys) and is
-//! not created until a setting changes.
+//! history off, Dark / Ember / Default / bundled mono, 200px sidebar / 280px
+//! detail panels, default hotkeys) and is not created until a setting changes.
 
 use std::fs;
 use std::io;
@@ -11,6 +11,154 @@ use std::path::{Path, PathBuf};
 
 use crate::appearance::{AccentPreset, AppearanceMode, FontSize, MonoFont};
 use crate::keymap::{Chord, HotkeyAction, Keymap};
+
+/// One resizable shell panel. File ids match `panel.<id>` keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelId {
+    Sidebar,
+    Inspector,
+    PerfHardware,
+    GpuDetails,
+    NetSummary,
+    StartupDetail,
+    ServicesDetail,
+}
+
+impl PanelId {
+    pub const ALL: [Self; 7] =
+        [Self::Sidebar, Self::Inspector, Self::PerfHardware, Self::GpuDetails, Self::NetSummary, Self::StartupDetail, Self::ServicesDetail];
+
+    pub const fn file_id(self) -> &'static str {
+        match self {
+            Self::Sidebar => "sidebar",
+            Self::Inspector => "inspector",
+            Self::PerfHardware => "perf_hardware",
+            Self::GpuDetails => "gpu_details",
+            Self::NetSummary => "net_summary",
+            Self::StartupDetail => "startup_detail",
+            Self::ServicesDetail => "services_detail",
+        }
+    }
+
+    pub fn from_file_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|panel| panel.file_id() == id)
+    }
+
+    pub const fn splitter_key(self) -> &'static str {
+        match self {
+            Self::Sidebar => "splitter-sidebar",
+            Self::Inspector => "splitter-inspector",
+            Self::PerfHardware => "splitter-perf-hardware",
+            Self::GpuDetails => "splitter-gpu-details",
+            Self::NetSummary => "splitter-net-summary",
+            Self::StartupDetail => "splitter-startup-detail",
+            Self::ServicesDetail => "splitter-services-detail",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sidebar => "Sidebar",
+            Self::Inspector => "Inspector",
+            Self::PerfHardware => "Hardware panel",
+            Self::GpuDetails => "GPU details",
+            Self::NetSummary => "Network summary",
+            Self::StartupDetail => "Startup details",
+            Self::ServicesDetail => "Service details",
+        }
+    }
+
+    pub const fn default_width(self) -> f32 {
+        match self {
+            Self::Sidebar => 200.0,
+            _ => 280.0,
+        }
+    }
+
+    pub const fn min_width(self) -> f32 {
+        match self {
+            Self::Sidebar => 140.0,
+            _ => 220.0,
+        }
+    }
+
+    pub const fn max_width(self) -> f32 {
+        match self {
+            Self::Sidebar => 320.0,
+            _ => 480.0,
+        }
+    }
+
+    /// Sidebar sits on the leading edge, so dragging right widens it. Detail panels sit trailing.
+    pub const fn leading(self) -> bool {
+        matches!(self, Self::Sidebar)
+    }
+}
+
+/// Finite pixels clamp into the panel range. Non-finite values keep the default.
+pub fn clamp_panel_width(id: PanelId, px: f32) -> f32 {
+    if px.is_finite() { px.clamp(id.min_width(), id.max_width()) } else { id.default_width() }
+}
+
+/// Persisted widths for the sidebar and the six right-hand detail panels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanelWidths {
+    pub sidebar: f32,
+    pub inspector: f32,
+    pub perf_hardware: f32,
+    pub gpu_details: f32,
+    pub net_summary: f32,
+    pub startup_detail: f32,
+    pub services_detail: f32,
+}
+
+impl Default for PanelWidths {
+    fn default() -> Self {
+        Self {
+            sidebar: PanelId::Sidebar.default_width(),
+            inspector: PanelId::Inspector.default_width(),
+            perf_hardware: PanelId::PerfHardware.default_width(),
+            gpu_details: PanelId::GpuDetails.default_width(),
+            net_summary: PanelId::NetSummary.default_width(),
+            startup_detail: PanelId::StartupDetail.default_width(),
+            services_detail: PanelId::ServicesDetail.default_width(),
+        }
+    }
+}
+
+impl PanelWidths {
+    pub fn get(self, id: PanelId) -> f32 {
+        match id {
+            PanelId::Sidebar => self.sidebar,
+            PanelId::Inspector => self.inspector,
+            PanelId::PerfHardware => self.perf_hardware,
+            PanelId::GpuDetails => self.gpu_details,
+            PanelId::NetSummary => self.net_summary,
+            PanelId::StartupDetail => self.startup_detail,
+            PanelId::ServicesDetail => self.services_detail,
+        }
+    }
+
+    pub fn set(&mut self, id: PanelId, px: f32) {
+        let width = clamp_panel_width(id, px);
+        match id {
+            PanelId::Sidebar => self.sidebar = width,
+            PanelId::Inspector => self.inspector = width,
+            PanelId::PerfHardware => self.perf_hardware = width,
+            PanelId::GpuDetails => self.gpu_details = width,
+            PanelId::NetSummary => self.net_summary = width,
+            PanelId::StartupDetail => self.startup_detail = width,
+            PanelId::ServicesDetail => self.services_detail = width,
+        }
+    }
+
+    pub fn clamped(mut self) -> Self {
+        for id in PanelId::ALL {
+            self.set(id, self.get(id));
+        }
+        self
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct UserSettings {
@@ -22,6 +170,7 @@ pub struct UserSettings {
     pub accent: AccentPreset,
     pub font_size: FontSize,
     pub mono_font: MonoFont,
+    pub panel_widths: PanelWidths,
     pub keymap: Keymap,
 }
 
@@ -36,6 +185,7 @@ impl Default for UserSettings {
             accent: AccentPreset::default(),
             font_size: FontSize::default(),
             mono_font: MonoFont::default(),
+            panel_widths: PanelWidths::default(),
             keymap: Keymap::default(),
         }
     }
@@ -84,6 +234,13 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
         settings.font_size.file_id(),
         settings.mono_font.file_id(),
     );
+    for id in PanelId::ALL {
+        out.push_str("panel.");
+        out.push_str(id.file_id());
+        out.push('=');
+        out.push_str(&format!("{:.0}", clamp_panel_width(id, settings.panel_widths.get(id))));
+        out.push('\n');
+    }
     for (action, chord) in settings.keymap.overrides() {
         out.push_str("hotkey.");
         out.push_str(&action.file_id());
@@ -98,6 +255,8 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
 /// `always_on_top` is optional so pre-v0.1.4 files still load (`false`).
 /// `session_history` is optional so older files keep the default (`false`).
 /// Appearance keys are optional so older files keep Dark / Ember / Default / bundled mono.
+/// `panel.*` keys are optional; missing widths keep 200px sidebar and 280px detail panels.
+/// Out-of-range widths clamp. Duplicate or unreadable panel keys reject the file.
 /// `hotkey.*` keys are optional; missing binds keep [`Keymap::default`].
 pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
@@ -108,6 +267,8 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut accent = None;
     let mut font_size = None;
     let mut mono_font = None;
+    let mut panel_widths = PanelWidths::default();
+    let mut seen_panels: Vec<PanelId> = Vec::new();
     let mut keymap = Keymap::default();
     let mut seen_hotkeys: Vec<HotkeyAction> = Vec::new();
     for raw in text.lines() {
@@ -155,6 +316,15 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
             "mono_font" if mono_font.is_none() => {
                 mono_font = Some(MonoFont::from_file_id(value)?);
             }
+            other if other.starts_with("panel.") => {
+                let id = PanelId::from_file_id(other.strip_prefix("panel.")?)?;
+                if seen_panels.contains(&id) {
+                    return None;
+                }
+                let parsed = value.parse::<f32>().ok()?;
+                panel_widths.set(id, parsed);
+                seen_panels.push(id);
+            }
             other if other.starts_with("hotkey.") => {
                 let action = HotkeyAction::from_file_id(other.strip_prefix("hotkey.")?)?;
                 if seen_hotkeys.contains(&action) {
@@ -176,6 +346,7 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
         accent: accent.unwrap_or_default(),
         font_size: font_size.unwrap_or_default(),
         mono_font: mono_font.unwrap_or_default(),
+        panel_widths: panel_widths.clamped(),
         keymap,
     })
 }

@@ -9,7 +9,9 @@ use rune_kit::Kit;
 use telemetry::{HISTORY_LEN, NetIface, SocketRow, SocketSortColumn, capped_visible_sockets, format_bytes, format_rate, history_ago_label};
 
 use crate::State;
+use crate::settings_file::PanelId;
 use crate::ui::fonts::{UiFonts, control_h, row_h, row_stride};
+use crate::ui::panel_splitter;
 use crate::ui::provenance::provenance_footer;
 
 const RADIUS: f32 = 6.0;
@@ -262,7 +264,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
 
     let summary = col()
         .key("net-summary")
-        .w(280.0)
+        .w(s.panel_width(PanelId::NetSummary))
         .padding(14.0)
         .gap(6.0)
         .radius(RADIUS)
@@ -441,7 +443,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         page = page.child(super::provenance::stale_badge(k, &fonts, "stale-sockets"));
     }
     page.child(cards)
-        .child(row().key("net-body").w_full().min_w(0.0).gap(12.0).child(chart).child(summary))
+        .child(row().key("net-body").w_full().min_w(0.0).child(chart).child(panel_splitter(s, k, PanelId::NetSummary)).child(summary))
         .child(talkers_panel)
         .child(sockets_panel)
 }

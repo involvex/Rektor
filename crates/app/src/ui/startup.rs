@@ -5,7 +5,9 @@ use rune_kit::{Button, Kit};
 use telemetry::{StartupApp, StartupSortColumn, visible_startup};
 
 use crate::State;
+use crate::settings_file::PanelId;
 use crate::ui::fonts::{UiFonts, row_h};
+use crate::ui::panel_splitter;
 use crate::ui::provenance::provenance_badge;
 
 const RADIUS: f32 = 6.0;
@@ -152,7 +154,7 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
 
     let detail = col()
         .key("startup-detail")
-        .w(280.0)
+        .w(s.panel_width(PanelId::StartupDetail))
         .padding(14.0)
         .gap(8.0)
         .radius(RADIUS)
@@ -232,5 +234,15 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
     if s.sample.startup_stale {
         page = page.child(super::provenance::stale_badge(k, &fonts, "stale-startup"));
     }
-    page.child(cards).child(row().key("startup-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(table).child(detail))
+    page.child(cards).child(
+        row()
+            .key("startup-split")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .min_w(0.0)
+            .child(table)
+            .child(panel_splitter(s, k, PanelId::StartupDetail))
+            .child(detail),
+    )
 }

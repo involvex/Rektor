@@ -5,12 +5,10 @@ use rune_kit::{Button, ButtonVariant, Kit};
 use telemetry::{ProcessPriority, format_bytes, format_pct, format_rate, query_process_priority};
 
 use crate::State;
-use crate::appearance::FontSize;
 use crate::ui::fonts::UiFonts;
 use crate::ui::provenance::provenance_badge;
 
 const RADIUS: f32 = 6.0;
-const INSPECTOR_W: f32 = 280.0;
 const SPRING: Spring = Spring::new(0.18, 0.0);
 
 fn priority_button(k: &Kit, label: &str, key: &str, priority: ProcessPriority, current: Option<ProcessPriority>) -> El {
@@ -44,7 +42,7 @@ fn breakdown(k: &Kit, fonts: &UiFonts, label: &str, value: String, accent: bool)
 
 pub fn inspector_panel(s: &State, k: &Kit) -> El {
     let fonts = UiFonts::for_state(s);
-    let inspector_w = if s.font_size == FontSize::Large { 360.0 } else { INSPECTOR_W };
+    let inspector_w = s.inspector_width();
     let Some(pid) = s.selected_pid else {
         return col()
             .key("inspector")

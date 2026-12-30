@@ -40,6 +40,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Resizable sidebar and right-hand detail panels — drag `splitter-<panel>` handles, clamp widths, persist `panel.*` in `settings.txt`, double-click restores defaults
 - [x] Processes row context menu — right-click a process for View details, End Task / End tree (confirm dialog), Set priority, Open file location, and Copy path / command
 - [x] Appearance presets (Dark / Light / System), accent presets, font-size presets, and a mono-font choice, persisted in `settings.txt`
 - [x] Processes letter-jump, Groups family rows, always-visible table scrollbar, and row color/chip polish

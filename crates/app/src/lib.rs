@@ -2,7 +2,7 @@
 
 pub mod appearance;
 pub mod keymap;
-mod settings_file;
+pub(crate) mod settings_file;
 mod ui;
 mod view;
 
@@ -112,6 +112,13 @@ pub enum PerfFocus {
     Disk,
 }
 
+/// In-flight splitter drag. Session-only; the width itself is persisted on release.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanelDrag {
+    pub panel: settings_file::PanelId,
+    pub start_width: f32,
+}
+
 /// Transient Toast payload for a service Start / Stop / Restart / Enable result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServiceToast {
@@ -171,6 +178,10 @@ pub struct State {
     pub font_size: appearance::FontSize,
     /// Bundled IBM Plex Mono, or the platform mono UI font.
     pub mono_font: appearance::MonoFont,
+    /// Sidebar and right-hand detail widths. Defaults stay 200px / 280px.
+    pub panel_widths: settings_file::PanelWidths,
+    /// Active splitter drag: panel, width at press, and whether the panel sits leading.
+    pub panel_drag: Option<PanelDrag>,
     /// Desktop config path. `None` in headless tests so they never read or write the user file.
     pub settings_path: Option<PathBuf>,
     /// Desktop history path. `None` in headless tests so they never write the user history file.
@@ -249,6 +260,8 @@ impl State {
             accent: appearance::AccentPreset::default(),
             font_size: appearance::FontSize::default(),
             mono_font: appearance::MonoFont::default(),
+            panel_widths: settings_file::PanelWidths::default(),
+            panel_drag: None,
             settings_path: None,
             history_path: None,
             window: None,
@@ -288,6 +301,7 @@ impl State {
         state.accent = loaded.accent;
         state.font_size = loaded.font_size;
         state.mono_font = loaded.mono_font;
+        state.panel_widths = loaded.panel_widths;
         state.keymap = loaded.keymap;
         state.settings_path = Some(path);
         let history_path = settings_file::user_session_history_path();
@@ -371,6 +385,7 @@ impl State {
             accent: self.accent,
             font_size: self.font_size,
             mono_font: self.mono_font,
+            panel_widths: self.panel_widths,
             keymap: self.keymap.clone(),
         };
         // A failed write keeps the in-memory setting. The next change tries again.
@@ -400,7 +415,60 @@ impl State {
         self.accent = appearance::AccentPreset::default();
         self.font_size = appearance::FontSize::default();
         self.mono_font = appearance::MonoFont::default();
+        self.panel_widths = settings_file::PanelWidths::default();
+        self.panel_drag = None;
         self.set_always_on_top(false);
+        self.persist_settings();
+    }
+
+    pub fn panel_width(&self, panel: settings_file::PanelId) -> f32 {
+        self.panel_widths.get(panel)
+    }
+
+    /// Inspector width. Large text still opens at 360 until the user resizes the inspector.
+    pub fn inspector_width(&self) -> f32 {
+        let stored = self.panel_width(settings_file::PanelId::Inspector);
+        if self.font_size == appearance::FontSize::Large && (stored - settings_file::PanelId::Inspector.default_width()).abs() < 0.5 {
+            stored.max(360.0)
+        } else {
+            stored
+        }
+    }
+
+    pub fn begin_panel_drag(&mut self, panel: settings_file::PanelId) {
+        self.panel_drag = Some(PanelDrag { panel, start_width: self.panel_widths.get(panel) });
+    }
+
+    /// Apply pointer travel. Leading panels grow with positive `dx`; trailing panels grow leftward.
+    pub fn drag_panel(&mut self, dx: f32, tx: &mut Tx) {
+        let Some(drag) = self.panel_drag else {
+            tx.live_only();
+            return;
+        };
+        let signed = if drag.panel.leading() { dx } else { -dx };
+        let next = settings_file::clamp_panel_width(drag.panel, drag.start_width + signed);
+        if (next - self.panel_widths.get(drag.panel)).abs() < 0.5 {
+            tx.live_only();
+            return;
+        }
+        self.panel_widths.set(drag.panel, next);
+        tx.instant();
+    }
+
+    pub fn end_panel_drag(&mut self, cancelled: bool) {
+        let Some(drag) = self.panel_drag.take() else {
+            return;
+        };
+        if cancelled {
+            self.panel_widths.set(drag.panel, drag.start_width);
+            return;
+        }
+        self.persist_settings();
+    }
+
+    pub fn reset_panel_width(&mut self, panel: settings_file::PanelId) {
+        self.panel_drag = None;
+        self.panel_widths.set(panel, panel.default_width());
         self.persist_settings();
     }
 
@@ -3047,6 +3115,7 @@ mod tests {
             font_size: appearance::FontSize::Large,
             mono_font: appearance::MonoFont::System,
             keymap: keymap::Keymap::default(),
+            ..settings_file::UserSettings::default()
         };
         settings_file::save_user_settings(&path, &written).expect("save");
         assert_eq!(settings_file::load_user_settings(&path), written);
@@ -3194,6 +3263,7 @@ mod tests {
         assert_eq!(rt.state.accent, appearance::AccentPreset::Ember);
         assert_eq!(rt.state.font_size, appearance::FontSize::Default);
         assert_eq!(rt.state.mono_font, appearance::MonoFont::Bundled);
+        assert_eq!(rt.state.panel_widths, settings_file::PanelWidths::default());
         assert!(rt.state.keymap.is_default());
     }
 
@@ -3272,6 +3342,7 @@ mod tests {
             font_size: appearance::FontSize::Compact,
             mono_font: appearance::MonoFont::System,
             keymap: keymap::Keymap::default(),
+            ..settings_file::UserSettings::default()
         };
         settings_file::save_user_settings(&path, &written).expect("save");
         assert_eq!(settings_file::load_user_settings(&path), written);
@@ -3542,5 +3613,133 @@ mod tests {
         click_key(&mut rt, "ctx-end-task");
         assert!(rt.state.process_menu.is_none());
         assert!(!rt.state.end_task_confirm);
+    }
+
+    fn drag_splitter(rt: &mut Runtime<State>, key: &str, dx: f32) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + dx, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x + dx, y);
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
+    fn panel_width_clamps_and_legacy_settings_keep_defaults() {
+        assert_eq!(settings_file::clamp_panel_width(settings_file::PanelId::Sidebar, 80.0), 140.0);
+        assert_eq!(settings_file::clamp_panel_width(settings_file::PanelId::Sidebar, 400.0), 320.0);
+        assert_eq!(settings_file::clamp_panel_width(settings_file::PanelId::Inspector, 100.0), 220.0);
+        assert_eq!(settings_file::clamp_panel_width(settings_file::PanelId::Inspector, 900.0), 480.0);
+        assert_eq!(settings_file::clamp_panel_width(settings_file::PanelId::Inspector, f32::NAN), 280.0);
+
+        let path = temp_settings_path("legacy-panels");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\n").expect("write");
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded.panel_widths, settings_file::PanelWidths::default());
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\npanel.sidebar=90\npanel.inspector=900\n").expect("write");
+        let clamped = settings_file::load_user_settings(&path);
+        assert_eq!(clamped.panel_widths.sidebar, 140.0);
+        assert_eq!(clamped.panel_widths.inspector, 480.0);
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\npanel.sidebar=200\npanel.sidebar=210\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_file_round_trips_panel_widths() {
+        let path = temp_settings_path("panel-widths");
+        let mut widths = settings_file::PanelWidths::default();
+        widths.set(settings_file::PanelId::Sidebar, 240.0);
+        widths.set(settings_file::PanelId::Inspector, 320.0);
+        let written = settings_file::UserSettings { panel_widths: widths, ..settings_file::UserSettings::default() };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        assert_eq!(settings_file::load_user_settings(&path), written);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("panel.sidebar=240"));
+        assert!(text.contains("panel.inspector=320"));
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn splitters_mount_and_drag_clamps_then_double_press_resets() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("splitter-sidebar").is_some());
+        assert!(rt.find("splitter-inspector").is_some());
+        assert_eq!(keyed(&rt, "sidebar").rect[2], 200.0);
+        assert_eq!(keyed(&rt, "inspector").rect[2], 280.0);
+
+        drag_splitter(&mut rt, "splitter-sidebar", 40.0);
+        assert_eq!(rt.state.panel_widths.sidebar, 240.0);
+        rt.frame(0.0);
+        assert_eq!(keyed(&rt, "sidebar").rect[2], 240.0);
+
+        drag_splitter(&mut rt, "splitter-sidebar", 400.0);
+        assert_eq!(rt.state.panel_widths.sidebar, 320.0);
+        drag_splitter(&mut rt, "splitter-sidebar", -400.0);
+        assert_eq!(rt.state.panel_widths.sidebar, 140.0);
+
+        let (x, y) = rt.find("splitter-sidebar").expect("splitter-sidebar");
+        for _ in 0..2 {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.state.panel_widths.sidebar, 200.0);
+
+        drag_splitter(&mut rt, "splitter-inspector", -40.0);
+        assert_eq!(rt.state.panel_widths.inspector, 320.0);
+        drag_splitter(&mut rt, "splitter-inspector", -400.0);
+        assert_eq!(rt.state.panel_widths.inspector, 480.0);
+        drag_splitter(&mut rt, "splitter-inspector", 400.0);
+        assert_eq!(rt.state.panel_widths.inspector, 220.0);
+
+        click_key(&mut rt, "toggle-inspector");
+        assert!(!rt.state.inspector_open);
+        assert!(rt.find("splitter-inspector").is_none());
+        assert!(rt.find("inspector").is_none());
+
+        click_key(&mut rt, "nav-performance");
+        assert!(rt.find("splitter-perf-hardware").is_some());
+        drag_splitter(&mut rt, "splitter-perf-hardware", -20.0);
+        assert_eq!(rt.state.panel_widths.perf_hardware, 300.0);
+
+        click_key(&mut rt, "nav-gpu");
+        assert!(rt.find("splitter-gpu-details").is_some());
+
+        click_key(&mut rt, "nav-network");
+        assert!(rt.find("splitter-net-summary").is_some());
+
+        if cfg!(windows) {
+            click_key(&mut rt, "nav-startup");
+            assert!(rt.find("splitter-startup-detail").is_some());
+            click_key(&mut rt, "nav-services");
+            assert!(rt.find("splitter-services-detail").is_some());
+        }
+
+        rt.state.panel_widths.set(settings_file::PanelId::Sidebar, 260.0);
+        rt.state.reset_defaults();
+        assert_eq!(rt.state.panel_widths, settings_file::PanelWidths::default());
+    }
+
+    #[test]
+    fn panel_drag_persists_widths_only_when_settings_path_is_set() {
+        let path = temp_settings_path("panel-drag");
+        let mut rt = runtime();
+        rt.frame(0.0);
+        drag_splitter(&mut rt, "splitter-sidebar", 40.0);
+        assert_eq!(rt.state.panel_widths.sidebar, 240.0);
+        assert!(!path.exists(), "headless default must not write a settings file");
+
+        rt.state.settings_path = Some(path.clone());
+        drag_splitter(&mut rt, "splitter-sidebar", 20.0);
+        assert_eq!(rt.state.panel_widths.sidebar, 260.0);
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded.panel_widths.sidebar, 260.0);
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 }

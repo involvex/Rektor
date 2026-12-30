@@ -4,14 +4,14 @@ use rune::{Cx, El, Spring, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextInput, Toast, ToastRegion, WindowTitlebar, root};
 
 use crate::State;
+use crate::settings_file::PanelId;
 use crate::ui::fonts::UiFonts;
 use crate::ui::{
-    gpu_workspace, inspector_panel, metric_strip, network_toolbar, network_workspace, performance_workspace, process_table_with_menu,
-    processes_toolbar, push_process_row_menu, section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar,
-    startup_workspace,
+    gpu_workspace, inspector_panel, metric_strip, network_toolbar, network_workspace, panel_splitter, performance_workspace,
+    process_table_with_menu, processes_toolbar, push_process_row_menu, section_toolbar, services_toolbar, services_workspace,
+    settings_workspace, startup_toolbar, startup_workspace,
 };
 
-const SIDEBAR_W: f32 = 200.0;
 const RADIUS: f32 = 6.0;
 const NAV_SPRING: Spring = Spring::new(0.16, 0.0);
 
@@ -43,7 +43,15 @@ fn nav_item(s: &State, k: &Kit, fonts: &UiFonts, section: &crate::NavSection, se
 }
 
 fn sidebar(s: &State, k: &Kit, fonts: &UiFonts, active: usize) -> El {
-    let mut side = col().key("sidebar").w(SIDEBAR_W).h_full().padding(8.0).gap(4.0).fill(k.c.bg_base).role("navigation").label("Sections");
+    let mut side = col()
+        .key("sidebar")
+        .w(s.panel_width(PanelId::Sidebar))
+        .h_full()
+        .padding(8.0)
+        .gap(4.0)
+        .fill(k.c.bg_base)
+        .role("navigation")
+        .label("Sections");
     for (position, section) in crate::visible_nav(cfg!(windows)).enumerate() {
         side = side.child(nav_item(s, k, fonts, section, active == section.id, position));
     }
@@ -51,9 +59,9 @@ fn sidebar(s: &State, k: &Kit, fonts: &UiFonts, active: usize) -> El {
 }
 
 fn processes_workspace(s: &State, k: &Kit) -> El {
-    let mut split = row().key("workspace-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(process_table_with_menu(s, k));
+    let mut split = row().key("workspace-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).child(process_table_with_menu(s, k));
     if s.inspector_open {
-        split = split.child(inspector_panel(s, k));
+        split = split.child(panel_splitter(s, k, PanelId::Inspector)).child(inspector_panel(s, k));
     }
 
     // grow+min_w so the pane shares the body row with the fixed sidebar instead of
@@ -109,15 +117,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(content);
 
-    let body = row()
-        .key("body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .min_w(0.0)
-        .child(side)
-        .child(el().w(1.0).h_full().fill(k.c.border_muted))
-        .child(pane);
+    let body =
+        row().key("body").w_full().grow(1.0).min_h(0.0).min_w(0.0).child(side).child(panel_splitter(s, k, PanelId::Sidebar)).child(pane);
 
     let shell = col().w_full().h_full().pt(top).pr(right).pb(bottom_pad).pl(left).fill(k.c.bg_base).child(title_strip).child(body);
 
