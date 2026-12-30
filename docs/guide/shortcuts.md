@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-Shortcuts are window-local. Settings can remap them. Escape is reserved.
+Shortcuts are window-local. Settings can remap them. Escape is reserved. Ctrl+Alt+R is a system-wide show/hide chord and is not remappable.
 
 | Action | Default |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Settings
 
-Settings owns appearance, sampling, window behavior, session history, shortcuts, and the telemetry backend notes. The cards scroll inside the pane.
+Settings owns appearance, sampling, window behavior, tray, taskbar monitor, session history, shortcuts, and the telemetry backend notes. The cards scroll inside the pane.
 
 ![Settings](screenshots/settings.png)
 
@@ -22,6 +22,10 @@ Sample every **0.5s**, **1.0s**, or **2.0s**. Pause Telemetry stops live samples
 
 Always on top keeps the window above other windows.
 
+The tray icon is off by default. When it is on, closing the window hides it. The tray menu shows or hides Rektor, or quits. Ctrl+Alt+R shows or hides the window from any app.
+
+The taskbar monitor is on by default. The taskbar button shows Busy while host CPU is at least 80%, and a badge counts processes at or above 25% CPU. Pause clears both.
+
 ## Session history
 
 Session history is off by default. When on, each live sample appends host CPU, memory, disk, and network plus the top few process names to a capped ring. Command lines, user names, and remote addresses are never written.
@@ -38,10 +42,10 @@ Click a shortcut row, press the new chord, and Escape cancels. A chord already u
 
 ## Defaults and telemetry
 
-**Reset defaults** restores the 1.0s interval, sampling, always on top off, session history off, Dark / Ember / Default / IBM Plex Mono, default panel widths, the default Processes columns, and default shortcuts.
+**Reset defaults** restores the 1.0s interval, sampling, always on top off, tray off, taskbar monitor on, session history off, Dark / Ember / Default / IBM Plex Mono, default panel widths, the default Processes columns, and default shortcuts.
 
 The Telemetry card shows the backend, interval, pause, appearance, provenance, and settings path. If live sampling cannot open, the session stays on sample data and the toolbar shows a **Sample data** badge.
 
-On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, session history off, Dark / Ember / Default / IBM Plex Mono, 200px sidebar and 280px detail panels, the default Processes columns, and default shortcuts. Older files without `process_columns` keep Process, PID, CPU, RAM, GPU, Network, Disk, and Command.
+On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, tray off, taskbar monitor on, session history off, Dark / Ember / Default / IBM Plex Mono, 200px sidebar and 280px detail panels, the default Processes columns, and default shortcuts. Older files without `process_columns` keep Process, PID, CPU, RAM, GPU, Network, Disk, and Command.
 
 Drag the hairline between the sidebar and the content, or between a table and its detail panel, to resize that panel. Double-click the handle to restore the default width.

@@ -1,10 +1,10 @@
-//! Desktop user settings: sample interval, pause, always-on-top, session history, appearance, panel widths, Processes columns, and hotkeys.
+//! Desktop user settings: sample interval, pause, always-on-top, tray icon, taskbar monitor, session history, appearance, panel widths, Processes columns, and hotkeys.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
-//! keeps the defaults (`1.0` seconds, not paused, not always on top, session
-//! history off, Dark / Ember / Default / bundled mono, 200px sidebar / 280px
-//! detail panels, the default Processes column order, default hotkeys) and is
-//! not created until a setting changes.
+//! keeps the defaults (`1.0` seconds, not paused, not always on top, tray off,
+//! taskbar monitor on, session history off, Dark / Ember / Default / bundled
+//! mono, 200px sidebar / 280px detail panels, the default Processes column
+//! order, default hotkeys) and is not created until a setting changes.
 
 use std::fs;
 use std::io;
@@ -168,6 +168,10 @@ pub struct UserSettings {
     pub sample_secs: f64,
     pub paused: bool,
     pub always_on_top: bool,
+    /// Opt-in system tray icon. Default off.
+    pub tray_icon: bool,
+    /// Taskbar Busy bar and badge. Default on.
+    pub taskbar_monitor: bool,
     pub session_history: bool,
     pub appearance: AppearanceMode,
     pub accent: AccentPreset,
@@ -185,6 +189,8 @@ impl Default for UserSettings {
             sample_secs: 1.0,
             paused: false,
             always_on_top: false,
+            tray_icon: false,
+            taskbar_monitor: true,
             session_history: false,
             appearance: AppearanceMode::default(),
             accent: AccentPreset::default(),
@@ -232,9 +238,11 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
     };
     let paused = if settings.paused { "true" } else { "false" };
     let always_on_top = if settings.always_on_top { "true" } else { "false" };
+    let tray_icon = if settings.tray_icon { "true" } else { "false" };
+    let taskbar_monitor = if settings.taskbar_monitor { "true" } else { "false" };
     let session_history = if settings.session_history { "true" } else { "false" };
     let mut out = format!(
-        "sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\nsession_history={session_history}\nappearance={}\naccent={}\nfont_size={}\nmono_font={}\n",
+        "sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\ntray_icon={tray_icon}\ntaskbar_monitor={taskbar_monitor}\nsession_history={session_history}\nappearance={}\naccent={}\nfont_size={}\nmono_font={}\n",
         settings.appearance.file_id(),
         settings.accent.file_id(),
         settings.font_size.file_id(),
@@ -268,6 +276,8 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
 
 /// `None` when a required key is missing, duplicated, unknown, or has a value outside the chip set.
 /// `always_on_top` is optional so pre-v0.1.4 files still load (`false`).
+/// `tray_icon` is optional so older files keep the default (`false`).
+/// `taskbar_monitor` is optional so older files keep the default (`true`).
 /// `session_history` is optional so older files keep the default (`false`).
 /// Appearance keys are optional so older files keep Dark / Ember / Default / bundled mono.
 /// `panel.*` keys are optional; missing widths keep 200px sidebar and 280px detail panels.
@@ -279,6 +289,8 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
     let mut paused = None;
     let mut always_on_top = None;
+    let mut tray_icon = None;
+    let mut taskbar_monitor = None;
     let mut session_history = None;
     let mut appearance = None;
     let mut accent = None;
@@ -310,6 +322,20 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
             }
             "always_on_top" if always_on_top.is_none() => {
                 always_on_top = match value {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => return None,
+                };
+            }
+            "tray_icon" if tray_icon.is_none() => {
+                tray_icon = match value {
+                    "true" => Some(true),
+                    "false" => Some(false),
+                    _ => return None,
+                };
+            }
+            "taskbar_monitor" if taskbar_monitor.is_none() => {
+                taskbar_monitor = match value {
                     "true" => Some(true),
                     "false" => Some(false),
                     _ => return None,
@@ -362,6 +388,8 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
         sample_secs: sample_secs?,
         paused: paused?,
         always_on_top: always_on_top.unwrap_or(false),
+        tray_icon: tray_icon.unwrap_or(false),
+        taskbar_monitor: taskbar_monitor.unwrap_or(true),
         session_history: session_history.unwrap_or(false),
         appearance: appearance.unwrap_or_default(),
         accent: accent.unwrap_or_default(),

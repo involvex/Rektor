@@ -1,4 +1,4 @@
-//! Settings workspace: appearance, sample interval, pause, always-on-top, session history, remappable shortcuts, and backend notes.
+//! Settings workspace: appearance, sample interval, pause, always-on-top, tray, taskbar monitor, session history, remappable shortcuts, and backend notes.
 
 use rune::{El, ScrollSpec, Spring, col, row, text};
 #[cfg(windows)]
@@ -287,11 +287,50 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .checked(s.always_on_top)
         .help(if s.always_on_top { "Keep window in normal stacking order" } else { "Keep window above other windows" });
 
-    let window_body = col()
+    let tray_icon = Button::new(if s.tray_icon { "Disable Tray Icon" } else { "Enable Tray Icon" })
+        .on_press(|s: &mut State| s.toggle_tray_icon())
+        .build(k)
+        .key("settings-tray-icon")
+        .role("switch")
+        .checked(s.tray_icon)
+        .help(if s.tray_icon { "Remove the tray icon and quit on close" } else { "Show a tray icon and hide on close" });
+
+    let taskbar_monitor = Button::new(if s.taskbar_monitor { "Disable Taskbar Monitor" } else { "Enable Taskbar Monitor" })
+        .on_press(|s: &mut State| s.toggle_taskbar_monitor())
+        .build(k)
+        .key("settings-taskbar-monitor")
+        .role("switch")
+        .checked(s.taskbar_monitor)
+        .help(if s.taskbar_monitor {
+            "Clear the taskbar Busy bar and badge"
+        } else {
+            "Show Busy at 80% host CPU and a badge for processes at 25% CPU"
+        });
+
+    let mut window_body = col()
         .w_full()
         .gap(10.0)
         .child(text("Keep this window above other windows.").font(fonts.ui).color(k.c.text_muted))
-        .child(always_on_top);
+        .child(always_on_top)
+        .child(
+            text("Tray icon is off by default. When on, closing the window hides it. Ctrl+Alt+R shows or hides Rektor from any app.")
+                .font(fonts.ui)
+                .color(k.c.text_muted),
+        )
+        .child(tray_icon)
+        .child(
+            text("Taskbar monitor is on by default. The taskbar button shows Busy while host CPU is at least 80%, and a badge counts processes at or above 25% CPU. Pause clears both.")
+                .font(fonts.ui)
+                .color(k.c.text_muted),
+        )
+        .child(taskbar_monitor)
+        .child(info_row(k, &fonts, "Show / hide", crate::SHOW_HIDE_LABEL.into()).key("settings-show-hide-chord"));
+    if let Some(err) = &s.tray_error {
+        window_body = window_body.child(text(err.clone()).font(fonts.ui).color(k.c.danger.fg).key("settings-tray-error"));
+    }
+    if let Some(err) = &s.shortcut_error {
+        window_body = window_body.child(text(err.clone()).font(fonts.ui).color(k.c.danger.fg).key("settings-shortcut-error"));
+    }
 
     let history_toggle = Button::new(if s.session_history { "Disable Session History" } else { "Enable Session History" })
         .on_press(|s: &mut State| s.toggle_session_history())
@@ -329,6 +368,8 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(info_row(k, &fonts, "Sample interval", format!("{:.1}s", s.sample_secs)))
         .child(info_row(k, &fonts, "Paused", if s.paused { "Yes".into() } else { "No".into() }))
         .child(info_row(k, &fonts, "Always on top", if s.always_on_top { "Yes".into() } else { "No".into() }))
+        .child(info_row(k, &fonts, "Tray icon", if s.tray_icon { "On".into() } else { "Off".into() }))
+        .child(info_row(k, &fonts, "Taskbar monitor", if s.taskbar_monitor { "On".into() } else { "Off".into() }))
         .child(info_row(k, &fonts, "Session history", if s.session_history { "On".into() } else { "Off".into() }))
         .child(info_row(k, &fonts, "Appearance", s.appearance.label().into()))
         .child(info_row(k, &fonts, "Accent", s.accent.label().into()))
@@ -391,13 +432,13 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .on_press(|s: &mut State| s.reset_defaults())
         .build(k)
         .key("settings-reset")
-        .help("Restore sample interval, pause, always on top, session history, appearance, and shortcuts");
+        .help("Restore sample interval, pause, always on top, tray, taskbar monitor, session history, appearance, and shortcuts");
 
     let reset_body = col()
         .w_full()
         .gap(10.0)
         .child(
-            text("Restore the 1.0s interval, resume sampling, clear always on top, turn session history off, restore Dark / Ember / Default / IBM Plex Mono, and put shortcuts back.")
+            text("Restore the 1.0s interval, resume sampling, clear always on top, turn the tray off, turn the taskbar monitor on, turn session history off, restore Dark / Ember / Default / IBM Plex Mono, and put shortcuts back.")
                 .font(fonts.ui)
                 .color(k.c.text_muted),
         )

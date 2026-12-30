@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Settings can show a tray icon (off by default). When the icon is live, closing the window hides it, the tray menu shows or hides Rektor or quits, and Ctrl+Alt+R toggles the window from any app.
+- The taskbar button shows Busy while host CPU is at least 80% and a badge for processes at or above 25% CPU. Pause or turning the taskbar monitor off clears both.
+
 ## [0.1.7] - 2026-12-30
 
 ### Added
