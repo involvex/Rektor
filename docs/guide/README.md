@@ -12,7 +12,7 @@ Rektor is a desktop system process and telemetry monitor built with [Rune](https
 - **GPU and NPU.** Adapter cards, utilization history, and top GPU consumers. NPU stays **Not sampled**.
 - **Network.** Host throughput and a filterable, capped, virtualized socket table.
 - **Startup Apps and Services.** Windows only. HKCU startup entries can be toggled. Services can start, stop, restart, and change start type.
-- **Settings.** Sample interval, pause, always on top, opt-in session history, remappable shortcuts, and a read-only file-lock lookup on Windows.
+- **Settings.** Sample interval, pause, always on top, opt-in tray icon, taskbar monitor, opt-in session history, remappable shortcuts, and a read-only file-lock lookup on Windows. Ctrl+Alt+R shows or hides the window.
 
 Startup Apps and Services are hidden off Windows.
 

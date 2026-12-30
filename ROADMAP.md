@@ -21,8 +21,9 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 - Per-process CPU / RAM history sparkline in the inspector (needs a small per-pid ring alongside the existing host histories)
 - Persist last-used section, Processes sort/filter, and inspector open/closed in `settings_file.rs` using optional keys so older files still load
 - Narrow-window layout pass below ~1000px, re-checking the inspector and performance detail panels with headless `Runtime` frames
-- Tray icon, taskbar monitor, and a global show/hide hotkey (spike — first confirm Rune exposes the required window APIs; Always on top shipped in v0.1.4)
 - Share configurable Processes columns: free announcement draft in SHARE.md
+- Remap the global Ctrl+Alt+R show/hide chord from Settings (today the chord is fixed; in-app shortcuts stay remappable)
+- Live tray tooltip with host CPU while the icon is shown
 
 ## Explicitly out of scope for now
 
@@ -38,6 +39,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Tray icon, taskbar monitor, and a global show/hide hotkey. Tray is opt-in; close hides while the icon is live; Ctrl+Alt+R toggles visibility; taskbar Busy at 80% host CPU with a badge for processes at or above 25% CPU
 - [x] Prepare v0.1.7: workspace version bump, changelog, README, SHARE.md, and installer default version. The `v0.1.7` tag is not created in this change
 - [x] Export processes as CSV alongside TSV (pure formatter + a second toolbar button)
 - [x] Configurable Processes columns — a column chooser and persisted order, built on the existing sortable header model

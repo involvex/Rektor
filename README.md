@@ -9,7 +9,7 @@ System process and telemetry monitor built with [Rune](https://github.com/anomal
 - Network: host throughput and a filterable, capped, virtualized socket table.
 - Inspector: command, executable path, open file location, and priority (Idle through High).
 - Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only), Services (start, stop, restart, and Manual / Automatic / Disabled), and a read-only "Who has this file open" lookup.
-- Settings: sample interval, pause, always on top, appearance, accent, font size, mono font, opt-in session history, remappable in-app shortcuts, and Reset defaults.
+- Settings: sample interval, pause, always on top, opt-in tray icon, taskbar monitor, appearance, accent, font size, mono font, opt-in session history, remappable in-app shortcuts, and Reset defaults. Ctrl+Alt+R shows or hides the window.
 
 Startup Apps and Services are hidden off Windows.
 

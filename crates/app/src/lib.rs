@@ -3,13 +3,14 @@
 pub mod appearance;
 pub mod keymap;
 pub(crate) mod settings_file;
+pub mod shell;
 mod ui;
 mod view;
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rune::{AppSpec, Key, KeyEvent, PointerPress, TextEdit, Tx, WakeKey, WindowHandle};
+use rune::{AppHandle, AppSpec, Key, KeyEvent, PointerPress, TextEdit, Tray, Tx, WakeKey, WindowHandle};
 use telemetry::{
     ClassFilter, EndTaskOutcome, FileLockLookup, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
     ServiceSortColumn, ServiceStartType, SessionHistory, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn,
@@ -17,6 +18,7 @@ use telemetry::{
     load_session_history, normalize_process_columns, save_session_history, subtree_pids,
 };
 
+pub use shell::{SHOW_HIDE_ACCELERATOR, SHOW_HIDE_ID, SHOW_HIDE_LABEL, on_close_request, on_global_show_hide, taskbar_state};
 pub use view::view;
 
 pub const TITLE: &str = "Rektor";
@@ -191,6 +193,14 @@ pub struct State {
     pub paused: bool,
     /// Keep the desktop window above others (`WindowHandle::set_always_on_top`).
     pub always_on_top: bool,
+    /// Opt-in system tray icon. Default off. Close hides only while the tray is live.
+    pub tray_icon: bool,
+    /// Taskbar Busy bar and badge. Default on.
+    pub taskbar_monitor: bool,
+    /// Last tray creation failure, shown in Settings. Cleared when the tray turns off.
+    pub tray_error: Option<String>,
+    /// Last global-shortcut registration failure, shown in Settings.
+    pub shortcut_error: Option<String>,
     /// Opt-in short session history. Default off. Never records command lines, users, or remotes.
     pub session_history: bool,
     /// In-memory ring mirrored to [`Self::history_path`] when history is on.
@@ -213,8 +223,16 @@ pub struct State {
     pub settings_path: Option<PathBuf>,
     /// Desktop history path. `None` in headless tests so they never write the user history file.
     pub history_path: Option<PathBuf>,
-    /// Native window for always-on-top. Set from desktop `App::on_window`; stays `None` headless.
+    /// Native window for always-on-top, hide/show, and the taskbar monitor. Set from desktop `App::on_window`; stays `None` headless.
     pub window: Option<WindowHandle>,
+    /// Desktop app handle for tray callbacks and quit. Stays `None` headless.
+    pub app_handle: Option<AppHandle<State>>,
+    /// Live tray icon. Dropping it removes the icon. Stays `None` headless.
+    pub tray: Option<Tray>,
+    /// Whether the desktop window is currently shown. Headless toggles the flag only.
+    pub window_visible: bool,
+    /// Tray Quit sets this so close is not intercepted back to the tray.
+    pub force_quit: bool,
     pub inspector_open: bool,
     pub sample: HostSample,
     pub source: LiveSource,
@@ -287,6 +305,10 @@ impl State {
             file_lock_result: None,
             paused: false,
             always_on_top: false,
+            tray_icon: false,
+            taskbar_monitor: true,
+            tray_error: None,
+            shortcut_error: None,
             session_history: false,
             session_log: SessionHistory::new(),
             sample_secs: 1.0,
@@ -299,6 +321,10 @@ impl State {
             settings_path: None,
             history_path: None,
             window: None,
+            app_handle: None,
+            tray: None,
+            window_visible: true,
+            force_quit: false,
             inspector_open: true,
             sample,
             source,
@@ -330,6 +356,8 @@ impl State {
         state.sample_secs = loaded.sample_secs;
         state.paused = loaded.paused;
         state.always_on_top = loaded.always_on_top;
+        state.tray_icon = loaded.tray_icon;
+        state.taskbar_monitor = loaded.taskbar_monitor;
         state.session_history = loaded.session_history;
         state.appearance = loaded.appearance;
         state.accent = loaded.accent;
@@ -354,6 +382,7 @@ impl State {
 
     pub fn toggle_paused(&mut self) {
         self.paused = !self.paused;
+        self.apply_taskbar();
         self.persist_settings();
     }
 
@@ -405,6 +434,8 @@ impl State {
     pub fn attach_window(&mut self, window: WindowHandle) {
         window.set_always_on_top(self.always_on_top);
         self.window = Some(window);
+        self.window_visible = true;
+        self.apply_taskbar();
     }
 
     fn persist_settings(&self) {
@@ -415,6 +446,8 @@ impl State {
             sample_secs: self.sample_secs,
             paused: self.paused,
             always_on_top: self.always_on_top,
+            tray_icon: self.tray_icon,
+            taskbar_monitor: self.taskbar_monitor,
             session_history: self.session_history,
             appearance: self.appearance,
             accent: self.accent,
@@ -438,7 +471,7 @@ impl State {
         self.hotkey_error = None;
     }
 
-    /// Restore sample interval, pause, always-on-top, session history, appearance, Processes columns, and hotkeys.
+    /// Restore sample interval, pause, always-on-top, tray, taskbar monitor, session history, appearance, Processes columns, and hotkeys.
     pub fn reset_defaults(&mut self) {
         self.sample_secs = 1.0;
         self.paused = false;
@@ -454,7 +487,10 @@ impl State {
         self.panel_widths = settings_file::PanelWidths::default();
         self.panel_drag = None;
         self.process_columns = default_process_columns();
+        self.set_tray_icon(false);
+        self.set_taskbar_monitor(true);
         self.set_always_on_top(false);
+        self.apply_taskbar();
         self.persist_settings();
     }
 
@@ -1579,7 +1615,10 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             s.selected_service = s.sample.services.first().map(|svc| svc.name.clone());
         }
         s.record_session_sample();
+        s.apply_taskbar();
         changed = true;
+    } else if s.paused || !s.taskbar_monitor {
+        s.apply_taskbar();
     }
     let wake_secs = if s.paused {
         secs
@@ -1666,6 +1705,7 @@ mod tests {
         let mut rt = App::new(desktop_spec())
             .init(State::default)
             .on_key_capture(on_key_capture)
+            .on_close_request(on_close_request)
             .headless_runtime((1280.0, 800.0), Env::new(true, 2.0));
         // Spec poll resamples every frame and would wipe a seeded sample. Shell tests
         // expect that seed to survive `frame`; the one poll test installs it itself.
@@ -3461,6 +3501,8 @@ mod tests {
         assert_eq!(loaded.sample_secs, 0.5);
         assert!(loaded.paused);
         assert!(!loaded.always_on_top);
+        assert!(!loaded.tray_icon);
+        assert!(loaded.taskbar_monitor);
         assert!(!loaded.session_history);
         assert_eq!(loaded.appearance, appearance::AppearanceMode::Dark);
         assert_eq!(loaded.accent, appearance::AccentPreset::Ember);
@@ -3481,6 +3523,85 @@ mod tests {
         std::fs::write(&path, "sample_secs=1.0\npaused=false\nsession_history=maybe\n").expect("write");
         assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_file_round_trips_tray_and_taskbar_and_legacy_without_them() {
+        let path = temp_settings_path("tray-taskbar");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\n").expect("write");
+        let legacy = settings_file::load_user_settings(&path);
+        assert!(!legacy.tray_icon);
+        assert!(legacy.taskbar_monitor);
+
+        let written = settings_file::UserSettings { tray_icon: true, taskbar_monitor: false, ..settings_file::UserSettings::default() };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        assert_eq!(settings_file::load_user_settings(&path), written);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("tray_icon=true"));
+        assert!(text.contains("taskbar_monitor=false"));
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\ntray_icon=maybe\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\ntaskbar_monitor=maybe\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn taskbar_state_busy_badge_and_clears_when_paused_or_disabled() {
+        let mut sample = State::default().sample;
+        sample.cpu = 80.0;
+        sample.processes[0].cpu = 25.0;
+        sample.processes[1].cpu = 24.9;
+        let live = taskbar_state(&sample, false, true);
+        assert_eq!(live.shown_progress(), rune::TaskbarProgress::Busy);
+        assert_eq!(live.count(), 1);
+
+        sample.cpu = 79.9;
+        sample.processes[0].cpu = 10.0;
+        let idle = taskbar_state(&sample, false, true);
+        assert_eq!(idle.shown_progress(), rune::TaskbarProgress::None);
+        assert_eq!(idle.count(), 0);
+
+        sample.cpu = 90.0;
+        sample.processes[0].cpu = 40.0;
+        let paused = taskbar_state(&sample, true, true);
+        assert_eq!(paused.shown_progress(), rune::TaskbarProgress::None);
+        assert_eq!(paused.count(), 0);
+        let disabled = taskbar_state(&sample, false, false);
+        assert_eq!(disabled.shown_progress(), rune::TaskbarProgress::None);
+        assert_eq!(disabled.count(), 0);
+    }
+
+    #[test]
+    fn tray_toggle_and_close_request_stay_headless_without_a_window() {
+        let mut rt = runtime();
+        assert!(!rt.state.tray_icon);
+        assert!(rt.state.taskbar_monitor);
+        assert!(rt.state.window_visible);
+        rt.state.toggle_window_visibility();
+        assert!(!rt.state.window_visible);
+        rt.state.toggle_window_visibility();
+        assert!(rt.state.window_visible);
+        assert!(rt.state.window.is_none(), "headless keeps no WindowHandle");
+        assert!(rt.state.tray.is_none());
+
+        rt.state.set_tray_icon(true);
+        assert!(rt.state.tray_icon);
+        assert!(rt.state.tray.is_none(), "headless does not create a live tray");
+        let mut tx = Tx::default();
+        assert_eq!(on_close_request(&mut rt.state, &mut tx), rune::CloseResponse::Close);
+
+        rt.state.section = SECTION_SETTINGS;
+        rt.frame(0.0);
+        assert!(rt.find("settings-tray-icon").is_some());
+        assert!(rt.find("settings-taskbar-monitor").is_some());
+        assert!(rt.find("settings-show-hide-chord").is_some());
+
+        rt.state.reset_defaults();
+        assert!(!rt.state.tray_icon);
+        assert!(rt.state.taskbar_monitor);
     }
 
     #[test]
@@ -3540,6 +3661,8 @@ mod tests {
         assert_eq!(rt.state.sample_secs, 1.0);
         assert!(!rt.state.paused);
         assert!(!rt.state.always_on_top);
+        assert!(!rt.state.tray_icon);
+        assert!(rt.state.taskbar_monitor);
         assert!(!rt.state.session_history);
         assert_eq!(rt.state.appearance, appearance::AppearanceMode::Dark);
         assert_eq!(rt.state.accent, appearance::AccentPreset::Ember);
@@ -3567,6 +3690,8 @@ mod tests {
         rt.state.reset_defaults();
         assert_eq!(rt.state.sample_secs, 1.0);
         assert!(!rt.state.always_on_top);
+        assert!(!rt.state.tray_icon);
+        assert!(rt.state.taskbar_monitor);
         assert!(!rt.state.session_history);
         assert_eq!(rt.state.appearance, appearance::AppearanceMode::Dark);
         assert_eq!(rt.state.accent, appearance::AccentPreset::Ember);

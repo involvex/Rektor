@@ -17,7 +17,7 @@ Rektor v0.1.7: Processes can hide and reorder columns, copy the visible table as
 - Performance / GPU cards with a fixed 0–100% bar scale, VRAM commitment history, every logical CPU in the per-core grid, and host Disk read/write
 - Network: host throughput charts, top talkers, a sortable, capped, virtualized socket table from `netstat2`, and a socket row menu
 - Startup Apps and Services (Windows): sortable tables, HKCU StartupApproved toggles, service Start/Stop/Restart, Manual / Automatic / Disabled, and row menus
-- Settings: sample interval (0.5 / 1.0 / 2.0), pause, Always on top, appearance, accent, font size, mono font, opt-in session history, remappable in-app shortcuts, Reset defaults, and a read-only file-lock lookup on Windows
+- Settings: sample interval (0.5 / 1.0 / 2.0), pause, Always on top, opt-in tray icon, taskbar monitor, appearance, accent, font size, mono font, opt-in session history, remappable in-app shortcuts, Reset defaults, and a read-only file-lock lookup on Windows. Ctrl+Alt+R shows or hides the window
 - Windows installer: Program Files install, optional Task Manager replace through Image File Execution Options, Start Menu restore, uninstall restore. The desktop binary is a GUI app, so launch does not flash a console.
 
 ## Caveats (say these plainly)
