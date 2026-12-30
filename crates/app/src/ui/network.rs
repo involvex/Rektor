@@ -10,6 +10,7 @@ use telemetry::{HISTORY_LEN, NetIface, SocketRow, SocketSortColumn, capped_visib
 
 use crate::State;
 use crate::settings_file::PanelId;
+use crate::ui::context_menu::{SOCKET_ROW_MENU, table_with_menu};
 use crate::ui::fonts::{UiFonts, control_h, row_h, row_stride};
 use crate::ui::panel_splitter;
 use crate::ui::provenance::provenance_footer;
@@ -133,7 +134,7 @@ fn sort_header_grow(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str
 /// Identity shared by every socket on the same protocol and endpoints.
 /// UDP listeners (mDNS 5353, WS-Discovery 3702) often open two sockets there.
 fn socket_identity(sock: &SocketRow) -> String {
-    format!("{}-{}-{}-{}", sock.protocol, sock.pid, sock.local_addr, sock.remote_addr)
+    crate::ui::socket_identity(sock)
 }
 
 fn socket_row_key(identity: &str, duplicate: u32) -> String {
@@ -161,6 +162,12 @@ fn socket_row(k: &Kit, fonts: &UiFonts, row_h: f32, sock: &SocketRow, selected: 
                 .on_press(move |s: &mut State| {
                     if pid != 0 {
                         s.selected_pid = Some(pid);
+                    }
+                })
+                .on_secondary_press({
+                    let identity = socket_identity(sock);
+                    move |s: &mut State, point, _tx| {
+                        s.open_socket_menu(identity.clone(), point);
                     }
                 })
                 .child(row().w(120.0).child(text(name).font(fonts.ui).color(k.c.text_base).truncate()))
@@ -442,8 +449,9 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
     if s.sample.sockets_stale {
         page = page.child(super::provenance::stale_badge(k, &fonts, "stale-sockets"));
     }
+    let sockets = table_with_menu(SOCKET_ROW_MENU, sockets_panel, s.socket_menu.as_ref().map(|(_, point)| *point), k);
     page.child(cards)
         .child(row().key("net-body").w_full().min_w(0.0).child(chart).child(panel_splitter(s, k, PanelId::NetSummary)).child(summary))
         .child(talkers_panel)
-        .child(sockets_panel)
+        .child(sockets)
 }

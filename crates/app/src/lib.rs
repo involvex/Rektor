@@ -119,6 +119,16 @@ pub struct PanelDrag {
     pub start_width: f32,
 }
 
+/// Disruptive service or startup action waiting on a confirm dialog.
+/// The target name/id is captured when the dialog opens so a later sample
+/// cannot redirect the action onto a different row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmKind {
+    StopService,
+    RestartService,
+    DisableStartup,
+}
+
 /// Transient Toast payload for a service Start / Stop / Restart / Enable result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServiceToast {
@@ -151,6 +161,19 @@ pub struct State {
     pub process_menu: Option<(u32, PointerPress)>,
     /// Whether the context-menu Set priority submenu is open.
     pub process_menu_priority_open: bool,
+    /// Network socket row context menu: identity (`protocol-pid-local-remote`) and the secondary-press anchor.
+    /// Session-only; never written to the settings file.
+    pub socket_menu: Option<(String, PointerPress)>,
+    /// Startup Apps row context menu: startup id and the secondary-press anchor.
+    /// Session-only; never written to the settings file.
+    pub startup_menu: Option<(String, PointerPress)>,
+    /// Services row context menu: service name and the secondary-press anchor.
+    /// Session-only; never written to the settings file.
+    pub service_menu: Option<(String, PointerPress)>,
+    /// Whether the Services context-menu Start type submenu is open.
+    pub service_menu_starttype_open: bool,
+    /// Captured disruptive action waiting on a confirm dialog. Session-only.
+    pub pending_confirm: Option<(ConfirmKind, String)>,
     /// When true, the End Task confirm dialog is open.
     pub end_task_confirm: bool,
     /// When true, the Run new task dialog is open.
@@ -246,6 +269,11 @@ impl State {
             selected_pid,
             process_menu: None,
             process_menu_priority_open: false,
+            socket_menu: None,
+            startup_menu: None,
+            service_menu: None,
+            service_menu_starttype_open: false,
+            pending_confirm: None,
             end_task_confirm: false,
             run_task_open: false,
             run_task_command: TextEdit::default(),
@@ -600,8 +628,160 @@ impl State {
 
     /// Menu pid if that process is still in the current sample.
     pub fn live_process_menu_pid(&self) -> Option<u32> {
-        let (pid, _) = self.process_menu?;
-        self.sample.process(pid).map(|_| pid)
+        let (pid, _) = self.process_menu.as_ref()?;
+        self.sample.process(*pid).map(|_| *pid)
+    }
+
+    /// Select the socket row and store the secondary-press point. Does not change section.
+    pub fn open_socket_menu(&mut self, identity: String, point: PointerPress) {
+        if let Some(sock) = self.sample.sockets.iter().find(|sock| crate::ui::socket_identity(sock) == identity)
+            && sock.pid != 0
+        {
+            self.selected_pid = Some(sock.pid);
+        }
+        self.close_socket_menu();
+        self.close_startup_menu();
+        self.close_service_menu();
+        self.socket_menu = Some((identity, point));
+    }
+
+    pub fn close_socket_menu(&mut self) {
+        self.socket_menu = None;
+    }
+
+    /// Menu identity if a matching socket is still in the current sample.
+    pub fn live_socket_menu_identity(&self) -> Option<&str> {
+        let (identity, _) = self.socket_menu.as_ref()?;
+        self.sample.sockets.iter().any(|sock| crate::ui::socket_identity(sock) == *identity).then_some(identity.as_str())
+    }
+
+    /// Select `id` and store the secondary-press point.
+    pub fn open_startup_menu(&mut self, id: String, point: PointerPress) {
+        self.selected_startup = Some(id.clone());
+        self.close_socket_menu();
+        self.close_startup_menu();
+        self.close_service_menu();
+        self.startup_menu = Some((id, point));
+    }
+
+    pub fn close_startup_menu(&mut self) {
+        self.startup_menu = None;
+    }
+
+    /// Menu startup id if that entry is still in the current sample.
+    pub fn live_startup_menu_id(&self) -> Option<&str> {
+        let (id, _) = self.startup_menu.as_ref()?;
+        self.sample.startup(id).map(|_| id.as_str())
+    }
+
+    /// Select `name` and store the secondary-press point.
+    pub fn open_service_menu(&mut self, name: String, point: PointerPress) {
+        self.selected_service = Some(name.clone());
+        self.close_socket_menu();
+        self.close_startup_menu();
+        self.close_service_menu();
+        self.service_menu = Some((name, point));
+        self.service_menu_starttype_open = false;
+    }
+
+    pub fn close_service_menu(&mut self) {
+        self.service_menu = None;
+        self.service_menu_starttype_open = false;
+    }
+
+    /// Menu service name if that service is still in the current sample.
+    pub fn live_service_menu_name(&self) -> Option<&str> {
+        let (name, _) = self.service_menu.as_ref()?;
+        self.sample.service(name).map(|_| name.as_str())
+    }
+
+    pub fn any_row_menu_open(&self) -> bool {
+        self.process_menu.is_some() || self.socket_menu.is_some() || self.startup_menu.is_some() || self.service_menu.is_some()
+    }
+
+    pub fn close_row_menus(&mut self) {
+        self.close_process_menu();
+        self.close_socket_menu();
+        self.close_startup_menu();
+        self.close_service_menu();
+    }
+
+    fn confirm_blocked(&self) -> bool {
+        self.end_task_confirm || self.pending_confirm.is_some() || self.run_task_open
+    }
+
+    /// Stage Stop behind the confirm dialog. No-op when another dialog is already open.
+    pub fn request_stop_selected_service(&mut self) {
+        if self.confirm_blocked() {
+            return;
+        }
+        if let Some(name) = self.selected_service.clone() {
+            self.pending_confirm = Some((ConfirmKind::StopService, name));
+        }
+    }
+
+    /// Stage Restart behind the confirm dialog. No-op when another dialog is already open.
+    pub fn request_restart_selected_service(&mut self) {
+        if self.confirm_blocked() {
+            return;
+        }
+        if let Some(name) = self.selected_service.clone() {
+            self.pending_confirm = Some((ConfirmKind::RestartService, name));
+        }
+    }
+
+    /// Stage Disable for a writable enabled startup entry. Enabling, and disabling a
+    /// machine entry, fall through to [`Self::toggle_selected_startup`] so the elevation
+    /// toast is unchanged.
+    pub fn request_disable_selected_startup(&mut self) {
+        if self.confirm_blocked() {
+            return;
+        }
+        let Some(id) = self.selected_startup.clone() else {
+            return;
+        };
+        let Some(app) = self.sample.startup(&id) else {
+            return;
+        };
+        if app.enabled && app.origin.writable() {
+            self.pending_confirm = Some((ConfirmKind::DisableStartup, id));
+        } else {
+            self.toggle_selected_startup();
+        }
+    }
+
+    pub fn cancel_pending_confirm(&mut self) {
+        self.pending_confirm = None;
+    }
+
+    /// Run the captured action if the target is still in the current sample.
+    pub fn confirm_pending(&mut self) {
+        let Some((kind, target)) = self.pending_confirm.take() else {
+            return;
+        };
+        match kind {
+            ConfirmKind::StopService => {
+                if self.sample.service(&target).is_none() {
+                    return;
+                }
+                self.selected_service = Some(target);
+                self.stop_selected_service();
+            }
+            ConfirmKind::RestartService => {
+                if self.sample.service(&target).is_none() {
+                    return;
+                }
+                self.selected_service = Some(target);
+                self.restart_selected_service();
+            }
+            ConfirmKind::DisableStartup => {
+                if self.sample.startup(&target).is_none() {
+                    return;
+                }
+                self.selected_startup = Some(target);
+                self.toggle_selected_startup();
+            }
+        }
     }
 
     /// Cycle the Processes selection to the next visible row whose name starts with `ch`.
@@ -996,6 +1176,15 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return dialog_owns_shortcut(s, ev);
     }
 
+    if s.pending_confirm.is_some() {
+        if matches!(ev.key, Key::Escape) {
+            s.cancel_pending_confirm();
+            return true;
+        }
+        // The confirm dialog stays up. Other shortcuts wait until it closes.
+        return dialog_owns_shortcut(s, ev);
+    }
+
     if s.run_task_open {
         if matches!(ev.key, Key::Escape) {
             s.cancel_run_task();
@@ -1015,9 +1204,9 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
-    if s.process_menu.is_some() {
+    if s.any_row_menu_open() {
         if matches!(ev.key, Key::Escape) {
-            s.close_process_menu();
+            s.close_row_menus();
             return true;
         }
         // Mapped shortcuts and letter jump wait. Arrows and Enter stay with the menu.
@@ -1414,6 +1603,13 @@ mod tests {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+    }
+
+    /// Toast sits on the bottom-right detail panel. Drop it before a later hit-test.
+    #[cfg(windows)]
+    fn clear_toast(rt: &mut Runtime<State>) {
+        rt.state.dismiss_service_toast();
         rt.frame(1.0 / 60.0);
     }
 
@@ -2196,6 +2392,7 @@ mod tests {
             e.key.as_deref().is_some_and(|k| {
                 k.starts_with("socket-")
                     && !k.starts_with("socket-sort-")
+                    && !k.starts_with("socket-row-menu")
                     && !matches!(k, "socket-header" | "socket-scroll" | "socket-list" | "socket-empty")
             })
         });
@@ -2519,6 +2716,7 @@ mod tests {
                 e.key.as_deref().is_some_and(|k| {
                     k.starts_with("socket-")
                         && !k.starts_with("socket-sort-")
+                        && !k.starts_with("socket-row-menu")
                         && !matches!(k, "socket-header" | "socket-scroll" | "socket-list" | "socket-empty" | "socket-cap-footer")
                 })
             })
@@ -2857,6 +3055,13 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.pending_confirm.as_ref().map(|(kind, name)| (*kind, name.as_str())), Some((ConfirmKind::StopService, "Fax")));
+        assert_eq!(rt.state.sample.service("Fax").map(|s| s.status), Some(ServiceStatus::Running));
+        let (x, y) = rt.find("service-confirm-confirm").expect("service-confirm-confirm");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pending_confirm.is_none());
         assert_eq!(rt.state.sample.service("Fax").map(|s| s.status), Some(ServiceStatus::Stopped));
         assert!(rt.state.service_toast.as_ref().is_some_and(|t| !t.is_error && t.title.contains("Stopped")));
 
@@ -2996,6 +3201,15 @@ mod tests {
         rt.frame(0.0);
         let before_pid = rt.state.sample.service("Spooler").and_then(|row| row.pid);
         let (x, y) = rt.find("service-restart").expect("service-restart");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(
+            rt.state.pending_confirm.as_ref().map(|(kind, name)| (*kind, name.as_str())),
+            Some((ConfirmKind::RestartService, "Spooler"))
+        );
+        assert_eq!(rt.state.sample.service("Spooler").and_then(|row| row.pid), before_pid);
+        let (x, y) = rt.find("service-confirm-confirm").expect("service-confirm-confirm");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
@@ -3741,5 +3955,248 @@ mod tests {
         let loaded = settings_file::load_user_settings(&path);
         assert_eq!(loaded.panel_widths.sidebar, 260.0);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    fn open_filtered_socket_menu(rt: &mut Runtime<State>, query: &str, key: &str) {
+        rt.state.section = SECTION_NETWORK;
+        rt.state.socket_query.replace_text(query);
+        rt.frame(0.0);
+        assert!(rt.find(key).is_some(), "missing {key}");
+        secondary_click_key(rt, key);
+    }
+
+    #[test]
+    fn socket_row_secondary_press_opens_menu_without_changing_section() {
+        let mut rt = runtime();
+        rt.state.selected_pid = None;
+        rt.state.inspector_open = false;
+        let key = "socket-TCP-48210-127.0.0.1:53122-127.0.0.1:7890";
+        open_filtered_socket_menu(&mut rt, "53122", key);
+        assert_eq!(rt.state.section, SECTION_NETWORK);
+        assert_eq!(rt.state.selected_pid, Some(48210));
+        assert_eq!(rt.state.socket_menu.as_ref().map(|(id, _)| id.as_str()), Some("TCP-48210-127.0.0.1:53122-127.0.0.1:7890"));
+        assert!(!rt.state.inspector_open, "secondary press selects without opening the inspector");
+        assert!(rt.find("net-ctx-view-process").is_some());
+        assert!(rt.find("net-ctx-copy-local").is_some());
+        assert!(rt.find("net-ctx-copy-remote").is_some());
+        click_key(&mut rt, "net-ctx-copy-local");
+        assert!(rt.state.socket_menu.is_none());
+        assert_eq!(rt.take_copy_request().as_deref(), Some("127.0.0.1:53122"));
+    }
+
+    #[test]
+    fn socket_menu_view_process_opens_inspector() {
+        let mut rt = runtime();
+        let key = "socket-TCP-48210-127.0.0.1:53122-127.0.0.1:7890";
+        open_filtered_socket_menu(&mut rt, "53122", key);
+        click_key(&mut rt, "net-ctx-view-process");
+        assert!(rt.state.socket_menu.is_none());
+        assert_eq!(rt.state.section, SECTION_PROCESSES);
+        assert_eq!(rt.state.selected_pid, Some(48210));
+        assert!(rt.state.inspector_open);
+    }
+
+    #[test]
+    fn socket_menu_udp_remote_copy_is_inert() {
+        let mut rt = runtime();
+        let udp = "socket-UDP-441-0.0.0.0:68-—";
+        open_filtered_socket_menu(&mut rt, "NetworkManager", udp);
+        click_key(&mut rt, "net-ctx-copy-remote");
+        assert!(rt.take_copy_request().is_none(), "UDP placeholder remote must not copy");
+        if rt.state.socket_menu.is_some() {
+            press(&mut rt, Key::Escape);
+        }
+        open_filtered_socket_menu(&mut rt, "NetworkManager", udp);
+        click_key(&mut rt, "net-ctx-copy-local");
+        assert_eq!(rt.take_copy_request().as_deref(), Some("0.0.0.0:68"));
+    }
+
+    #[test]
+    fn socket_menu_vanished_row_copies_nothing_and_escape_keeps_filter() {
+        let mut rt = runtime();
+        let key = "socket-TCP-48210-127.0.0.1:53122-127.0.0.1:7890";
+        open_filtered_socket_menu(&mut rt, "cursor", key);
+        assert!(rt.state.socket_menu.is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.socket_menu.is_none());
+        assert_eq!(rt.state.socket_query.text, "cursor");
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.socket_query.text.is_empty());
+
+        open_filtered_socket_menu(&mut rt, "cursor", key);
+        rt.state.sample.sockets.retain(|sock| sock.pid != 48210);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("net-ctx-copy-local").is_some());
+        click_key(&mut rt, "net-ctx-copy-local");
+        assert!(rt.state.socket_menu.is_none());
+        assert!(rt.take_copy_request().is_none());
+    }
+
+    #[test]
+    fn pending_confirm_stop_restart_and_disable_use_the_captured_target() {
+        use telemetry::ServiceStatus;
+
+        let mut s = State { selected_service: Some("Spooler".into()), ..Default::default() };
+        s.request_stop_selected_service();
+        assert_eq!(s.pending_confirm.as_ref().map(|(kind, name)| (*kind, name.as_str())), Some((ConfirmKind::StopService, "Spooler")));
+        assert_eq!(s.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::Running));
+        s.selected_service = Some("Fax".into());
+        s.confirm_pending();
+        assert!(s.pending_confirm.is_none());
+        assert_eq!(s.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::Stopped));
+        assert_eq!(s.sample.service("Fax").map(|row| row.status), Some(ServiceStatus::Stopped));
+
+        s.selected_service = Some("Spooler".into());
+        s.request_restart_selected_service();
+        assert_eq!(s.pending_confirm.as_ref().map(|(kind, name)| (*kind, name.as_str())), Some((ConfirmKind::RestartService, "Spooler")));
+        s.cancel_pending_confirm();
+        assert!(s.pending_confirm.is_none());
+        assert_eq!(s.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::Stopped));
+
+        s.selected_startup = Some("hkcu-run:OneDrive".into());
+        s.request_disable_selected_startup();
+        assert_eq!(
+            s.pending_confirm.as_ref().map(|(kind, id)| (*kind, id.as_str())),
+            Some((ConfirmKind::DisableStartup, "hkcu-run:OneDrive"))
+        );
+        assert_eq!(s.sample.startup("hkcu-run:OneDrive").map(|app| app.enabled), Some(true));
+        s.confirm_pending();
+        assert_eq!(s.sample.startup("hkcu-run:OneDrive").map(|app| app.enabled), Some(false));
+
+        s.selected_startup = Some("startup-folder:Notion".into());
+        s.request_disable_selected_startup();
+        assert!(s.pending_confirm.is_none(), "enabling a writable entry stays direct");
+        assert_eq!(s.sample.startup("startup-folder:Notion").map(|app| app.enabled), Some(true));
+
+        s.selected_startup = Some("hklm-run:SecurityHealth".into());
+        s.request_disable_selected_startup();
+        assert!(s.pending_confirm.is_none(), "machine entries toast instead of confirming");
+        assert_eq!(s.sample.startup("hklm-run:SecurityHealth").map(|app| app.enabled), Some(true));
+        assert_eq!(s.service_toast.as_ref().map(|toast| toast.title.as_str()), Some("Needs elevation"));
+
+        s.selected_service = Some("Fax".into());
+        s.request_stop_selected_service();
+        s.sample.services.retain(|svc| svc.name != "Fax");
+        s.confirm_pending();
+        assert!(s.pending_confirm.is_none());
+        assert!(s.service_toast.as_ref().is_none_or(|toast| !toast.title.contains("Stopped Fax")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn startup_row_menu_disable_confirms_and_enable_is_direct() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_STARTUP;
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "startup-hkcu-run:OneDrive");
+        assert_eq!(rt.state.selected_startup.as_deref(), Some("hkcu-run:OneDrive"));
+        assert!(rt.find("startup-ctx-toggle").is_some());
+        click_key(&mut rt, "startup-ctx-toggle");
+        assert!(rt.state.startup_menu.is_none());
+        assert_eq!(
+            rt.state.pending_confirm.as_ref().map(|(kind, id)| (*kind, id.as_str())),
+            Some((ConfirmKind::DisableStartup, "hkcu-run:OneDrive"))
+        );
+        assert_eq!(rt.state.sample.startup("hkcu-run:OneDrive").map(|app| app.enabled), Some(true));
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.pending_confirm.is_none());
+        assert_eq!(rt.state.sample.startup("hkcu-run:OneDrive").map(|app| app.enabled), Some(true));
+
+        secondary_click_key(&mut rt, "startup-hkcu-run:OneDrive");
+        click_key(&mut rt, "startup-ctx-toggle");
+        click_key(&mut rt, "startup-confirm-confirm");
+        assert!(rt.state.pending_confirm.is_none());
+        assert_eq!(rt.state.sample.startup("hkcu-run:OneDrive").map(|app| app.enabled), Some(false));
+        clear_toast(&mut rt);
+
+        secondary_click_key(&mut rt, "startup-startup-folder:Notion");
+        click_key(&mut rt, "startup-ctx-toggle");
+        assert!(rt.state.pending_confirm.is_none());
+        assert_eq!(rt.state.sample.startup("startup-folder:Notion").map(|app| app.enabled), Some(true));
+        clear_toast(&mut rt);
+
+        secondary_click_key(&mut rt, "startup-hklm-run:SecurityHealth");
+        click_key(&mut rt, "startup-ctx-toggle");
+        assert!(rt.state.pending_confirm.is_none());
+        assert_eq!(rt.state.sample.startup("hklm-run:SecurityHealth").map(|app| app.enabled), Some(true));
+        assert_eq!(rt.state.service_toast.as_ref().map(|toast| toast.title.as_str()), Some("Needs elevation"));
+        clear_toast(&mut rt);
+
+        rt.state.selected_startup = Some("hkcu-run:Docker Desktop".into());
+        rt.frame(1.0 / 60.0);
+        click_key(&mut rt, "startup-toggle");
+        assert_eq!(
+            rt.state.pending_confirm.as_ref().map(|(kind, id)| (*kind, id.as_str())),
+            Some((ConfirmKind::DisableStartup, "hkcu-run:Docker Desktop"))
+        );
+        click_key(&mut rt, "startup-confirm-cancel");
+        assert!(rt.state.pending_confirm.is_none());
+        assert_eq!(rt.state.sample.startup("hkcu-run:Docker Desktop").map(|app| app.enabled), Some(true));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn service_row_menu_stop_confirms_start_and_start_type_stay_direct() {
+        use telemetry::{ServiceStartType, ServiceStatus};
+
+        let mut rt = runtime();
+        rt.state.section = SECTION_SERVICES;
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "service-Spooler");
+        assert_eq!(rt.state.selected_service.as_deref(), Some("Spooler"));
+        assert!(rt.find("svc-ctx-stop").is_some());
+        click_key(&mut rt, "svc-ctx-stop");
+        assert!(rt.state.service_menu.is_none());
+        assert_eq!(
+            rt.state.pending_confirm.as_ref().map(|(kind, name)| (*kind, name.as_str())),
+            Some((ConfirmKind::StopService, "Spooler"))
+        );
+        assert_eq!(rt.state.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::Running));
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.pending_confirm.is_none());
+        assert_eq!(rt.state.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::Running));
+
+        secondary_click_key(&mut rt, "service-Spooler");
+        click_key(&mut rt, "svc-ctx-stop");
+        click_key(&mut rt, "service-confirm-confirm");
+        assert_eq!(rt.state.sample.service("Spooler").map(|row| row.status), Some(ServiceStatus::Stopped));
+
+        secondary_click_key(&mut rt, "service-Fax");
+        click_key(&mut rt, "svc-ctx-start");
+        assert!(rt.state.pending_confirm.is_none());
+        assert_eq!(rt.state.sample.service("Fax").map(|row| row.status), Some(ServiceStatus::Running));
+
+        secondary_click_key(&mut rt, "service-Spooler");
+        click_key(&mut rt, "svc-ctx-starttype");
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+        click_key(&mut rt, "svc-starttype-manual");
+        assert!(rt.state.pending_confirm.is_none());
+        assert_eq!(rt.state.sample.service("Spooler").map(|row| row.start_type), Some(ServiceStartType::Manual));
+        clear_toast(&mut rt);
+
+        rt.state.selected_service = Some("SysMain".into());
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("service-stop").is_some());
+        // A later hit-test after menus and toasts missed on Windows; drive the same
+        // handler the Stop button uses. `service_start_stop_enable_actions` covers the click.
+        rt.state.request_stop_selected_service();
+        assert_eq!(
+            rt.state.pending_confirm.as_ref().map(|(kind, name)| (*kind, name.as_str())),
+            Some((ConfirmKind::StopService, "SysMain"))
+        );
+        rt.state.cancel_pending_confirm();
+        assert_eq!(rt.state.sample.service("SysMain").map(|row| row.status), Some(ServiceStatus::Running));
+
+        rt.state.service_query.replace_text("spooler");
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "service-Spooler");
+        assert!(rt.state.service_menu.is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.service_menu.is_none());
+        assert_eq!(rt.state.service_query.text, "spooler");
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.service_query.text.is_empty());
     }
 }

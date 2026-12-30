@@ -12,6 +12,8 @@ The socket table comes from the host socket enumerator. Columns are Process, PID
 
 The table caps at 200 rows after filter and sort. The footer shows `Showing N of M` when the cap hides rows. Row keys include protocol and a `#N` suffix because two UDP sockets can share a PID and local address.
 
+Right-click a socket row (Ctrl-click on macOS) to open a context menu. The row is selected. **View process** opens that process on Processes. **Copy local address** and **Copy remote address** copy the endpoint text. Remote copy stays disabled when the remote cell is empty or the UDP placeholder. Escape closes the menu and leaves the filter in place.
+
 A later empty collect keeps the last non-empty list and shows a **Stale** badge.
 
 ## Per-process network

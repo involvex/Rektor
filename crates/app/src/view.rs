@@ -8,8 +8,8 @@ use crate::settings_file::PanelId;
 use crate::ui::fonts::UiFonts;
 use crate::ui::{
     gpu_workspace, inspector_panel, metric_strip, network_toolbar, network_workspace, panel_splitter, performance_workspace,
-    process_table_with_menu, processes_toolbar, push_process_row_menu, section_toolbar, services_toolbar, services_workspace,
-    settings_workspace, startup_toolbar, startup_workspace,
+    process_table_with_menu, processes_toolbar, push_process_row_menu, push_service_row_menu, push_socket_row_menu, push_startup_row_menu,
+    section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar, startup_workspace,
 };
 
 const RADIUS: f32 = 6.0;
@@ -191,6 +191,71 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .build(k, &mut layer);
 
     push_process_row_menu(s, k, &mut layer);
+    push_socket_row_menu(s, k, &mut layer);
+    push_startup_row_menu(s, k, &mut layer);
+    push_service_row_menu(s, k, &mut layer);
+
+    if let Some((kind, target)) = s.pending_confirm.as_ref() {
+        match kind {
+            crate::ConfirmKind::StopService | crate::ConfirmKind::RestartService => {
+                let restart = matches!(kind, crate::ConfirmKind::RestartService);
+                let display = s.sample.service(target).map(|svc| svc.display_name.clone()).unwrap_or_else(|| target.clone());
+                let title = if restart { "Restart service" } else { "Stop service" };
+                let description =
+                    if restart { format!("Restart \"{display}\" ({target})?") } else { format!("Stop \"{display}\" ({target})?") };
+                let confirm_label = if restart { "Restart" } else { "Stop" };
+                let footer = row()
+                    .gap(8.0)
+                    .child(
+                        Button::new("Cancel")
+                            .variant(ButtonVariant::Ghost)
+                            .on_press(|s: &mut State| s.cancel_pending_confirm())
+                            .build(k)
+                            .key("service-confirm-cancel"),
+                    )
+                    .child(
+                        Button::new(confirm_label)
+                            .variant(ButtonVariant::Danger)
+                            .on_press(|s: &mut State| s.confirm_pending())
+                            .build(k)
+                            .key("service-confirm-confirm"),
+                    );
+                Dialog::new("service-confirm-dialog", title)
+                    .description(description)
+                    .open(true)
+                    .fit()
+                    .on_close(|s: &mut State| s.cancel_pending_confirm())
+                    .footer(footer)
+                    .build(k, &mut layer);
+            }
+            crate::ConfirmKind::DisableStartup => {
+                let name = s.sample.startup(target).map(|app| app.name.clone()).unwrap_or_else(|| target.clone());
+                let footer = row()
+                    .gap(8.0)
+                    .child(
+                        Button::new("Cancel")
+                            .variant(ButtonVariant::Ghost)
+                            .on_press(|s: &mut State| s.cancel_pending_confirm())
+                            .build(k)
+                            .key("startup-confirm-cancel"),
+                    )
+                    .child(
+                        Button::new("Disable")
+                            .variant(ButtonVariant::Danger)
+                            .on_press(|s: &mut State| s.confirm_pending())
+                            .build(k)
+                            .key("startup-confirm-confirm"),
+                    );
+                Dialog::new("startup-confirm-dialog", "Disable startup app")
+                    .description(format!("Disable \"{name}\" at startup?"))
+                    .open(true)
+                    .fit()
+                    .on_close(|s: &mut State| s.cancel_pending_confirm())
+                    .footer(footer)
+                    .build(k, &mut layer);
+            }
+        }
+    }
 
     if let Some(toast) = s.service_toast.as_ref() {
         let mut t = Toast::new("service-toast", toast.title.clone()).description(toast.description.clone()).on_close(|s: &mut State| {

@@ -12,8 +12,7 @@ No further items are queued beyond Now.
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
-- Open the Processes row context menu from the keyboard (Menu key / Shift+F10). Rows are not focusable today, and the kit menu anchors to a pointer press
-- Context menus on Network, Startup Apps, and Services rows, using the same confirm-dialog pattern as Processes
+- Open a row context menu from the keyboard (Menu key / Shift+F10) on Processes, Network, Startup Apps, and Services. Rows are not focusable today, and the kit menu anchors to a pointer press
 
 - Post SHARE.md for v0.1.6 now that the GitHub Release assets are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
@@ -41,6 +40,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 ## Done
 
 - [x] Resizable sidebar and right-hand detail panels — drag `splitter-<panel>` handles, clamp widths, persist `panel.*` in `settings.txt`, double-click restores defaults
+- [x] Context menus on Network, Startup Apps, and Services rows, using the same confirm-dialog pattern as Processes
 - [x] Processes row context menu — right-click a process for View details, End Task / End tree (confirm dialog), Set priority, Open file location, and Copy path / command
 - [x] Appearance presets (Dark / Light / System), accent presets, font-size presets, and a mono-font choice, persisted in `settings.txt`
 - [x] Processes letter-jump, Groups family rows, always-visible table scrollbar, and row color/chip polish
