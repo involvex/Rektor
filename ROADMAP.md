@@ -19,11 +19,11 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 - Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - Efficiency mode (EcoQoS / `PROCESS_POWER_THROTTLING_STATE`) for the selected process, after priority works
 - Per-process CPU / RAM history sparkline in the inspector (needs a small per-pid ring alongside the existing host histories)
-- Configurable Processes columns — a column chooser and persisted order, built on the existing sortable header model
 - Persist last-used section, Processes sort/filter, and inspector open/closed in `settings_file.rs` using optional keys so older files still load
 - Export processes as CSV alongside TSV (pure formatter + a second toolbar button)
 - Narrow-window layout pass below ~1000px, re-checking the inspector and performance detail panels with headless `Runtime` frames
 - Tray icon, taskbar monitor, and a global show/hide hotkey (spike — first confirm Rune exposes the required window APIs; Always on top shipped in v0.1.4)
+- Share configurable Processes columns: free announcement draft in SHARE.md
 
 ## Explicitly out of scope for now
 
@@ -39,6 +39,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Configurable Processes columns — a column chooser and persisted order, built on the existing sortable header model
 - [x] Resizable sidebar and right-hand detail panels — drag `splitter-<panel>` handles, clamp widths, persist `panel.*` in `settings.txt`, double-click restores defaults
 - [x] Context menus on Network, Startup Apps, and Services rows, using the same confirm-dialog pattern as Processes
 - [x] Processes row context menu — right-click a process for View details, End Task / End tree (confirm dialog), Set priority, Open file location, and Copy path / command

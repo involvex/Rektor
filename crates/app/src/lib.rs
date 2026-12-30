@@ -13,8 +13,8 @@ use rune::{AppSpec, Key, KeyEvent, PointerPress, TextEdit, Tx, WakeKey, WindowHa
 use telemetry::{
     ClassFilter, EndTaskOutcome, FileLockLookup, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
     ServiceSortColumn, ServiceStartType, SessionHistory, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn,
-    TelemetrySource, capped_visible_grouped, capped_visible_rows, capped_visible_tree, load_session_history, save_session_history,
-    subtree_pids,
+    TelemetrySource, capped_visible_grouped, capped_visible_rows, capped_visible_tree, default_process_columns, insert_visible_position,
+    load_session_history, normalize_process_columns, save_session_history, subtree_pids,
 };
 
 pub use view::view;
@@ -155,6 +155,10 @@ pub struct State {
     pub collapsed_families: Vec<String>,
     pub sort: SortColumn,
     pub sort_dir: SortDir,
+    /// Visible Processes columns in display order. Process stays first; Command stays last when shown.
+    pub process_columns: Vec<SortColumn>,
+    /// When true, the Processes column chooser dialog is open.
+    pub columns_dialog_open: bool,
     pub selected_pid: Option<u32>,
     /// Processes row context menu: target pid and the secondary-press anchor.
     /// Session-only; never written to the settings file.
@@ -266,6 +270,8 @@ impl State {
             collapsed_families: Vec::new(),
             sort: SortColumn::Cpu,
             sort_dir: SortDir::Desc,
+            process_columns: default_process_columns(),
+            columns_dialog_open: false,
             selected_pid,
             process_menu: None,
             process_menu_priority_open: false,
@@ -330,6 +336,7 @@ impl State {
         state.font_size = loaded.font_size;
         state.mono_font = loaded.mono_font;
         state.panel_widths = loaded.panel_widths;
+        state.process_columns = loaded.process_columns;
         state.keymap = loaded.keymap;
         state.settings_path = Some(path);
         let history_path = settings_file::user_session_history_path();
@@ -414,6 +421,7 @@ impl State {
             font_size: self.font_size,
             mono_font: self.mono_font,
             panel_widths: self.panel_widths,
+            process_columns: self.process_columns.clone(),
             keymap: self.keymap.clone(),
         };
         // A failed write keeps the in-memory setting. The next change tries again.
@@ -430,7 +438,7 @@ impl State {
         self.hotkey_error = None;
     }
 
-    /// Restore sample interval, pause, always-on-top, session history, appearance, and hotkeys.
+    /// Restore sample interval, pause, always-on-top, session history, appearance, Processes columns, and hotkeys.
     pub fn reset_defaults(&mut self) {
         self.sample_secs = 1.0;
         self.paused = false;
@@ -445,7 +453,70 @@ impl State {
         self.mono_font = appearance::MonoFont::default();
         self.panel_widths = settings_file::PanelWidths::default();
         self.panel_drag = None;
+        self.process_columns = default_process_columns();
         self.set_always_on_top(false);
+        self.persist_settings();
+    }
+
+    pub fn request_columns_dialog(&mut self) {
+        if self.confirm_blocked() {
+            return;
+        }
+        self.close_row_menus();
+        self.columns_dialog_open = true;
+    }
+
+    pub fn cancel_columns_dialog(&mut self) {
+        self.columns_dialog_open = false;
+    }
+
+    pub fn set_process_column_visible(&mut self, col: SortColumn, visible: bool) {
+        if col == SortColumn::Name {
+            return;
+        }
+        let shown = self.process_columns.contains(&col);
+        if shown == visible {
+            return;
+        }
+        if visible {
+            self.process_columns = insert_visible_position(&self.process_columns, col);
+        } else {
+            self.process_columns.retain(|item| *item != col);
+            self.process_columns = normalize_process_columns(std::mem::take(&mut self.process_columns));
+            if self.sort == col {
+                self.sort = SortColumn::Name;
+                self.sort_dir = SortDir::Asc;
+            }
+        }
+        self.persist_settings();
+    }
+
+    pub fn move_process_column(&mut self, col: SortColumn, up: bool) {
+        if col == SortColumn::Name || col == SortColumn::Cmd {
+            return;
+        }
+        let Some(index) = self.process_columns.iter().position(|item| *item == col) else {
+            return;
+        };
+        let target = if up {
+            if index <= 1 {
+                return;
+            }
+            index - 1
+        } else {
+            let next = index + 1;
+            if next >= self.process_columns.len() || self.process_columns[next] == SortColumn::Cmd {
+                return;
+            }
+            next
+        };
+        self.process_columns.swap(index, target);
+        self.process_columns = normalize_process_columns(std::mem::take(&mut self.process_columns));
+        self.persist_settings();
+    }
+
+    pub fn reset_process_columns(&mut self) {
+        self.process_columns = default_process_columns();
         self.persist_settings();
     }
 
@@ -707,7 +778,7 @@ impl State {
     }
 
     fn confirm_blocked(&self) -> bool {
-        self.end_task_confirm || self.pending_confirm.is_some() || self.run_task_open
+        self.end_task_confirm || self.pending_confirm.is_some() || self.run_task_open || self.columns_dialog_open
     }
 
     /// Stage Stop behind the confirm dialog. No-op when another dialog is already open.
@@ -805,6 +876,9 @@ impl State {
     }
 
     pub fn request_end_selected_task(&mut self) {
+        if self.columns_dialog_open {
+            return;
+        }
         if self.selected_pid.is_some() {
             self.end_task_confirm = true;
         }
@@ -815,7 +889,7 @@ impl State {
     }
 
     pub fn request_run_task(&mut self) {
-        if self.end_task_confirm {
+        if self.end_task_confirm || self.columns_dialog_open {
             return;
         }
         self.run_task_open = true;
@@ -1103,9 +1177,9 @@ impl State {
 /// - Enter — open the process inspector on Processes (skipped while typing)
 /// - Delete — open End Task confirm on Processes (skipped while typing)
 ///
-/// While a confirm or Run new task dialog is open, Escape closes it and the other
-/// shortcuts above are swallowed so the dialog stays put. Settings capture swallows
-/// every key until a chord is bound or Escape cancels.
+/// While a confirm, Run new task, or Columns dialog is open, Escape closes it and
+/// the other shortcuts above are swallowed so the dialog stays put. Settings capture
+/// swallows every key until a chord is bound or Escape cancels.
 fn dialog_owns_shortcut(s: &State, ev: &KeyEvent) -> bool {
     s.keymap.action_for(ev).is_some()
 }
@@ -1182,6 +1256,15 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         // The confirm dialog stays up. Other shortcuts wait until it closes.
+        return dialog_owns_shortcut(s, ev);
+    }
+
+    if s.columns_dialog_open {
+        if matches!(ev.key, Key::Escape) {
+            s.cancel_columns_dialog();
+            return true;
+        }
+        // The Columns dialog stays up. Other shortcuts wait until it closes.
         return dialog_owns_shortcut(s, ev);
     }
 
@@ -3478,6 +3561,7 @@ mod tests {
         assert_eq!(rt.state.font_size, appearance::FontSize::Default);
         assert_eq!(rt.state.mono_font, appearance::MonoFont::Bundled);
         assert_eq!(rt.state.panel_widths, settings_file::PanelWidths::default());
+        assert_eq!(rt.state.process_columns, telemetry::default_process_columns());
         assert!(rt.state.keymap.is_default());
     }
 
@@ -4198,5 +4282,115 @@ mod tests {
         assert_eq!(rt.state.service_query.text, "spooler");
         press(&mut rt, Key::Escape);
         assert!(rt.state.service_query.text.is_empty());
+    }
+
+    #[test]
+    fn settings_file_round_trips_process_columns_and_legacy_without_them() {
+        let path = temp_settings_path("process-columns");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\n").expect("write");
+        let legacy = settings_file::load_user_settings(&path);
+        assert_eq!(legacy.process_columns, telemetry::default_process_columns());
+
+        let written = settings_file::UserSettings {
+            process_columns: vec![SortColumn::Name, SortColumn::Cpu, SortColumn::Pid, SortColumn::Cmd],
+            ..settings_file::UserSettings::default()
+        };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        assert_eq!(settings_file::load_user_settings(&path), written);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("process_columns=name,cpu,pid,cmd"));
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\nprocess_columns=cpu,name,pid\n").expect("write");
+        let normalized = settings_file::load_user_settings(&path);
+        assert_eq!(normalized.process_columns, vec![SortColumn::Name, SortColumn::Cpu, SortColumn::Pid]);
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\nprocess_columns=name,nope\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\nprocess_columns=\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\nprocess_columns=name,cpu,cpu\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn process_column_chooser_hides_reorders_and_falls_back_sort() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("columns-button").is_some());
+        assert!(rt.find("sort-gpu").is_some());
+        assert!(rt.find("sort-cpu").is_some());
+
+        click_key(&mut rt, "columns-button");
+        assert!(rt.state.columns_dialog_open);
+        rt.frame(0.0);
+        assert!(rt.find("column-toggle-gpu").is_some());
+        assert!(rt.find("column-toggle-name").is_some());
+
+        click_key(&mut rt, "column-toggle-gpu");
+        assert!(!rt.state.process_columns.contains(&SortColumn::Gpu));
+        assert!(rt.find("sort-gpu").is_none());
+        assert!(rt.find("sort-cpu").is_some());
+
+        rt.state.sort = SortColumn::Cpu;
+        rt.state.sort_dir = SortDir::Desc;
+        click_key(&mut rt, "column-toggle-cpu");
+        assert_eq!(rt.state.sort, SortColumn::Name);
+        assert_eq!(rt.state.sort_dir, SortDir::Asc);
+        assert!(rt.find("sort-cpu").is_none());
+
+        let before = rt.state.process_columns.clone();
+        rt.state.set_process_column_visible(SortColumn::Name, false);
+        rt.state.move_process_column(SortColumn::Name, true);
+        rt.state.move_process_column(SortColumn::Cmd, false);
+        assert_eq!(rt.state.process_columns, before);
+
+        click_key(&mut rt, "columns-reset");
+        assert_eq!(rt.state.process_columns, telemetry::default_process_columns());
+        click_key(&mut rt, "column-down-pid");
+        assert_eq!(
+            rt.state.process_columns,
+            vec![
+                SortColumn::Name,
+                SortColumn::Cpu,
+                SortColumn::Pid,
+                SortColumn::Ram,
+                SortColumn::Gpu,
+                SortColumn::Network,
+                SortColumn::Disk,
+                SortColumn::Cmd,
+            ]
+        );
+        click_key(&mut rt, "column-up-pid");
+        assert_eq!(rt.state.process_columns, telemetry::default_process_columns());
+        rt.state.move_process_column(SortColumn::Pid, true);
+        assert_eq!(rt.state.process_columns, telemetry::default_process_columns());
+
+        rt.state.process_query.replace_text("cursor");
+        press(&mut rt, Key::Text("2".into()));
+        assert_eq!(rt.state.section, SECTION_PROCESSES, "a section digit does not dismiss Columns");
+        press(&mut rt, Key::Escape);
+        assert!(!rt.state.columns_dialog_open);
+        assert_eq!(rt.state.process_query.text, "cursor");
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.process_query.text.is_empty());
+    }
+
+    #[test]
+    fn process_columns_persist_only_when_settings_path_is_set() {
+        let path = temp_settings_path("process-columns-state");
+        let mut state = State::default();
+        state.set_process_column_visible(SortColumn::Gpu, false);
+        assert!(!path.exists(), "default state must not write a settings file");
+        assert!(!state.process_columns.contains(&SortColumn::Gpu));
+
+        state.settings_path = Some(path.clone());
+        state.set_process_column_visible(SortColumn::Disk, false);
+        let loaded = settings_file::load_user_settings(&path);
+        assert!(!loaded.process_columns.contains(&SortColumn::Gpu));
+        assert!(!loaded.process_columns.contains(&SortColumn::Disk));
+        assert_eq!(loaded.process_columns.first(), Some(&SortColumn::Name));
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 }

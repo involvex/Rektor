@@ -215,7 +215,14 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .child(view_chip(k, &fonts, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree))
         .child(view_chip(k, &fonts, "Groups", "view-groups", s.process_view == ProcessView::Grouped, ProcessView::Grouped));
 
-    let filters = row().key("toolbar-filters").gap(10.0).center_y().min_w(0.0).child(search).child(chips).child(view);
+    let columns = Button::new("Columns")
+        .variant(ButtonVariant::Ghost)
+        .on_press(|s: &mut State| s.request_columns_dialog())
+        .build(k)
+        .key("columns-button")
+        .help("Choose which process columns are shown");
+
+    let filters = row().key("toolbar-filters").gap(10.0).center_y().min_w(0.0).child(search).child(chips).child(view).child(columns);
 
     let inspector_toggle = Button::new(if s.inspector_open { "Hide" } else { "Inspector" })
         .variant(ButtonVariant::Ghost)
@@ -267,22 +274,18 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .child(inspector_toggle)
         .child(end);
 
-    if s.font_size == FontSize::Large {
-        // Large type makes the single-row Processes toolbar overflow the 1280px shell.
-        col()
-            .key("toolbar")
-            .w_full()
-            .h(control_h(s.font_size, TOOLBAR_H) * 2.0)
-            .px(12.0)
-            .py(6.0)
-            .gap(6.0)
-            .min_w(0.0)
-            .fill(k.c.layer_01)
-            .child(filters)
-            .child(row().key("toolbar-actions-row").w_full().gap(8.0).center_y().child(spacer()).child(actions))
-    } else {
-        toolbar_shell(k, s).child(filters).child(spacer()).child(actions)
-    }
+    // Columns plus the existing filters overflow a single 1280px Processes row.
+    col()
+        .key("toolbar")
+        .w_full()
+        .h(control_h(s.font_size, TOOLBAR_H) * 2.0)
+        .px(12.0)
+        .py(6.0)
+        .gap(6.0)
+        .min_w(0.0)
+        .fill(k.c.layer_01)
+        .child(filters)
+        .child(row().key("toolbar-actions-row").w_full().gap(8.0).center_y().child(spacer()).child(actions))
 }
 
 /// Shared sampling toolbar for Performance / GPU / Settings.

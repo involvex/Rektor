@@ -1,6 +1,6 @@
-# Share note — Rektor v0.1.6
+# Share draft
 
-Status: the `v0.1.6` tag and both Windows assets are live. Human posts this; do not automate outbound posts from agents.
+Status: draft only. Human posts this; do not automate outbound posts from agents.
 
 ## Audience
 
@@ -8,11 +8,11 @@ Windows users who want a dark, Rune-based process/telemetry monitor, and people 
 
 ## Announcement
 
-Rektor v0.1.6: a Windows installer can register Rektor as Task Manager, the Network socket table is virtualized and capped, Processes can Run a new task, live process CPU is machine-wide, and Settings can remap in-app shortcuts. Grab `rektor-setup-windows-x64.exe` or the portable `rektor-windows-x64.exe` from the [v0.1.6 release](https://github.com/involvex/Rektor/releases/tag/v0.1.6), or clone and run `rune dev`. Repo: https://github.com/involvex/Rektor
+Rektor can now hide and reorder Processes columns from a Columns dialog on the Processes toolbar. Process stays first, Command stays last when shown, and the visible order persists in the settings file. Clone and run `rune dev`, or grab a Windows build from https://github.com/involvex/Rektor.
 
 ## What works
 
-- Processes: filter/sort, list or tree, keyboard row navigation, Run, End Task / End tree confirm, Copy as TSV, Disk column, machine-wide CPU `0–100%`, and a toast when a kill is refused
+- Processes: filter/sort, list or tree, keyboard row navigation, Run, End Task / End tree confirm, Copy as TSV, Disk column, machine-wide CPU `0–100%`, a Columns chooser with persisted order, and a toast when a kill is refused
 - Inspector: command, executable path, Open file location, and priority (Idle, Below normal, Normal, Above normal, High)
 - Performance / GPU cards with a fixed 0–100% bar scale, VRAM commitment history, every logical CPU in the per-core grid, and host Disk read/write
 - Network: host throughput charts, top talkers, and a sortable, capped, virtualized socket table from `netstat2`

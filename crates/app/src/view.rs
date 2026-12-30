@@ -3,6 +3,8 @@
 use rune::{Cx, El, Spring, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextInput, Toast, ToastRegion, WindowTitlebar, root};
 
+use telemetry::SortColumn;
+
 use crate::State;
 use crate::settings_file::PanelId;
 use crate::ui::fonts::UiFonts;
@@ -56,6 +58,109 @@ fn sidebar(s: &State, k: &Kit, fonts: &UiFonts, active: usize) -> El {
         side = side.child(nav_item(s, k, fonts, section, active == section.id, position));
     }
     side
+}
+
+fn column_can_move(s: &State, col: SortColumn, up: bool) -> bool {
+    if col == SortColumn::Name || col == SortColumn::Cmd {
+        return false;
+    }
+    let Some(index) = s.process_columns.iter().position(|item| *item == col) else {
+        return false;
+    };
+    if up {
+        index > 1
+    } else {
+        let next = index + 1;
+        next < s.process_columns.len() && s.process_columns[next] != SortColumn::Cmd
+    }
+}
+
+fn column_chooser_row(s: &State, k: &Kit, col: SortColumn) -> El {
+    let id = col.file_id();
+    let visible = s.process_columns.contains(&col);
+    let pinned = col == SortColumn::Name;
+    let toggle_label = if visible { "Shown" } else { "Hidden" };
+    let toggle = Button::new(toggle_label)
+        .variant(ButtonVariant::Ghost)
+        .disabled(pinned)
+        .on_press(move |s: &mut State| s.set_process_column_visible(col, !visible))
+        .build(k)
+        .key(format!("column-toggle-{id}"))
+        .role("switch")
+        .checked(visible)
+        .help(if pinned {
+            "Process stays visible".into()
+        } else if visible {
+            format!("Hide {}", col.label())
+        } else {
+            format!("Show {}", col.label())
+        });
+    let up = Button::new("Up")
+        .variant(ButtonVariant::Ghost)
+        .disabled(!column_can_move(s, col, true))
+        .on_press(move |s: &mut State| s.move_process_column(col, true))
+        .build(k)
+        .key(format!("column-up-{id}"))
+        .help(format!("Move {} up", col.label()));
+    let down = Button::new("Down")
+        .variant(ButtonVariant::Ghost)
+        .disabled(!column_can_move(s, col, false))
+        .on_press(move |s: &mut State| s.move_process_column(col, false))
+        .build(k)
+        .key(format!("column-down-{id}"))
+        .help(format!("Move {} down", col.label()));
+    row()
+        .key(format!("column-row-{id}"))
+        .w_full()
+        .h(32.0)
+        .gap(8.0)
+        .center_y()
+        .child(text(col.label()).font(UiFonts::for_state(s).ui).color(k.c.text_base).grow(1.0).min_w(0.0))
+        .child(toggle)
+        .child(up)
+        .child(down)
+}
+
+fn columns_dialog(s: &State, k: &Kit, layer: &mut Vec<El>) {
+    let mut body = col().key("columns-dialog-body").w_full().gap(6.0).child(
+        text("Process stays first. Command stays last when it is shown. Changes apply immediately.")
+            .font(UiFonts::for_state(s).ui)
+            .color(k.c.text_muted),
+    );
+    for col in &s.process_columns {
+        body = body.child(column_chooser_row(s, k, *col));
+    }
+    for col in SortColumn::ALL {
+        if !s.process_columns.contains(&col) {
+            body = body.child(column_chooser_row(s, k, col));
+        }
+    }
+    let footer = row()
+        .gap(8.0)
+        .child(
+            Button::new("Reset columns")
+                .variant(ButtonVariant::Ghost)
+                .on_press(|s: &mut State| s.reset_process_columns())
+                .build(k)
+                .key("columns-reset")
+                .help("Restore the default process columns"),
+        )
+        .child(
+            Button::new("Close")
+                .on_press(|s: &mut State| s.cancel_columns_dialog())
+                .build(k)
+                .key("columns-close")
+                .help("Close the column chooser"),
+        );
+    Dialog::new("columns-dialog", "Columns")
+        .description("Show, hide, and reorder the Processes table columns.")
+        .open(s.columns_dialog_open)
+        .fit()
+        .body_padded(true)
+        .on_close(|s: &mut State| s.cancel_columns_dialog())
+        .child(body)
+        .footer(footer)
+        .build(k, layer);
 }
 
 fn processes_workspace(s: &State, k: &Kit) -> El {
@@ -171,6 +276,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .key("run-task-cancel"),
         )
         .child(Button::new("Run").disabled(!run_ready).on_press(|s: &mut State| s.confirm_run_task()).build(k).key("run-task-confirm"));
+    columns_dialog(s, k, &mut layer);
+
     Dialog::new("run-task-dialog", "Run new task")
         .description("Type a program name or path. Arguments after the first token are passed through.")
         .open(s.run_task_open)
