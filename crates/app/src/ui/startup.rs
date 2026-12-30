@@ -1,22 +1,16 @@
 //! Startup Apps workspace: summary cards + filterable / sortable table.
 
-use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
+use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, Kit};
 use telemetry::{StartupApp, StartupSortColumn, visible_startup};
 
 use crate::State;
+use crate::ui::fonts::{UiFonts, row_h};
 use crate::ui::provenance::provenance_badge;
 
 const RADIUS: f32 = 6.0;
-const ROW_H: f32 = 34.0;
-const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
-const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
-const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
-const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
-const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono().features("'tnum' 1");
-const FONT_KPI: TextStyle = TextStyle::new(20.0, 600.0).lh(26.0).mono().features("'tnum' 1");
 
-fn summary_card(k: &Kit, key: &str, label: &str, value: String) -> El {
+fn summary_card(k: &Kit, fonts: &UiFonts, key: &str, label: &str, value: String) -> El {
     col()
         .key(key)
         .grow(1.0)
@@ -25,11 +19,12 @@ fn summary_card(k: &Kit, key: &str, label: &str, value: String) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
-        .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
-        .child(text(value).font(FONT_KPI).color(k.c.text_base))
+        .child(text(label).font(fonts.label).color(k.c.text_muted))
+        .child(text(value).font(fonts.kpi_lg).color(k.c.text_base))
 }
 
-fn sort_header(k: &Kit, label: &str, key: &str, col: StartupSortColumn, s: &State, width: f32) -> El {
+#[allow(clippy::too_many_arguments)]
+fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: StartupSortColumn, s: &State, width: f32) -> El {
     let active = s.startup_sort == col;
     let mark = if active {
         match s.startup_sort_dir {
@@ -43,15 +38,15 @@ fn sort_header(k: &Kit, label: &str, key: &str, col: StartupSortColumn, s: &Stat
     row()
         .key(key)
         .w(width)
-        .h(ROW_H)
+        .h(row_h)
         .center_y()
         .on_press(move |st: &mut State| st.set_startup_sort(col))
         .role("columnheader")
         .help(format!("Sort by {label}"))
-        .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
+        .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
-fn sort_header_grow(k: &Kit, label: &str, key: &str, col: StartupSortColumn, s: &State) -> El {
+fn sort_header_grow(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: StartupSortColumn, s: &State) -> El {
     let active = s.startup_sort == col;
     let title = if active {
         match s.startup_sort_dir {
@@ -64,16 +59,16 @@ fn sort_header_grow(k: &Kit, label: &str, key: &str, col: StartupSortColumn, s: 
     row()
         .key(key)
         .grow(1.0)
-        .h(ROW_H)
+        .h(row_h)
         .min_w(0.0)
         .center_y()
         .on_press(move |st: &mut State| st.set_startup_sort(col))
         .role("columnheader")
         .help(format!("Sort by {label}"))
-        .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
+        .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
-fn startup_row(k: &Kit, app: &StartupApp, selected: bool) -> El {
+fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected: bool) -> El {
     let id = app.id.clone();
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     col()
@@ -85,7 +80,7 @@ fn startup_row(k: &Kit, app: &StartupApp, selected: bool) -> El {
         .child(
             row()
                 .w_full()
-                .h(ROW_H)
+                .h(row_h)
                 .px(10.0)
                 .gap(8.0)
                 .center_y()
@@ -95,33 +90,35 @@ fn startup_row(k: &Kit, app: &StartupApp, selected: bool) -> El {
                     row()
                         .w(160.0)
                         .clip_rounded(0.0)
-                        .child(text(app.name.clone()).font(FONT_UI).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
+                        .child(text(app.name.clone()).font(fonts.ui).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
                 )
-                .child(row().w(72.0).child(text(if app.enabled { "On" } else { "Off" }).font(FONT_MONO).color(if app.enabled {
-                    rune_theme_opencode::scale("mint", true, 8)
+                .child(row().w(72.0).child(text(if app.enabled { "On" } else { "Off" }).font(fonts.mono).color(if app.enabled {
+                    rune_theme_opencode::scale("mint", k.dark, 8)
                 } else {
                     k.c.text_muted
                 })))
-                .child(row().w(72.0).child(text(app.impact.as_str()).font(FONT_MONO_SM).color(k.c.text_muted)))
-                .child(row().w(110.0).child(provenance_badge(k, app.impact.provenance(), &format!("startup-prov-{}", app.id))))
+                .child(row().w(72.0).child(text(app.impact.as_str()).font(fonts.mono_sm).color(k.c.text_muted)))
+                .child(row().w(110.0).child(provenance_badge(k, fonts, app.impact.provenance(), &format!("startup-prov-{}", app.id))))
                 .child(
                     row()
                         .w(140.0)
                         .clip_rounded(0.0)
-                        .child(text(app.location.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
+                        .child(text(app.location.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
                 )
                 .child(
                     row()
                         .grow(1.0)
                         .min_w(0.0)
                         .clip_rounded(0.0)
-                        .child(text(app.command.clone()).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
+                        .child(text(app.command.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
                 ),
         )
 }
 
 pub fn startup_workspace(s: &State, k: &Kit) -> El {
     let apps = &s.sample.startup_apps;
+    let fonts = UiFonts::for_state(s);
+    let row_h = row_h(s.font_size);
     let enabled = apps.iter().filter(|a| a.enabled).count();
     let disabled = apps.len().saturating_sub(enabled);
     let high = apps.iter().filter(|a| a.impact == telemetry::StartupImpact::High).count();
@@ -130,10 +127,10 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .key("startup-cards")
         .w_full()
         .gap(10.0)
-        .child(summary_card(k, "startup-card-total", "Entries", format!("{}", apps.len())))
-        .child(summary_card(k, "startup-card-enabled", "Enabled", format!("{enabled}")))
-        .child(summary_card(k, "startup-card-disabled", "Disabled", format!("{disabled}")))
-        .child(summary_card(k, "startup-card-high", "High impact", format!("{high}")));
+        .child(summary_card(k, &fonts, "startup-card-total", "Entries", format!("{}", apps.len())))
+        .child(summary_card(k, &fonts, "startup-card-enabled", "Enabled", format!("{enabled}")))
+        .child(summary_card(k, &fonts, "startup-card-disabled", "Disabled", format!("{disabled}")))
+        .child(summary_card(k, &fonts, "startup-card-high", "High impact", format!("{high}")));
 
     let rows = visible_startup(apps, &s.startup_query.text, s.startup_filter, s.startup_sort, s.startup_sort_dir);
     let mut body = col().key("startup-body").w_full();
@@ -141,13 +138,13 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         body = body.child(
             row().key("startup-empty").w_full().h(48.0).px(10.0).center_y().child(
                 text(if apps.is_empty() { "No startup entries found on this host." } else { "No startup entries match this filter." })
-                    .font(FONT_MONO_SM)
+                    .font(fonts.mono_sm)
                     .color(k.c.text_muted),
             ),
         );
     } else {
         for app in rows {
-            body = body.child(startup_row(k, app, s.selected_startup.as_deref() == Some(app.id.as_str())));
+            body = body.child(startup_row(k, &fonts, row_h, app, s.selected_startup.as_deref() == Some(app.id.as_str())));
         }
     }
 
@@ -161,30 +158,31 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
-        .child(text("Details").font(FONT_UI_SEMI).color(k.c.text_base))
+        .child(text("Details").font(fonts.ui_semi).color(k.c.text_base))
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(match selected {
             Some(app) => col()
                 .w_full()
                 .gap(8.0)
-                .child(text(app.name.clone()).font(FONT_UI_SEMI).color(k.c.text_base))
-                .child(text(app.command.clone()).font(FONT_MONO_SM).color(k.c.text_muted))
-                .child(text(format!("Location · {}", app.location)).font(FONT_MONO_SM).color(k.c.text_muted))
+                .child(text(app.name.clone()).font(fonts.ui_semi).color(k.c.text_base))
+                .child(text(app.command.clone()).font(fonts.mono_sm).color(k.c.text_muted))
+                .child(text(format!("Location · {}", app.location)).font(fonts.mono_sm).color(k.c.text_muted))
                 .child(
                     text(format!("{} · Impact {}", if app.enabled { "Enabled" } else { "Disabled" }, app.impact.as_str()))
-                        .font(FONT_MONO_SM)
+                        .font(fonts.mono_sm)
                         .color(k.c.text_muted),
                 )
                 .child(
-                    row().gap(8.0).center_y().child(text("Provenance").font(FONT_MONO_SM).color(k.c.text_muted)).child(provenance_badge(
+                    row().gap(8.0).center_y().child(text("Provenance").font(fonts.mono_sm).color(k.c.text_muted)).child(provenance_badge(
                         k,
+                        &fonts,
                         app.impact.provenance(),
                         "startup-detail-provenance",
                     )),
                 )
                 .child(
                     text(if app.publisher.is_empty() { "Publisher unknown".into() } else { format!("Publisher · {}", app.publisher) })
-                        .font(FONT_MONO_SM)
+                        .font(fonts.mono_sm)
                         .color(k.c.text_muted),
                 )
                 .child(
@@ -198,7 +196,7 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                             "Machine startup entries need elevation"
                         }),
                 ),
-            None => col().w_full().child(text("Select a startup entry.").font(FONT_UI).color(k.c.text_muted)),
+            None => col().w_full().child(text("Select a startup entry.").font(fonts.ui).color(k.c.text_muted)),
         });
 
     let table = col()
@@ -215,24 +213,24 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
             row()
                 .key("startup-header")
                 .w_full()
-                .h(ROW_H)
+                .h(row_h)
                 .px(10.0)
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
-                .child(sort_header(k, "Name", "startup-sort-name", StartupSortColumn::Name, s, 160.0))
-                .child(sort_header(k, "State", "startup-sort-state", StartupSortColumn::State, s, 72.0))
-                .child(sort_header(k, "Impact", "startup-sort-impact", StartupSortColumn::Impact, s, 72.0))
-                .child(sort_header(k, "Provenance", "startup-sort-provenance", StartupSortColumn::Provenance, s, 110.0))
-                .child(sort_header(k, "Location", "startup-sort-location", StartupSortColumn::Location, s, 140.0))
-                .child(sort_header_grow(k, "Command", "startup-sort-command", StartupSortColumn::Command, s)),
+                .child(sort_header(k, &fonts, row_h, "Name", "startup-sort-name", StartupSortColumn::Name, s, 160.0))
+                .child(sort_header(k, &fonts, row_h, "State", "startup-sort-state", StartupSortColumn::State, s, 72.0))
+                .child(sort_header(k, &fonts, row_h, "Impact", "startup-sort-impact", StartupSortColumn::Impact, s, 72.0))
+                .child(sort_header(k, &fonts, row_h, "Provenance", "startup-sort-provenance", StartupSortColumn::Provenance, s, 110.0))
+                .child(sort_header(k, &fonts, row_h, "Location", "startup-sort-location", StartupSortColumn::Location, s, 140.0))
+                .child(sort_header_grow(k, &fonts, row_h, "Command", "startup-sort-command", StartupSortColumn::Command, s)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(col().key("startup-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body));
 
     let mut page = col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
     if s.sample.startup_stale {
-        page = page.child(super::provenance::stale_badge(k, "stale-startup"));
+        page = page.child(super::provenance::stale_badge(k, &fonts, "stale-startup"));
     }
     page.child(cards).child(row().key("startup-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(table).child(detail))
 }

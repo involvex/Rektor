@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod appearance;
 pub mod keymap;
 mod settings_file;
 mod ui;
@@ -157,6 +158,14 @@ pub struct State {
     pub session_log: SessionHistory,
     /// Live sample interval in seconds (Settings chips: 0.5 / 1.0 / 2.0).
     pub sample_secs: f64,
+    /// Dark / Light / follow the OS. Default Dark.
+    pub appearance: appearance::AppearanceMode,
+    /// Accent preset for buttons, selection, and focus. Default Ember.
+    pub accent: appearance::AccentPreset,
+    /// Compact / Default / Large text. Default keeps today's 12pt UI.
+    pub font_size: appearance::FontSize,
+    /// Bundled IBM Plex Mono, or the platform mono UI font.
+    pub mono_font: appearance::MonoFont,
     /// Desktop config path. `None` in headless tests so they never read or write the user file.
     pub settings_path: Option<PathBuf>,
     /// Desktop history path. `None` in headless tests so they never write the user history file.
@@ -229,6 +238,10 @@ impl State {
             session_history: false,
             session_log: SessionHistory::new(),
             sample_secs: 1.0,
+            appearance: appearance::AppearanceMode::default(),
+            accent: appearance::AccentPreset::default(),
+            font_size: appearance::FontSize::default(),
+            mono_font: appearance::MonoFont::default(),
             settings_path: None,
             history_path: None,
             window: None,
@@ -264,6 +277,10 @@ impl State {
         state.paused = loaded.paused;
         state.always_on_top = loaded.always_on_top;
         state.session_history = loaded.session_history;
+        state.appearance = loaded.appearance;
+        state.accent = loaded.accent;
+        state.font_size = loaded.font_size;
+        state.mono_font = loaded.mono_font;
         state.keymap = loaded.keymap;
         state.settings_path = Some(path);
         let history_path = settings_file::user_session_history_path();
@@ -308,6 +325,26 @@ impl State {
         self.persist_settings();
     }
 
+    pub fn set_appearance(&mut self, mode: appearance::AppearanceMode) {
+        self.appearance = mode;
+        self.persist_settings();
+    }
+
+    pub fn set_accent(&mut self, accent: appearance::AccentPreset) {
+        self.accent = accent;
+        self.persist_settings();
+    }
+
+    pub fn set_font_size(&mut self, size: appearance::FontSize) {
+        self.font_size = size;
+        self.persist_settings();
+    }
+
+    pub fn set_mono_font(&mut self, mono: appearance::MonoFont) {
+        self.mono_font = mono;
+        self.persist_settings();
+    }
+
     /// Desktop `App::on_window`: remember the handle and apply the persisted stacking flag.
     pub fn attach_window(&mut self, window: WindowHandle) {
         window.set_always_on_top(self.always_on_top);
@@ -323,6 +360,10 @@ impl State {
             paused: self.paused,
             always_on_top: self.always_on_top,
             session_history: self.session_history,
+            appearance: self.appearance,
+            accent: self.accent,
+            font_size: self.font_size,
+            mono_font: self.mono_font,
             keymap: self.keymap.clone(),
         };
         // A failed write keeps the in-memory setting. The next change tries again.
@@ -339,7 +380,7 @@ impl State {
         self.hotkey_error = None;
     }
 
-    /// Restore sample interval, pause, always-on-top, session history, and hotkeys.
+    /// Restore sample interval, pause, always-on-top, session history, appearance, and hotkeys.
     pub fn reset_defaults(&mut self) {
         self.sample_secs = 1.0;
         self.paused = false;
@@ -348,6 +389,10 @@ impl State {
         self.hotkey_error = None;
         self.session_history = false;
         self.session_log = SessionHistory::new();
+        self.appearance = appearance::AppearanceMode::default();
+        self.accent = appearance::AccentPreset::default();
+        self.font_size = appearance::FontSize::default();
+        self.mono_font = appearance::MonoFont::default();
         self.set_always_on_top(false);
         self.persist_settings();
     }
@@ -1255,6 +1300,31 @@ mod tests {
 
     fn keyed(rt: &Runtime<State>, key: &str) -> ElementInfo {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing {key}"))
+    }
+
+    /// Settings cards below the fold stay mounted, but a headless drop or click at
+    /// the unclipped centre misses the scroll viewport. Wheel until `key` sits fully
+    /// inside `settings-scroll`.
+    #[cfg(windows)]
+    fn reveal_settings_key(rt: &mut Runtime<State>, key: &str) {
+        for _ in 0..24 {
+            let scroll = keyed(rt, "settings-scroll");
+            let target = keyed(rt, key);
+            let view_top = scroll.rect[1];
+            let view_bottom = scroll.rect[1] + scroll.rect[3];
+            let field_top = target.rect[1];
+            let field_bottom = target.rect[1] + target.rect[3];
+            if field_top >= view_top && field_bottom <= view_bottom {
+                return;
+            }
+            let (sx, sy) = (scroll.rect[0] + scroll.rect[2] * 0.5, scroll.rect[1] + scroll.rect[3] * 0.5);
+            let dy = if field_bottom > view_bottom { -80.0 } else { 80.0 };
+            rt.wheel(sx, sy, dy);
+            rt.frame(1.0 / 60.0);
+        }
+        let scroll = keyed(rt, "settings-scroll");
+        let target = keyed(rt, key);
+        panic!("{key} stayed outside the settings viewport: field={:?} scroll={:?}", target.rect, scroll.rect);
     }
 
     #[test]
@@ -2915,6 +2985,10 @@ mod tests {
             paused: true,
             always_on_top: true,
             session_history: true,
+            appearance: appearance::AppearanceMode::Light,
+            accent: appearance::AccentPreset::Blue,
+            font_size: appearance::FontSize::Large,
+            mono_font: appearance::MonoFont::System,
             keymap: keymap::Keymap::default(),
         };
         settings_file::save_user_settings(&path, &written).expect("save");
@@ -2953,6 +3027,10 @@ mod tests {
         assert!(loaded.paused);
         assert!(!loaded.always_on_top);
         assert!(!loaded.session_history);
+        assert_eq!(loaded.appearance, appearance::AppearanceMode::Dark);
+        assert_eq!(loaded.accent, appearance::AccentPreset::Ember);
+        assert_eq!(loaded.font_size, appearance::FontSize::Default);
+        assert_eq!(loaded.mono_font, appearance::MonoFont::Bundled);
         assert!(loaded.keymap.is_default());
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
@@ -2980,7 +3058,14 @@ mod tests {
 
         let mut keymap = keymap::Keymap::default();
         keymap.bind(keymap::HotkeyAction::Pause, keymap::Chord::text("p")).expect("bind p");
-        let written = settings_file::UserSettings { sample_secs: 1.0, paused: false, always_on_top: false, session_history: false, keymap };
+        let written = settings_file::UserSettings {
+            sample_secs: 1.0,
+            paused: false,
+            always_on_top: false,
+            session_history: false,
+            keymap,
+            ..settings_file::UserSettings::default()
+        };
         settings_file::save_user_settings(&path, &written).expect("save");
         let loaded = settings_file::load_user_settings(&path);
         assert_eq!(loaded, written);
@@ -3021,6 +3106,10 @@ mod tests {
         assert!(!rt.state.paused);
         assert!(!rt.state.always_on_top);
         assert!(!rt.state.session_history);
+        assert_eq!(rt.state.appearance, appearance::AppearanceMode::Dark);
+        assert_eq!(rt.state.accent, appearance::AccentPreset::Ember);
+        assert_eq!(rt.state.font_size, appearance::FontSize::Default);
+        assert_eq!(rt.state.mono_font, appearance::MonoFont::Bundled);
         assert!(rt.state.session_log.is_empty());
         assert!(rt.state.keymap.is_default());
         press(&mut rt, Key::Text(" ".into()));
@@ -3033,6 +3122,10 @@ mod tests {
         rt.state.section = SECTION_SETTINGS;
         rt.state.sample_secs = 2.0;
         rt.state.always_on_top = true;
+        rt.state.appearance = appearance::AppearanceMode::Light;
+        rt.state.accent = appearance::AccentPreset::Mint;
+        rt.state.font_size = appearance::FontSize::Large;
+        rt.state.mono_font = appearance::MonoFont::System;
         rt.frame(0.0);
         assert!(rt.find("settings-reset").is_some(), "Reset defaults is below the fold in the settings scroll pane");
         // The button sits under the shortcut list, so a headless click can miss the viewport.
@@ -3040,6 +3133,10 @@ mod tests {
         assert_eq!(rt.state.sample_secs, 1.0);
         assert!(!rt.state.always_on_top);
         assert!(!rt.state.session_history);
+        assert_eq!(rt.state.appearance, appearance::AppearanceMode::Dark);
+        assert_eq!(rt.state.accent, appearance::AccentPreset::Ember);
+        assert_eq!(rt.state.font_size, appearance::FontSize::Default);
+        assert_eq!(rt.state.mono_font, appearance::MonoFont::Bundled);
         assert!(rt.state.keymap.is_default());
     }
 
@@ -3094,6 +3191,91 @@ mod tests {
         assert!(!loaded.paused);
         assert!(!loaded.always_on_top);
         assert!(loaded.session_history);
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_file_round_trips_appearance_keys_and_legacy_without_them() {
+        let path = temp_settings_path("appearance");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\n").expect("write");
+        let legacy = settings_file::load_user_settings(&path);
+        assert_eq!(legacy.appearance, appearance::AppearanceMode::Dark);
+        assert_eq!(legacy.accent, appearance::AccentPreset::Ember);
+        assert_eq!(legacy.font_size, appearance::FontSize::Default);
+        assert_eq!(legacy.mono_font, appearance::MonoFont::Bundled);
+
+        let written = settings_file::UserSettings {
+            sample_secs: 1.0,
+            paused: false,
+            always_on_top: false,
+            session_history: false,
+            appearance: appearance::AppearanceMode::System,
+            accent: appearance::AccentPreset::Lilac,
+            font_size: appearance::FontSize::Compact,
+            mono_font: appearance::MonoFont::System,
+            keymap: keymap::Keymap::default(),
+        };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        assert_eq!(settings_file::load_user_settings(&path), written);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("appearance=system"));
+        assert!(text.contains("accent=lilac"));
+        assert!(text.contains("font_size=compact"));
+        assert!(text.contains("mono_font=system"));
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\naccent=purple\n").expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_appearance_chips_update_state_and_persist() {
+        let path = temp_settings_path("appearance-chips");
+        let mut rt = runtime();
+        rt.state.section = SECTION_SETTINGS;
+        rt.state.settings_path = Some(path.clone());
+        rt.frame(0.0);
+        assert!(rt.find("settings-appearance").is_some());
+        assert!(rt.find("settings-appearance-dark").is_some());
+        assert!(rt.find("settings-accent-ember").is_some());
+        assert!(rt.find("settings-font-size-default").is_some());
+        assert!(rt.find("settings-mono-bundled").is_some());
+
+        let (x, y) = rt.find("settings-appearance-light").expect("settings-appearance-light");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.appearance, appearance::AppearanceMode::Light);
+
+        let (x, y) = rt.find("settings-accent-blue").expect("settings-accent-blue");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.accent, appearance::AccentPreset::Blue);
+
+        let (x, y) = rt.find("settings-font-size-large").expect("settings-font-size-large");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.font_size, appearance::FontSize::Large);
+
+        let (x, y) = rt.find("settings-mono-system").expect("settings-mono-system");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.mono_font, appearance::MonoFont::System);
+
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded.appearance, appearance::AppearanceMode::Light);
+        assert_eq!(loaded.accent, appearance::AccentPreset::Blue);
+        assert_eq!(loaded.font_size, appearance::FontSize::Large);
+        assert_eq!(loaded.mono_font, appearance::MonoFont::System);
+
+        rt.update(|s, _| s.section = SECTION_PROCESSES);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("end-task").is_some(), "Large Processes toolbar must keep End Task mounted");
+        assert!(rt.find("search-processes").is_some());
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 
@@ -3163,6 +3345,7 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("settings-file-locks").is_some());
         assert!(rt.find("settings-file-lock-path").is_some());
+        reveal_settings_key(&mut rt, "settings-file-lock-path");
         let (x, y) = rt.find("settings-file-lock-path").expect("settings-file-lock-path");
         rt.drop_files(vec![std::path::PathBuf::from(telemetry::MOCK_LOCKED_PATH)], Some((x, y)));
         rt.frame(1.0 / 60.0);

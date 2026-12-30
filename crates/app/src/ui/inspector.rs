@@ -1,21 +1,17 @@
 //! Right-hand process & command inspector.
 
-use rune::{El, ScrollSpec, Spring, TextStyle, Tx, col, el, row, text};
+use rune::{El, ScrollSpec, Spring, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit};
 use telemetry::{ProcessPriority, format_bytes, format_pct, format_rate, query_process_priority};
 
 use crate::State;
+use crate::appearance::FontSize;
+use crate::ui::fonts::UiFonts;
 use crate::ui::provenance::provenance_badge;
 
 const RADIUS: f32 = 6.0;
 const INSPECTOR_W: f32 = 280.0;
 const SPRING: Spring = Spring::new(0.18, 0.0);
-
-const FONT_TITLE: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
-const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
-const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
-const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
-const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono();
 
 fn priority_button(k: &Kit, label: &str, key: &str, priority: ProcessPriority, current: Option<ProcessPriority>) -> El {
     Button::new(label)
@@ -26,15 +22,15 @@ fn priority_button(k: &Kit, label: &str, key: &str, priority: ProcessPriority, c
         .help(format!("Set priority to {}", priority.as_str()))
 }
 
-fn meta_row(k: &Kit, label: &str, value: String) -> El {
+fn meta_row(k: &Kit, fonts: &UiFonts, label: &str, value: String) -> El {
     row()
         .w_full()
         .gap(8.0)
-        .child(text(label).font(FONT_LABEL).color(k.c.text_muted).w(88.0))
-        .child(text(value).font(FONT_MONO_SM).color(k.c.text_base).grow(1.0).min_w(0.0).truncate())
+        .child(text(label).font(fonts.label).color(k.c.text_muted).w(88.0))
+        .child(text(value).font(fonts.mono_sm_plain).color(k.c.text_base).grow(1.0).min_w(0.0).truncate())
 }
 
-fn breakdown(k: &Kit, label: &str, value: String, accent: bool) -> El {
+fn breakdown(k: &Kit, fonts: &UiFonts, label: &str, value: String, accent: bool) -> El {
     col()
         .grow(1.0)
         .padding(8.0)
@@ -42,34 +38,36 @@ fn breakdown(k: &Kit, label: &str, value: String, accent: bool) -> El {
         .radius(RADIUS)
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
-        .child(text(label).font(FONT_LABEL).color(k.c.text_muted))
-        .child(text(value).font(FONT_MONO).color(if accent { k.c.text_accent } else { k.c.text_base }))
+        .child(text(label).font(fonts.label).color(k.c.text_muted))
+        .child(text(value).font(fonts.mono).color(if accent { k.c.text_accent } else { k.c.text_base }))
 }
 
 pub fn inspector_panel(s: &State, k: &Kit) -> El {
+    let fonts = UiFonts::for_state(s);
+    let inspector_w = if s.font_size == FontSize::Large { 360.0 } else { INSPECTOR_W };
     let Some(pid) = s.selected_pid else {
         return col()
             .key("inspector")
-            .w(INSPECTOR_W)
+            .w(inspector_w)
             .h_full()
             .padding(16.0)
             .radius(RADIUS)
             .fill(k.c.bg_deep)
             .border(1.0, k.c.border_muted)
             .motion(SPRING)
-            .child(text("Select a process").font(FONT_UI).color(k.c.text_muted));
+            .child(text("Select a process").font(fonts.ui).color(k.c.text_muted));
     };
 
     let Some(proc) = s.sample.process(pid).cloned() else {
         return col()
             .key("inspector")
-            .w(INSPECTOR_W)
+            .w(inspector_w)
             .h_full()
             .padding(16.0)
             .radius(RADIUS)
             .fill(k.c.bg_deep)
             .border(1.0, k.c.border_muted)
-            .child(text("Process ended").font(FONT_UI).color(k.c.text_muted));
+            .child(text("Process ended").font(fonts.ui).color(k.c.text_muted));
     };
 
     // Mock rows keep a stored class. Live samples leave `priority` empty so the
@@ -100,13 +98,9 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
         .key("inspector-body")
         .w_full()
         .gap(12.0)
-        .child(
-            col()
-                .w_full()
-                .gap(4.0)
-                .child(text(proc.name.clone()).font(FONT_TITLE).color(k.c.text_base))
-                .child(text(format!("PID {pid} · user: {} · {}", proc.user, proc.class.as_str())).font(FONT_MONO_SM).color(k.c.text_muted)),
-        )
+        .child(col().w_full().gap(4.0).child(text(proc.name.clone()).font(fonts.title_sm).color(k.c.text_base)).child(
+            text(format!("PID {pid} · user: {} · {}", proc.user, proc.class.as_str())).font(fonts.mono_sm_plain).color(k.c.text_muted),
+        ))
         .child(
             col()
                 .key("inspector-cmd")
@@ -116,48 +110,61 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .radius(RADIUS)
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
-                .child(text("Command").font(FONT_LABEL).color(k.c.text_muted))
-                .child(text(proc.cmd.clone()).font(FONT_MONO_SM).color(k.c.text_base).w_full())
+                .child(text("Command").font(fonts.label).color(k.c.text_muted))
+                .child(text(proc.cmd.clone()).font(fonts.mono_sm_plain).color(k.c.text_base).w_full())
                 .child(copy),
         )
-        .child(row().key("inspector-metrics").w_full().gap(8.0).child(breakdown(k, "CPU", format_pct(proc.cpu), false)).child(breakdown(
+        .child(
+            row()
+                .key("inspector-metrics")
+                .w_full()
+                .gap(8.0)
+                .child(breakdown(k, &fonts, "CPU", format_pct(proc.cpu), false))
+                .child(breakdown(k, &fonts, "RAM", format_bytes(proc.ram_bytes), false)),
+        )
+        .child(row().w_full().gap(8.0).child(breakdown(k, &fonts, "GPU", format_pct(proc.gpu), true)).child(breakdown(
             k,
-            "RAM",
-            format_bytes(proc.ram_bytes),
-            false,
-        )))
-        .child(row().w_full().gap(8.0).child(breakdown(k, "GPU", format_pct(proc.gpu), true)).child(breakdown(
-            k,
+            &fonts,
             "Network",
             format_rate(proc.network_bps),
             true,
         )))
-        .child(row().w_full().gap(8.0).child(breakdown(k, "Disk", format_rate(proc.disk_bps), true)).child(el().grow(1.0)))
+        .child(row().w_full().gap(8.0).child(breakdown(k, &fonts, "Disk", format_rate(proc.disk_bps), true)).child(el().grow(1.0)))
         .child(
-            row()
+            col()
                 .key("inspector-provenance")
                 .w_full()
-                .gap(8.0)
-                .center_y()
-                .child(text("GPU").font(FONT_LABEL).color(k.c.text_muted))
-                .child(provenance_badge(k, s.sample.process_gpu_provenance, "inspector-gpu-provenance"))
-                .child(el().grow(1.0))
-                .child(text("Net").font(FONT_LABEL).color(k.c.text_muted))
-                .child(provenance_badge(k, s.sample.process_network_provenance, "inspector-net-provenance"))
-                .child(el().grow(1.0))
-                .child(text("Disk").font(FONT_LABEL).color(k.c.text_muted))
-                .child(provenance_badge(k, s.sample.process_disk_provenance, "inspector-disk-provenance")),
+                .gap(6.0)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(text("GPU").font(fonts.label).color(k.c.text_muted))
+                        .child(provenance_badge(k, &fonts, s.sample.process_gpu_provenance, "inspector-gpu-provenance"))
+                        .child(el().grow(1.0))
+                        .child(text("Net").font(fonts.label).color(k.c.text_muted))
+                        .child(provenance_badge(k, &fonts, s.sample.process_network_provenance, "inspector-net-provenance")),
+                )
+                .child(
+                    row().w_full().gap(8.0).center_y().child(text("Disk").font(fonts.label).color(k.c.text_muted)).child(provenance_badge(
+                        k,
+                        &fonts,
+                        s.sample.process_disk_provenance,
+                        "inspector-disk-provenance",
+                    )),
+                ),
         )
         .child(
             col()
                 .w_full()
                 .gap(6.0)
-                .child(meta_row(k, "Executable", if proc.exe.is_empty() { "—".into() } else { proc.exe.clone() }))
-                .child(meta_row(k, "Working dir", proc.cwd.clone()))
-                .child(meta_row(k, "Parent PID", format!("{}", proc.parent_pid)))
-                .child(meta_row(k, "Threads", format!("{}", proc.threads)))
-                .child(meta_row(k, "FDs", proc.fds.map(|n| n.to_string()).unwrap_or_else(|| "—".into())))
-                .child(meta_row(k, "Priority", priority.map(|p| p.as_str().to_string()).unwrap_or_else(|| "—".into()))),
+                .child(meta_row(k, &fonts, "Executable", if proc.exe.is_empty() { "—".into() } else { proc.exe.clone() }))
+                .child(meta_row(k, &fonts, "Working dir", proc.cwd.clone()))
+                .child(meta_row(k, &fonts, "Parent PID", format!("{}", proc.parent_pid)))
+                .child(meta_row(k, &fonts, "Threads", format!("{}", proc.threads)))
+                .child(meta_row(k, &fonts, "FDs", proc.fds.map(|n| n.to_string()).unwrap_or_else(|| "—".into())))
+                .child(meta_row(k, &fonts, "Priority", priority.map(|p| p.as_str().to_string()).unwrap_or_else(|| "—".into()))),
         )
         .child(
             col()
@@ -183,7 +190,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
 
     col()
         .key("inspector")
-        .w(INSPECTOR_W)
+        .w(inspector_w)
         .h_full()
         .min_h(0.0)
         .padding(14.0)
