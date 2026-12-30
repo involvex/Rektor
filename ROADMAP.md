@@ -2,7 +2,7 @@
 
 ## Now (v0.1.7)
 
-The v0.1.7 feature items are done. Prepare and cut the release when ready.
+- [ ] Cut v0.1.7 — session history, file-lock lookup, Groups and letter-jump, appearance settings, row context menus, resizable panels, Processes columns, and CSV copy; tag `v0.1.7` and both Windows assets. The `v0.1.7` tag is not created in this change
 
 ## Next
 
@@ -14,13 +14,12 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 - Open a row context menu from the keyboard (Menu key / Shift+F10) on Processes, Network, Startup Apps, and Services. Rows are not focusable today, and the kit menu anchors to a pointer press
 
-- Post SHARE.md for v0.1.6 now that the GitHub Release assets are live (human posts; do not automate outbound)
+- Post SHARE.md for v0.1.7 once the GitHub Release assets are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
 - Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - Efficiency mode (EcoQoS / `PROCESS_POWER_THROTTLING_STATE`) for the selected process, after priority works
 - Per-process CPU / RAM history sparkline in the inspector (needs a small per-pid ring alongside the existing host histories)
 - Persist last-used section, Processes sort/filter, and inspector open/closed in `settings_file.rs` using optional keys so older files still load
-- Export processes as CSV alongside TSV (pure formatter + a second toolbar button)
 - Narrow-window layout pass below ~1000px, re-checking the inspector and performance detail panels with headless `Runtime` frames
 - Tray icon, taskbar monitor, and a global show/hide hotkey (spike — first confirm Rune exposes the required window APIs; Always on top shipped in v0.1.4)
 - Share configurable Processes columns: free announcement draft in SHARE.md
@@ -39,6 +38,8 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Prepare v0.1.7: workspace version bump, changelog, README, SHARE.md, and installer default version. The `v0.1.7` tag is not created in this change
+- [x] Export processes as CSV alongside TSV (pure formatter + a second toolbar button)
 - [x] Configurable Processes columns — a column chooser and persisted order, built on the existing sortable header model
 - [x] Resizable sidebar and right-hand detail panels — drag `splitter-<panel>` handles, clamp widths, persist `panel.*` in `settings.txt`, double-click restores defaults
 - [x] Context menus on Network, Startup Apps, and Services rows, using the same confirm-dialog pattern as Processes

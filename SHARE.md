@@ -8,16 +8,16 @@ Windows users who want a dark, Rune-based process/telemetry monitor, and people 
 
 ## Announcement
 
-Rektor can now hide and reorder Processes columns from a Columns dialog on the Processes toolbar. Process stays first, Command stays last when shown, and the visible order persists in the settings file. Clone and run `rune dev`, or grab a Windows build from https://github.com/involvex/Rektor.
+Rektor v0.1.7: Processes can hide and reorder columns, copy the visible table as CSV, and open a row context menu. Settings can change appearance, accent, and font, and can record a short session history. Grab `rektor-setup-windows-x64.exe` or the portable `rektor-windows-x64.exe` from the [v0.1.7 release](https://github.com/involvex/Rektor/releases/tag/v0.1.7), or clone and run `rune dev`. Repo: https://github.com/involvex/Rektor
 
 ## What works
 
-- Processes: filter/sort, list or tree, keyboard row navigation, Run, End Task / End tree confirm, Copy as TSV, Disk column, machine-wide CPU `0–100%`, a Columns chooser with persisted order, and a toast when a kill is refused
+- Processes: filter/sort, list, tree, or groups, keyboard row navigation, Run, End Task / End tree confirm, Copy as TSV or CSV, Disk column, machine-wide CPU `0–100%`, a Columns chooser with persisted order, a row context menu, and a toast when a kill is refused
 - Inspector: command, executable path, Open file location, and priority (Idle, Below normal, Normal, Above normal, High)
 - Performance / GPU cards with a fixed 0–100% bar scale, VRAM commitment history, every logical CPU in the per-core grid, and host Disk read/write
-- Network: host throughput charts, top talkers, and a sortable, capped, virtualized socket table from `netstat2`
-- Startup Apps and Services (Windows): sortable tables, HKCU StartupApproved toggles, service Start/Stop/Restart, and Manual / Automatic / Disabled
-- Settings: sample interval (0.5 / 1.0 / 2.0), pause, Always on top, remappable in-app shortcuts, and Reset defaults
+- Network: host throughput charts, top talkers, a sortable, capped, virtualized socket table from `netstat2`, and a socket row menu
+- Startup Apps and Services (Windows): sortable tables, HKCU StartupApproved toggles, service Start/Stop/Restart, Manual / Automatic / Disabled, and row menus
+- Settings: sample interval (0.5 / 1.0 / 2.0), pause, Always on top, appearance, accent, font size, mono font, opt-in session history, remappable in-app shortcuts, Reset defaults, and a read-only file-lock lookup on Windows
 - Windows installer: Program Files install, optional Task Manager replace through Image File Execution Options, Start Menu restore, uninstall restore. The desktop binary is a GUI app, so launch does not flash a console.
 
 ## Caveats (say these plainly)
@@ -28,6 +28,7 @@ Rektor can now hide and reorder Processes columns from a Columns dialog on the P
 - **Stale lists:** An empty socket, startup, or service collect keeps the last non-empty list and shows a Stale badge.
 - **Sockets / FDs / NPU:** Socket collection can be empty without permission or off-platform. The socket table shows at most 200 rows after filter/sort. Live FDs stay “—”. NPU stays “Not sampled”.
 - **Run:** The command dialog launches what you type. It does not add elevation.
+- **CSV:** Copy and CSV write every Processes column, including columns hidden in the chooser. CSV quotes a cell that contains a comma, quote, or newline.
 
 ## Free channels (pick one)
 

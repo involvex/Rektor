@@ -7,15 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-30
+
 ### Added
 
-- Right-click a Network socket, Startup Apps, or Services row for the same kind of context menu as Processes. Stop, Restart, and disabling a writable startup entry ask for confirmation.
-- Settings can turn on a short session history. It is off by default. When on, Rektor keeps a capped ring of host CPU, memory, disk, and network plus the top process names. Command lines, user names, and remote addresses are never written.
-- Windows Settings can look up who has a file open. Type a path or drop a file. Restart Manager lists the locking processes. The lookup is read-only.
-- Processes letter keys cycle the selection to the next visible name starting with that letter. A remapped shortcut on the same letter still wins.
-- Processes Groups view buckets rows that share an executable, shows summed CPU, RAM, GPU, network, and disk on the family header, and collapses children from the twisty.
-- The Processes table shows an always-visible scrollbar, letter chips, a selected-row accent, and heat-tinted CPU, RAM, and GPU values.
-- A user guide with Windows screenshots, published to GitHub Pages from `docs/guide`.
+- Processes **CSV** copies the same capped visible window as Copy, with every column. Names and commands that contain a comma, quote, or newline are quoted.
+- Processes **Columns** opens a chooser. Process stays first and always visible. Command stays last when shown. The middle columns hide and reorder, and the visible order persists in the settings file ([#59](https://github.com/involvex/Rektor/pull/59)).
+- The sidebar and each right-hand detail panel resize from a drag handle. Double-click restores the default width. Widths persist in the settings file ([#57](https://github.com/involvex/Rektor/pull/57)).
+- Right-click a Processes row for View details, End Task / End tree (confirm dialog), Set priority, Open file location, and Copy path / command ([#56](https://github.com/involvex/Rektor/pull/56)).
+- Right-click a Network socket, Startup Apps, or Services row for the same kind of context menu as Processes. Stop, Restart, and disabling a writable startup entry ask for confirmation ([#58](https://github.com/involvex/Rektor/pull/58)).
+- Settings can set Dark, Light, or System appearance, an accent preset, a font size, and a mono font. The choices persist in the settings file ([#55](https://github.com/involvex/Rektor/pull/55)).
+- Settings can turn on a short session history. It is off by default. When on, Rektor keeps a capped ring of host CPU, memory, disk, and network plus the top process names. Command lines, user names, and remote addresses are never written ([#50](https://github.com/involvex/Rektor/pull/50)).
+- Windows Settings can look up who has a file open. Type a path or drop a file. Restart Manager lists the locking processes. The lookup is read-only ([#52](https://github.com/involvex/Rektor/pull/52)).
+- Processes letter keys cycle the selection to the next visible name starting with that letter. A remapped shortcut on the same letter still wins ([#53](https://github.com/involvex/Rektor/pull/53)).
+- Processes Groups view buckets rows that share an executable, shows summed CPU, RAM, GPU, network, and disk on the family header, and collapses children from the twisty ([#53](https://github.com/involvex/Rektor/pull/53)).
+- The Processes table shows an always-visible scrollbar, letter chips, a selected-row accent, and heat-tinted CPU, RAM, and GPU values ([#53](https://github.com/involvex/Rektor/pull/53)).
+- A user guide with Windows screenshots, published to GitHub Pages from `docs/guide` ([#54](https://github.com/involvex/Rektor/pull/54)).
 
 ## [0.1.6] - 2026-12-28
 
@@ -65,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Always on top, persisted with the sample interval and pause.
 - Toolbar polish and the v0.1.4 Windows release asset.
 
+[0.1.7]: https://github.com/involvex/Rektor/releases/tag/v0.1.7
 [0.1.6]: https://github.com/involvex/Rektor/releases/tag/v0.1.6
 [0.1.5]: https://github.com/involvex/Rektor/releases/tag/v0.1.5
 [0.1.4]: https://github.com/involvex/Rektor/releases/tag/v0.1.4
