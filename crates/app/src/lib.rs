@@ -2079,6 +2079,18 @@ mod tests {
     }
 
     #[test]
+    fn copy_processes_csv_button_exists() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("copy-processes-csv").is_some());
+        assert!(rt.find("end-task").is_some(), "1280px Processes toolbar must keep End Task mounted");
+        let (x, y) = rt.find("copy-processes-csv").expect("copy-processes-csv");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+    }
+
+    #[test]
     fn delete_opens_end_task_confirm() {
         let mut rt = runtime();
         rt.state.selected_pid = Some(48210);

@@ -4,7 +4,7 @@
 ; target\release\rektor.exe when that variable is unset.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.6"
+  #define MyAppVersion "0.1.7"
 #endif
 
 #define MyAppName "Rektor"

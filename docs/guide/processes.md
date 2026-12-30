@@ -4,7 +4,7 @@ Processes is the start screen. The toolbar filters by name, PID, or command, and
 
 ![Processes with the inspector open](screenshots/processes.png)
 
-The table caps at 200 rows after filter and sort. The footer shows `Showing N of M` when the cap hides rows. Only the scroll window is mounted. **Copy** writes the same capped window as TSV. Command lines are normalized so control characters cannot paint over rows. Each row starts with a colored letter chip. CPU, RAM, and GPU values tint as they rise. The scrollbar stays visible.
+The table caps at 200 rows after filter and sort. The footer shows `Showing N of M` when the cap hides rows. Only the scroll window is mounted. **Copy** writes the same capped window as TSV. **CSV** writes the same window as CSV, quoting a cell that contains a comma, quote, or newline. Both actions write every column, including columns hidden in the chooser. Command lines are normalized so control characters cannot paint over rows. Each row starts with a colored letter chip. CPU, RAM, and GPU values tint as they rise. The scrollbar stays visible.
 
 **Columns** on the Processes toolbar opens a chooser for the table. Process stays first and always visible. Command stays last when it is shown. The middle columns can hide or move up and down. Hiding the column the table is sorted by sorts by Process, ascending. Visible columns and their order persist in the settings file. Escape or Close dismisses the dialog.
 
