@@ -9,7 +9,7 @@ mod view;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rune::{AppSpec, Key, KeyEvent, TextEdit, Tx, WakeKey, WindowHandle};
+use rune::{AppSpec, Key, KeyEvent, PointerPress, TextEdit, Tx, WakeKey, WindowHandle};
 use telemetry::{
     ClassFilter, EndTaskOutcome, FileLockLookup, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
     ServiceSortColumn, ServiceStartType, SessionHistory, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn,
@@ -139,6 +139,11 @@ pub struct State {
     pub sort: SortColumn,
     pub sort_dir: SortDir,
     pub selected_pid: Option<u32>,
+    /// Processes row context menu: target pid and the secondary-press anchor.
+    /// Session-only; never written to the settings file.
+    pub process_menu: Option<(u32, PointerPress)>,
+    /// Whether the context-menu Set priority submenu is open.
+    pub process_menu_priority_open: bool,
     /// When true, the End Task confirm dialog is open.
     pub end_task_confirm: bool,
     /// When true, the Run new task dialog is open.
@@ -228,6 +233,8 @@ impl State {
             sort: SortColumn::Cpu,
             sort_dir: SortDir::Desc,
             selected_pid,
+            process_menu: None,
+            process_menu_priority_open: false,
             end_task_confirm: false,
             run_task_open: false,
             run_task_command: TextEdit::default(),
@@ -509,6 +516,24 @@ impl State {
         if self.selected_pid.is_some() {
             self.inspector_open = true;
         }
+    }
+
+    /// Select `pid` and store the secondary-press point. Does not open the inspector.
+    pub fn open_process_menu(&mut self, pid: u32, point: PointerPress) {
+        self.selected_pid = Some(pid);
+        self.process_menu = Some((pid, point));
+        self.process_menu_priority_open = false;
+    }
+
+    pub fn close_process_menu(&mut self) {
+        self.process_menu = None;
+        self.process_menu_priority_open = false;
+    }
+
+    /// Menu pid if that process is still in the current sample.
+    pub fn live_process_menu_pid(&self) -> Option<u32> {
+        let (pid, _) = self.process_menu?;
+        self.sample.process(pid).map(|_| pid)
     }
 
     /// Cycle the Processes selection to the next visible row whose name starts with `ch`.
@@ -922,6 +947,21 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
+    if s.process_menu.is_some() {
+        if matches!(ev.key, Key::Escape) {
+            s.close_process_menu();
+            return true;
+        }
+        // Mapped shortcuts and letter jump wait. Arrows and Enter stay with the menu.
+        if s.keymap.action_for(ev).is_some() {
+            return true;
+        }
+        if letter_jump_char(ev).is_some() {
+            return true;
+        }
+        return false;
+    }
+
     if matches!(ev.key, Key::Escape) {
         if !s.current_query_text().is_empty() {
             s.clear_filter();
@@ -1300,6 +1340,23 @@ mod tests {
 
     fn keyed(rt: &Runtime<State>, key: &str) -> ElementInfo {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing {key}"))
+    }
+
+    fn click_key(rt: &mut Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn secondary_click_key(rt: &mut Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.frame(1.0 / 60.0);
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
     }
 
     /// Settings cards below the fold stay mounted, but a headless drop or click at
@@ -3354,5 +3411,136 @@ mod tests {
             Some(telemetry::FileLockLookup::Lockers(lockers)) => assert_eq!(lockers.len(), 2),
             other => panic!("drop should look up the seeded path, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn process_row_secondary_press_opens_menu_without_inspector() {
+        let mut rt = runtime();
+        rt.state.selected_pid = None;
+        rt.state.inspector_open = false;
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "row-48210");
+        assert_eq!(rt.state.selected_pid, Some(48210));
+        assert_eq!(rt.state.process_menu.map(|(pid, _)| pid), Some(48210));
+        assert!(!rt.state.inspector_open, "secondary press selects without opening the inspector");
+        assert!(rt.find("ctx-view-details").is_some());
+        assert!(rt.find("ctx-end-task").is_some());
+        assert!(rt.find("ctx-copy-cmd").is_some());
+        click_key(&mut rt, "ctx-view-details");
+        assert!(rt.state.process_menu.is_none());
+        assert!(rt.state.inspector_open);
+        assert_eq!(rt.state.selected_pid, Some(48210));
+    }
+
+    #[test]
+    fn process_menu_end_task_opens_confirm_dialog() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "row-48210");
+        click_key(&mut rt, "ctx-end-task");
+        assert!(rt.state.process_menu.is_none());
+        assert!(rt.state.end_task_confirm);
+        assert!(rt.find("end-task-confirm").is_some());
+        assert!(rt.state.sample.process(48210).is_some());
+    }
+
+    #[test]
+    fn process_menu_end_tree_only_when_the_row_has_children() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "row-48210");
+        assert!(rt.find("ctx-end-tree").is_some(), "cursor has cargo as a child");
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.process_menu.is_none());
+
+        secondary_click_key(&mut rt, "row-3340");
+        assert!(rt.find("ctx-end-tree").is_none(), "firefox has no children");
+        click_key(&mut rt, "ctx-end-task");
+        assert!(rt.state.end_task_confirm);
+        assert_eq!(rt.state.selected_pid, Some(3340));
+    }
+
+    #[test]
+    fn process_menu_priority_and_copy_command() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "row-48210");
+        click_key(&mut rt, "ctx-set-priority");
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+        click_key(&mut rt, "ctx-priority-high");
+        assert!(rt.state.process_menu.is_none());
+        assert_eq!(rt.state.sample.process(48210).and_then(|row| row.priority), Some(ProcessPriority::High));
+
+        secondary_click_key(&mut rt, "row-48210");
+        let cmd = rt.state.sample.process(48210).expect("cursor").cmd.clone();
+        click_key(&mut rt, "ctx-copy-cmd");
+        assert!(rt.state.process_menu.is_none());
+        assert_eq!(rt.take_copy_request().as_deref(), Some(cmd.as_str()));
+
+        if let Some(proc) = rt.state.sample.processes.iter_mut().find(|proc| proc.pid == 48210) {
+            proc.exe = "/usr/lib/cursor/cursor".into();
+        }
+        rt.frame(1.0 / 60.0);
+        secondary_click_key(&mut rt, "row-48210");
+        click_key(&mut rt, "ctx-copy-exe");
+        assert!(rt.state.process_menu.is_none());
+        assert_eq!(rt.take_copy_request().as_deref(), Some("/usr/lib/cursor/cursor"));
+    }
+
+    #[test]
+    fn process_menu_escape_keeps_filter_family_header_and_twisty() {
+        let mut rt = runtime();
+        rt.state.process_query.replace_text("cursor");
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "row-48210");
+        assert!(rt.state.process_menu.is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.process_menu.is_none());
+        assert_eq!(rt.state.process_query.text, "cursor");
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.process_query.text.is_empty());
+
+        rt.state.sort = SortColumn::Name;
+        rt.state.sort_dir = SortDir::Asc;
+        click_key(&mut rt, "view-groups");
+        for _ in 0..30 {
+            rt.frame(1.0 / 60.0);
+        }
+        let key = telemetry::family_key(rt.state.sample.process(48210).expect("cursor"));
+        let header_key = format!("family-{key}");
+        secondary_click_key(&mut rt, &header_key);
+        assert!(rt.state.process_menu.is_none(), "family headers have no process menu");
+
+        click_key(&mut rt, "view-tree");
+        click_key(&mut rt, "tree-toggle-48210");
+        assert!(rt.state.collapsed_pids.contains(&48210));
+        assert!(rt.find("row-9901").is_none());
+        click_key(&mut rt, "tree-toggle-48210");
+        assert!(!rt.state.collapsed_pids.contains(&48210));
+        secondary_click_key(&mut rt, "tree-toggle-48210");
+        assert_eq!(rt.state.process_menu.map(|(pid, _)| pid), Some(48210), "secondary press on the twisty opens the row menu");
+        assert!(!rt.state.collapsed_pids.contains(&48210), "secondary press does not toggle collapse");
+    }
+
+    #[test]
+    fn process_menu_vanished_pid_clears_without_dialog() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "row-48210");
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => {
+                assert_eq!(src.end_task(48210), EndTaskOutcome::Ok);
+            }
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless state uses MockSource"),
+        }
+        rt.state.sample = rt.state.source.peek();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.sample.process(48210).is_none());
+        assert!(rt.find("ctx-end-task").is_some());
+        click_key(&mut rt, "ctx-end-task");
+        assert!(rt.state.process_menu.is_none());
+        assert!(!rt.state.end_task_confirm);
     }
 }

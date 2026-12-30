@@ -6,8 +6,9 @@ use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextInput, Toast, ToastRegion
 use crate::State;
 use crate::ui::fonts::UiFonts;
 use crate::ui::{
-    gpu_workspace, inspector_panel, metric_strip, network_toolbar, network_workspace, performance_workspace, process_table,
-    processes_toolbar, section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar, startup_workspace,
+    gpu_workspace, inspector_panel, metric_strip, network_toolbar, network_workspace, performance_workspace, process_table_with_menu,
+    processes_toolbar, push_process_row_menu, section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar,
+    startup_workspace,
 };
 
 const SIDEBAR_W: f32 = 200.0;
@@ -50,7 +51,7 @@ fn sidebar(s: &State, k: &Kit, fonts: &UiFonts, active: usize) -> El {
 }
 
 fn processes_workspace(s: &State, k: &Kit) -> El {
-    let mut split = row().key("workspace-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(process_table(s, k));
+    let mut split = row().key("workspace-split").w_full().grow(1.0).min_h(0.0).min_w(0.0).gap(12.0).child(process_table_with_menu(s, k));
     if s.inspector_open {
         split = split.child(inspector_panel(s, k));
     }
@@ -187,6 +188,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .footer(run_footer)
         .build(k, &mut layer);
+
+    push_process_row_menu(s, k, &mut layer);
 
     if let Some(toast) = s.service_toast.as_ref() {
         let mut t = Toast::new("service-toast", toast.title.clone()).description(toast.description.clone()).on_close(|s: &mut State| {
