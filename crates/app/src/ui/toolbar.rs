@@ -1,19 +1,18 @@
 //! Shell toolbars: Processes filters plus shared sampling controls.
 
-use rune::{El, Spring, TextEdit, TextStyle, Tx, el, row, spacer, text};
+use rune::{El, Spring, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
 use telemetry::{ClassFilter, ProcessClass, ProcessView, ServiceFilter, StartupFilter};
 
 use crate::State;
+use crate::appearance::FontSize;
 use crate::keymap::HotkeyAction;
+use crate::ui::fonts::{UiFonts, control_h};
 
 const TOOLBAR_H: f32 = 50.0;
 const CHIP_SPRING: Spring = Spring::new(0.16, 0.0);
 
-const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
-const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
-
-pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: ClassFilter) -> El {
+pub fn filter_chip(k: &Kit, fonts: &UiFonts, label: &str, key: &str, selected: bool, filter: ClassFilter) -> El {
     let bg = if selected { k.c.bg_accent } else { k.c.bg_deep };
     let fg = if selected { k.c.text_inverse } else { k.c.text_muted };
     row()
@@ -35,10 +34,10 @@ pub fn filter_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Clas
             "System" => "Show system processes",
             _ => "Filter processes",
         })
-        .child(text(label).font(FONT_LABEL).color(fg))
+        .child(text(label).font(fonts.label).color(fg))
 }
 
-fn view_chip(k: &Kit, label: &str, key: &str, selected: bool, view: ProcessView) -> El {
+fn view_chip(k: &Kit, fonts: &UiFonts, label: &str, key: &str, selected: bool, view: ProcessView) -> El {
     let bg = if selected { k.c.bg_accent } else { k.c.bg_deep };
     let fg = if selected { k.c.text_inverse } else { k.c.text_muted };
     row()
@@ -58,10 +57,10 @@ fn view_chip(k: &Kit, label: &str, key: &str, selected: bool, view: ProcessView)
             ProcessView::Grouped => "Group processes by executable",
             ProcessView::List => "Show a flat process list",
         })
-        .child(text(label).font(FONT_LABEL).color(fg))
+        .child(text(label).font(fonts.label).color(fg))
 }
 
-fn live_badge(s: &State, k: &Kit) -> El {
+fn live_badge(s: &State, k: &Kit, fonts: &UiFonts) -> El {
     let badge_label = if s.paused { "Paused".to_string() } else { format!("Live · {:.1}s", s.sample_secs) };
     row()
         .key("live-badge")
@@ -72,11 +71,11 @@ fn live_badge(s: &State, k: &Kit) -> El {
         .radius(9999.0)
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_muted)
-        .child(el().size(6.0, 6.0).radius(3.0).fill(if s.paused { k.c.text_muted } else { rune_theme_opencode::scale("mint", true, 8) }))
-        .child(text(badge_label).font(FONT_LABEL).color(k.c.text_muted))
+        .child(el().size(6.0, 6.0).radius(3.0).fill(if s.paused { k.c.text_muted } else { rune_theme_opencode::scale("mint", k.dark, 8) }))
+        .child(text(badge_label).font(fonts.label).color(k.c.text_muted))
 }
 
-fn fallback_badge(k: &Kit) -> El {
+fn fallback_badge(k: &Kit, fonts: &UiFonts) -> El {
     row()
         .key("fallback-badge")
         .h(26.0)
@@ -88,12 +87,12 @@ fn fallback_badge(k: &Kit) -> El {
         .border(1.0, k.c.border_muted)
         .help("Live counters failed to open. Numbers are sample data.")
         .child(el().size(6.0, 6.0).radius(3.0).fill(k.c.text_accent))
-        .child(text("Sample data").font(FONT_LABEL).color(k.c.text_accent))
+        .child(text("Sample data").font(fonts.label).color(k.c.text_accent))
 }
 
-fn sampling_badges(s: &State, k: &Kit) -> El {
-    let badges = row().gap(8.0).center_y().child(live_badge(s, k));
-    if s.source.fallback_reason().is_some() { badges.child(fallback_badge(k)) } else { badges }
+fn sampling_badges(s: &State, k: &Kit, fonts: &UiFonts) -> El {
+    let badges = row().gap(8.0).center_y().child(live_badge(s, k, fonts));
+    if s.source.fallback_reason().is_some() { badges.child(fallback_badge(k, fonts)) } else { badges }
 }
 
 fn pause_button(s: &State, k: &Kit) -> El {
@@ -136,7 +135,7 @@ fn search_field_width(
         .label(label)
         .leading_icon(k.glyph.search)
         .width(Some(width))
-        .height(32.0)
+        .height(control_h(s.font_size, 32.0).max(32.0))
         .on_edit(on_edit)
         .build(k)
         // Distinct keys per section so Rune does not reuse one TextEdit model across Processes /
@@ -148,12 +147,21 @@ fn search_field_width(
         .help_keys(cmd_caps)
 }
 
-fn toolbar_shell(k: &Kit) -> El {
+fn toolbar_shell(k: &Kit, s: &State) -> El {
     // One step lighter than the title strip so the filter bar reads as content chrome.
-    row().key("toolbar").w_full().h(TOOLBAR_H).px(12.0).gap(10.0).center_y().fill(k.c.layer_01)
+    row()
+        .key("toolbar")
+        .w_full()
+        .h(control_h(s.font_size, TOOLBAR_H).max(TOOLBAR_H))
+        .px(12.0)
+        .gap(10.0)
+        .center_y()
+        .min_w(0.0)
+        .fill(k.c.layer_01)
 }
 
 pub fn processes_toolbar(s: &State, k: &Kit) -> El {
+    let fonts = UiFonts::for_state(s);
     let search = search_field_width(
         s,
         &s.process_query,
@@ -161,7 +169,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         "search-processes",
         "Filter by name, PID, or cmd",
         "Search processes",
-        160.0,
+        if s.font_size == FontSize::Large { 200.0 } else { 160.0 },
         |s: &mut State| &mut s.process_query,
     );
 
@@ -171,9 +179,10 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .label("Process class")
         .gap(6.0)
         .center_y()
-        .child(filter_chip(k, "All", "chip-all", s.class_filter == ClassFilter::All, ClassFilter::All))
+        .child(filter_chip(k, &fonts, "All", "chip-all", s.class_filter == ClassFilter::All, ClassFilter::All))
         .child(filter_chip(
             k,
+            &fonts,
             "Apps",
             "chip-apps",
             s.class_filter == ClassFilter::Only(ProcessClass::App),
@@ -181,6 +190,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         ))
         .child(filter_chip(
             k,
+            &fonts,
             "Background",
             "chip-background",
             s.class_filter == ClassFilter::Only(ProcessClass::Background),
@@ -188,6 +198,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         ))
         .child(filter_chip(
             k,
+            &fonts,
             "System",
             "chip-system",
             s.class_filter == ClassFilter::Only(ProcessClass::System),
@@ -200,9 +211,9 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .label("Process view")
         .gap(6.0)
         .center_y()
-        .child(view_chip(k, "List", "view-list", s.process_view == ProcessView::List, ProcessView::List))
-        .child(view_chip(k, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree))
-        .child(view_chip(k, "Groups", "view-groups", s.process_view == ProcessView::Grouped, ProcessView::Grouped));
+        .child(view_chip(k, &fonts, "List", "view-list", s.process_view == ProcessView::List, ProcessView::List))
+        .child(view_chip(k, &fonts, "Tree", "view-tree", s.process_view == ProcessView::Tree, ProcessView::Tree))
+        .child(view_chip(k, &fonts, "Groups", "view-groups", s.process_view == ProcessView::Grouped, ProcessView::Grouped));
 
     let filters = row().key("toolbar-filters").gap(10.0).center_y().min_w(0.0).child(search).child(chips).child(view);
 
@@ -248,26 +259,43 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
         .key("toolbar-actions")
         .gap(8.0)
         .center_y()
-        .child(sampling_badges(s, k))
+        .min_w(0.0)
+        .child(sampling_badges(s, k, &fonts))
         .child(pause_button(s, k))
         .child(run)
         .child(copy)
         .child(inspector_toggle)
         .child(end);
 
-    toolbar_shell(k).child(filters).child(spacer()).child(actions)
+    if s.font_size == FontSize::Large {
+        // Large type makes the single-row Processes toolbar overflow the 1280px shell.
+        col()
+            .key("toolbar")
+            .w_full()
+            .h(control_h(s.font_size, TOOLBAR_H) * 2.0)
+            .px(12.0)
+            .py(6.0)
+            .gap(6.0)
+            .min_w(0.0)
+            .fill(k.c.layer_01)
+            .child(filters)
+            .child(row().key("toolbar-actions-row").w_full().gap(8.0).center_y().child(spacer()).child(actions))
+    } else {
+        toolbar_shell(k, s).child(filters).child(spacer()).child(actions)
+    }
 }
 
 /// Shared sampling toolbar for Performance / GPU / Settings.
 pub fn section_toolbar(s: &State, k: &Kit, title: &str) -> El {
-    toolbar_shell(k)
-        .child(text(title).font(FONT_UI_SEMI).color(k.c.text_base))
+    let fonts = UiFonts::for_state(s);
+    toolbar_shell(k, s)
+        .child(text(title).font(fonts.ui_semi).color(k.c.text_base))
         .child(spacer())
-        .child(sampling_badges(s, k))
+        .child(sampling_badges(s, k, &fonts))
         .child(pause_button(s, k))
 }
 
-fn startup_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: StartupFilter) -> El {
+fn startup_chip(k: &Kit, fonts: &UiFonts, label: &str, key: &str, selected: bool, filter: StartupFilter) -> El {
     let bg = if selected { k.c.bg_accent } else { k.c.bg_deep };
     let fg = if selected { k.c.text_inverse } else { k.c.text_muted };
     row()
@@ -283,10 +311,10 @@ fn startup_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Startup
         .role("radio")
         .checked(selected)
         .help(format!("Show {label} startup apps"))
-        .child(text(label).font(FONT_LABEL).color(fg))
+        .child(text(label).font(fonts.label).color(fg))
 }
 
-fn service_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: ServiceFilter) -> El {
+fn service_chip(k: &Kit, fonts: &UiFonts, label: &str, key: &str, selected: bool, filter: ServiceFilter) -> El {
     let bg = if selected { k.c.bg_accent } else { k.c.bg_deep };
     let fg = if selected { k.c.text_inverse } else { k.c.text_muted };
     row()
@@ -302,10 +330,11 @@ fn service_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: Service
         .role("radio")
         .checked(selected)
         .help(format!("Show {label} services"))
-        .child(text(label).font(FONT_LABEL).color(fg))
+        .child(text(label).font(fonts.label).color(fg))
 }
 
 pub fn startup_toolbar(s: &State, k: &Kit) -> El {
+    let fonts = UiFonts::for_state(s);
     let search = search_field(
         s,
         &s.startup_query,
@@ -322,14 +351,29 @@ pub fn startup_toolbar(s: &State, k: &Kit) -> El {
         .label("Startup filter")
         .gap(6.0)
         .center_y()
-        .child(startup_chip(k, "All", "chip-startup-all", s.startup_filter == StartupFilter::All, StartupFilter::All))
-        .child(startup_chip(k, "Enabled", "chip-startup-enabled", s.startup_filter == StartupFilter::Enabled, StartupFilter::Enabled))
-        .child(startup_chip(k, "Disabled", "chip-startup-disabled", s.startup_filter == StartupFilter::Disabled, StartupFilter::Disabled));
+        .child(startup_chip(k, &fonts, "All", "chip-startup-all", s.startup_filter == StartupFilter::All, StartupFilter::All))
+        .child(startup_chip(
+            k,
+            &fonts,
+            "Enabled",
+            "chip-startup-enabled",
+            s.startup_filter == StartupFilter::Enabled,
+            StartupFilter::Enabled,
+        ))
+        .child(startup_chip(
+            k,
+            &fonts,
+            "Disabled",
+            "chip-startup-disabled",
+            s.startup_filter == StartupFilter::Disabled,
+            StartupFilter::Disabled,
+        ));
 
-    toolbar_shell(k).child(search).child(chips).child(spacer()).child(sampling_badges(s, k)).child(pause_button(s, k))
+    toolbar_shell(k, s).child(search).child(chips).child(spacer()).child(sampling_badges(s, k, &fonts)).child(pause_button(s, k))
 }
 
 pub fn services_toolbar(s: &State, k: &Kit) -> El {
+    let fonts = UiFonts::for_state(s);
     let search =
         search_field(s, &s.service_query, k, "search-services", "Filter by name or description", "Search services", |s: &mut State| {
             &mut s.service_query
@@ -341,16 +385,38 @@ pub fn services_toolbar(s: &State, k: &Kit) -> El {
         .label("Service filter")
         .gap(6.0)
         .center_y()
-        .child(service_chip(k, "All", "chip-service-all", s.service_filter == ServiceFilter::All, ServiceFilter::All))
-        .child(service_chip(k, "Running", "chip-service-running", s.service_filter == ServiceFilter::Running, ServiceFilter::Running))
-        .child(service_chip(k, "Stopped", "chip-service-stopped", s.service_filter == ServiceFilter::Stopped, ServiceFilter::Stopped))
-        .child(service_chip(k, "Automatic", "chip-service-auto", s.service_filter == ServiceFilter::Automatic, ServiceFilter::Automatic))
-        .child(service_chip(k, "Manual", "chip-service-manual", s.service_filter == ServiceFilter::Manual, ServiceFilter::Manual));
+        .child(service_chip(k, &fonts, "All", "chip-service-all", s.service_filter == ServiceFilter::All, ServiceFilter::All))
+        .child(service_chip(
+            k,
+            &fonts,
+            "Running",
+            "chip-service-running",
+            s.service_filter == ServiceFilter::Running,
+            ServiceFilter::Running,
+        ))
+        .child(service_chip(
+            k,
+            &fonts,
+            "Stopped",
+            "chip-service-stopped",
+            s.service_filter == ServiceFilter::Stopped,
+            ServiceFilter::Stopped,
+        ))
+        .child(service_chip(
+            k,
+            &fonts,
+            "Automatic",
+            "chip-service-auto",
+            s.service_filter == ServiceFilter::Automatic,
+            ServiceFilter::Automatic,
+        ))
+        .child(service_chip(k, &fonts, "Manual", "chip-service-manual", s.service_filter == ServiceFilter::Manual, ServiceFilter::Manual));
 
-    toolbar_shell(k).child(search).child(chips).child(spacer()).child(sampling_badges(s, k)).child(pause_button(s, k))
+    toolbar_shell(k, s).child(search).child(chips).child(spacer()).child(sampling_badges(s, k, &fonts)).child(pause_button(s, k))
 }
 
 pub fn network_toolbar(s: &State, k: &Kit) -> El {
+    let fonts = UiFonts::for_state(s);
     let search = search_field(
         s,
         &s.socket_query,
@@ -361,10 +427,10 @@ pub fn network_toolbar(s: &State, k: &Kit) -> El {
         |s: &mut State| &mut s.socket_query,
     );
 
-    toolbar_shell(k)
-        .child(text("Network").font(FONT_UI_SEMI).color(k.c.text_base))
+    toolbar_shell(k, s)
+        .child(text("Network").font(fonts.ui_semi).color(k.c.text_base))
         .child(search)
         .child(spacer())
-        .child(sampling_badges(s, k))
+        .child(sampling_badges(s, k, &fonts))
         .child(pause_button(s, k))
 }

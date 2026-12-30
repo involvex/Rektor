@@ -1,9 +1,10 @@
 //! Hot-patchable shell. Prefer editing function bodies under `rune dev`.
 
-use rune::{Cx, El, Spring, TextStyle, col, el, row, text};
+use rune::{Cx, El, Spring, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit, TextInput, Toast, ToastRegion, WindowTitlebar, root};
 
 use crate::State;
+use crate::ui::fonts::UiFonts;
 use crate::ui::{
     gpu_workspace, inspector_panel, metric_strip, network_toolbar, network_workspace, performance_workspace, process_table_with_menu,
     processes_toolbar, push_process_row_menu, section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar,
@@ -14,10 +15,7 @@ const SIDEBAR_W: f32 = 200.0;
 const RADIUS: f32 = 6.0;
 const NAV_SPRING: Spring = Spring::new(0.16, 0.0);
 
-const FONT_UI: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
-const FONT_UI_SEMIBOLD: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
-
-fn nav_item(s: &State, k: &Kit, section: &crate::NavSection, selected: bool, position: usize) -> El {
+fn nav_item(s: &State, k: &Kit, fonts: &UiFonts, section: &crate::NavSection, selected: bool, position: usize) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_base.alpha(0.0) };
     let id = section.id;
     row()
@@ -37,17 +35,17 @@ fn nav_item(s: &State, k: &Kit, section: &crate::NavSection, selected: bool, pos
         .help(format!("Open {}", section.label))
         .help_keys(s.keymap.keycaps(crate::keymap::HotkeyAction::Section((position as u8).saturating_add(1))))
         .child(el().size(8.0, 8.0).radius(4.0).fill(if selected { k.c.bg_accent } else { k.c.border_base }))
-        .child(text(section.label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(if selected {
+        .child(text(section.label).font(if selected { fonts.ui_semi } else { fonts.ui_nav }).color(if selected {
             k.c.text_base
         } else {
             k.c.text_muted
         }))
 }
 
-fn sidebar(s: &State, k: &Kit, active: usize) -> El {
+fn sidebar(s: &State, k: &Kit, fonts: &UiFonts, active: usize) -> El {
     let mut side = col().key("sidebar").w(SIDEBAR_W).h_full().padding(8.0).gap(4.0).fill(k.c.bg_base).role("navigation").label("Sections");
     for (position, section) in crate::visible_nav(cfg!(windows)).enumerate() {
-        side = side.child(nav_item(s, k, section, active == section.id, position));
+        side = side.child(nav_item(s, k, fonts, section, active == section.id, position));
     }
     side
 }
@@ -64,8 +62,8 @@ fn processes_workspace(s: &State, k: &Kit) -> El {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    // Dark mode is the product default regardless of system appearance.
-    let k = rune_theme_opencode::kit(true);
+    let k = crate::appearance::resolve(s, cx.system_dark());
+    let fonts = UiFonts::for_state(s);
     let mut layer = Vec::new();
     let [top, right, bottom, left] = cx.safe_area();
     let bottom_pad = bottom.max(cx.keyboard_inset());
@@ -88,7 +86,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         crate::SECTION_SERVICES => services_toolbar(s, k),
         _ => section_toolbar(s, k, "Settings"),
     };
-    let side = sidebar(s, k, active);
+    let side = sidebar(s, k, &fonts, active);
 
     let content = match active {
         crate::SECTION_PROCESSES => processes_workspace(s, k),

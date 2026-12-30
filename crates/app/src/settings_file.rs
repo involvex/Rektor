@@ -1,13 +1,15 @@
-//! Desktop user settings: sample interval, pause, always-on-top, session history, and hotkeys.
+//! Desktop user settings: sample interval, pause, always-on-top, session history, appearance, and hotkeys.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
 //! keeps the defaults (`1.0` seconds, not paused, not always on top, session
-//! history off, default hotkeys) and is not created until a setting changes.
+//! history off, Dark / Ember / Default / bundled mono, default hotkeys) and is
+//! not created until a setting changes.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::appearance::{AccentPreset, AppearanceMode, FontSize, MonoFont};
 use crate::keymap::{Chord, HotkeyAction, Keymap};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -16,12 +18,26 @@ pub struct UserSettings {
     pub paused: bool,
     pub always_on_top: bool,
     pub session_history: bool,
+    pub appearance: AppearanceMode,
+    pub accent: AccentPreset,
+    pub font_size: FontSize,
+    pub mono_font: MonoFont,
     pub keymap: Keymap,
 }
 
 impl Default for UserSettings {
     fn default() -> Self {
-        Self { sample_secs: 1.0, paused: false, always_on_top: false, session_history: false, keymap: Keymap::default() }
+        Self {
+            sample_secs: 1.0,
+            paused: false,
+            always_on_top: false,
+            session_history: false,
+            appearance: AppearanceMode::default(),
+            accent: AccentPreset::default(),
+            font_size: FontSize::default(),
+            mono_font: MonoFont::default(),
+            keymap: Keymap::default(),
+        }
     }
 }
 
@@ -61,7 +77,13 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
     let paused = if settings.paused { "true" } else { "false" };
     let always_on_top = if settings.always_on_top { "true" } else { "false" };
     let session_history = if settings.session_history { "true" } else { "false" };
-    let mut out = format!("sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\nsession_history={session_history}\n");
+    let mut out = format!(
+        "sample_secs={secs}\npaused={paused}\nalways_on_top={always_on_top}\nsession_history={session_history}\nappearance={}\naccent={}\nfont_size={}\nmono_font={}\n",
+        settings.appearance.file_id(),
+        settings.accent.file_id(),
+        settings.font_size.file_id(),
+        settings.mono_font.file_id(),
+    );
     for (action, chord) in settings.keymap.overrides() {
         out.push_str("hotkey.");
         out.push_str(&action.file_id());
@@ -75,12 +97,17 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
 /// `None` when a required key is missing, duplicated, unknown, or has a value outside the chip set.
 /// `always_on_top` is optional so pre-v0.1.4 files still load (`false`).
 /// `session_history` is optional so older files keep the default (`false`).
+/// Appearance keys are optional so older files keep Dark / Ember / Default / bundled mono.
 /// `hotkey.*` keys are optional; missing binds keep [`Keymap::default`].
 pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
     let mut paused = None;
     let mut always_on_top = None;
     let mut session_history = None;
+    let mut appearance = None;
+    let mut accent = None;
+    let mut font_size = None;
+    let mut mono_font = None;
     let mut keymap = Keymap::default();
     let mut seen_hotkeys: Vec<HotkeyAction> = Vec::new();
     for raw in text.lines() {
@@ -116,6 +143,18 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
                     _ => return None,
                 };
             }
+            "appearance" if appearance.is_none() => {
+                appearance = Some(AppearanceMode::from_file_id(value)?);
+            }
+            "accent" if accent.is_none() => {
+                accent = Some(AccentPreset::from_file_id(value)?);
+            }
+            "font_size" if font_size.is_none() => {
+                font_size = Some(FontSize::from_file_id(value)?);
+            }
+            "mono_font" if mono_font.is_none() => {
+                mono_font = Some(MonoFont::from_file_id(value)?);
+            }
             other if other.starts_with("hotkey.") => {
                 let action = HotkeyAction::from_file_id(other.strip_prefix("hotkey.")?)?;
                 if seen_hotkeys.contains(&action) {
@@ -133,6 +172,10 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
         paused: paused?,
         always_on_top: always_on_top.unwrap_or(false),
         session_history: session_history.unwrap_or(false),
+        appearance: appearance.unwrap_or_default(),
+        accent: accent.unwrap_or_default(),
+        font_size: font_size.unwrap_or_default(),
+        mono_font: mono_font.unwrap_or_default(),
         keymap,
     })
 }

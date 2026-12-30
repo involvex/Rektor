@@ -1,6 +1,7 @@
 //! Hot-patchable Processes workspace pieces (`rune.toml` watches `ui/**/*.rs`).
 
 mod context_menu;
+pub mod fonts;
 mod gpu;
 mod inspector;
 mod metrics;

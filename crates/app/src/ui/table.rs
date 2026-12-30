@@ -1,4 +1,4 @@
-//! Sortable process table with 34px rows.
+//! Sortable process table with 34px rows at the default font size.
 
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -12,10 +12,8 @@ use telemetry::{
 
 use crate::State;
 use crate::keymap::HotkeyAction;
+use crate::ui::fonts::{UiFonts, chip, control_h, row_h, row_stride};
 
-const ROW_H: f32 = 34.0;
-/// Fixed row + 1px hairline. Virtual rows use this as the height estimate.
-const ROW_STRIDE: f32 = ROW_H + 1.0;
 const RADIUS: f32 = 6.0;
 const COL_PID: f32 = 72.0;
 const COL_CPU: f32 = 64.0;
@@ -24,14 +22,6 @@ const COL_GPU: f32 = 64.0;
 const COL_NET: f32 = 88.0;
 const COL_DISK: f32 = 88.0;
 const COL_NAME: f32 = 176.0;
-const CHIP: f32 = 18.0;
-
-const FONT_LABEL: TextStyle = TextStyle::new(11.0, 500.0).lh(14.0).tracking(0.2);
-const FONT_UI: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
-const FONT_UI_SEMI: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
-const FONT_CHIP: TextStyle = TextStyle::new(10.0, 600.0).lh(12.0);
-const FONT_MONO: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0).mono().features("'tnum' 1");
-const FONT_MONO_SM: TextStyle = TextStyle::new(11.0, 400.0).lh(15.0).mono().features("'tnum' 1");
 
 const CHIP_SCALES: [&str; 6] = ["cobalt", "mint", "lilac", "amber", "coral", "yuzu"];
 
@@ -41,7 +31,8 @@ enum TableKey {
     Process(u32),
 }
 
-fn sort_header(k: &Kit, label: &str, key: &str, col: SortColumn, s: &State, width: f32) -> El {
+#[allow(clippy::too_many_arguments)]
+fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: SortColumn, s: &State, width: f32) -> El {
     let active = s.sort == col;
     let mark = if active {
         match s.sort_dir {
@@ -55,36 +46,36 @@ fn sort_header(k: &Kit, label: &str, key: &str, col: SortColumn, s: &State, widt
     row()
         .key(key)
         .w(width)
-        .h(ROW_H)
+        .h(row_h)
         .px(8.0)
         .center_y()
         .on_press(move |st: &mut State| st.set_sort(col))
         .role("columnheader")
         .help(format!("Sort by {label}"))
-        .child(text(title).font(FONT_LABEL).color(if active { k.c.text_accent } else { k.c.text_muted }))
+        .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
-fn header_row(s: &State, k: &Kit) -> El {
+fn header_row(s: &State, k: &Kit, fonts: &UiFonts, row_h: f32) -> El {
     col()
         .key("table-header")
         .w_full()
         .child(
             row()
                 .w_full()
-                .h(ROW_H)
+                .h(row_h)
                 .fill(k.c.bg_deep)
-                .child(sort_header(k, "Process", "sort-name", SortColumn::Name, s, COL_NAME))
-                .child(sort_header(k, "PID", "sort-pid", SortColumn::Pid, s, COL_PID))
-                .child(sort_header(k, "CPU", "sort-cpu", SortColumn::Cpu, s, COL_CPU))
-                .child(sort_header(k, "RAM", "sort-ram", SortColumn::Ram, s, COL_RAM))
-                .child(sort_header(k, "GPU", "sort-gpu", SortColumn::Gpu, s, COL_GPU))
-                .child(sort_header(k, "Network", "sort-network", SortColumn::Network, s, COL_NET))
-                .child(sort_header(k, "Disk", "sort-disk", SortColumn::Disk, s, COL_DISK))
+                .child(sort_header(k, fonts, row_h, "Process", "sort-name", SortColumn::Name, s, COL_NAME))
+                .child(sort_header(k, fonts, row_h, "PID", "sort-pid", SortColumn::Pid, s, COL_PID))
+                .child(sort_header(k, fonts, row_h, "CPU", "sort-cpu", SortColumn::Cpu, s, COL_CPU))
+                .child(sort_header(k, fonts, row_h, "RAM", "sort-ram", SortColumn::Ram, s, COL_RAM))
+                .child(sort_header(k, fonts, row_h, "GPU", "sort-gpu", SortColumn::Gpu, s, COL_GPU))
+                .child(sort_header(k, fonts, row_h, "Network", "sort-network", SortColumn::Network, s, COL_NET))
+                .child(sort_header(k, fonts, row_h, "Disk", "sort-disk", SortColumn::Disk, s, COL_DISK))
                 .child(
                     row()
                         .key("sort-cmd")
                         .grow(1.0)
-                        .h(ROW_H)
+                        .h(row_h)
                         .px(8.0)
                         .center_y()
                         .min_w(0.0)
@@ -100,7 +91,7 @@ fn header_row(s: &State, k: &Kit) -> El {
                             } else {
                                 "Command"
                             })
-                            .font(FONT_LABEL)
+                            .font(fonts.label)
                             .color(if s.sort == SortColumn::Cmd { k.c.text_accent } else { k.c.text_muted }),
                         ),
                 ),
@@ -108,35 +99,35 @@ fn header_row(s: &State, k: &Kit) -> El {
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
 }
 
-fn family_chip_color(key: &str) -> Color {
+fn family_chip_color(k: &Kit, key: &str) -> Color {
     let mut hash = 2_166_136_261u32;
     for byte in key.as_bytes() {
         hash ^= u32::from(*byte);
         hash = hash.wrapping_mul(16_777_619);
     }
-    rune_theme_opencode::scale(CHIP_SCALES[hash as usize % CHIP_SCALES.len()], true, 8)
+    rune_theme_opencode::scale(CHIP_SCALES[hash as usize % CHIP_SCALES.len()], k.dark, 8)
 }
 
 fn chip_letter(name: &str) -> String {
     name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_ascii_uppercase().to_string()).unwrap_or_else(|| "?".into())
 }
 
-fn letter_chip(name: &str, key: &str, strong: bool) -> El {
-    let fill = family_chip_color(key);
+fn letter_chip(k: &Kit, fonts: &UiFonts, chip: f32, name: &str, key: &str, strong: bool) -> El {
+    let fill = family_chip_color(k, key);
     row()
-        .w(CHIP)
-        .h(CHIP)
+        .w(chip)
+        .h(chip)
         .radius(4.0)
         .center()
         .fill(if strong { fill } else { fill.alpha(0.72) })
-        .child(text(chip_letter(name)).font(FONT_CHIP).color(rune_theme_opencode::kit(true).c.text_inverse))
+        .child(text(chip_letter(name)).font(fonts.chip).color(k.c.text_inverse))
 }
 
 fn heat_cpu_gpu(k: &Kit, value: f32) -> Color {
     if value >= 50.0 {
-        rune_theme_opencode::scale("coral", true, 8)
+        rune_theme_opencode::scale("coral", k.dark, 8)
     } else if value >= 25.0 {
-        rune_theme_opencode::scale("ember", true, 8)
+        rune_theme_opencode::scale("ember", k.dark, 8)
     } else if value < 1.0 {
         k.c.text_muted
     } else {
@@ -148,9 +139,9 @@ fn heat_ram(k: &Kit, bytes: u64) -> Color {
     const WARM: u64 = 512 * 1024 * 1024;
     const HOT: u64 = 2 * 1024 * 1024 * 1024;
     if bytes >= HOT {
-        rune_theme_opencode::scale("coral", true, 8)
+        rune_theme_opencode::scale("coral", k.dark, 8)
     } else if bytes >= WARM {
-        rune_theme_opencode::scale("ember", true, 8)
+        rune_theme_opencode::scale("ember", k.dark, 8)
     } else if bytes == 0 {
         k.c.text_muted
     } else {
@@ -162,10 +153,11 @@ fn metric_cell(width: f32, value: String, color: Color, mono: TextStyle) -> El {
     row().w(width).h_full().px(8.0).center_y().child(text(value).font(mono).color(color))
 }
 
-fn name_cell(k: &Kit, s: &State, pid: u32, name: &str, family: &str, depth: u16, has_children: bool) -> El {
+#[allow(clippy::too_many_arguments)]
+fn name_cell(k: &Kit, fonts: &UiFonts, chip: f32, s: &State, pid: u32, name: &str, family: &str, depth: u16, has_children: bool) -> El {
     let selected = s.selected_pid == Some(pid);
-    let name_font = if selected { FONT_UI_SEMI } else { FONT_UI };
-    let chip = letter_chip(name, family, false);
+    let name_font = if selected { fonts.ui_semi } else { fonts.ui };
+    let chip_el = letter_chip(k, fonts, chip, name, family, false);
     if s.process_view != ProcessView::Tree {
         let indent = if s.process_view == ProcessView::Grouped { 12.0 } else { 0.0 };
         return row()
@@ -175,7 +167,7 @@ fn name_cell(k: &Kit, s: &State, pid: u32, name: &str, family: &str, depth: u16,
             .gap(6.0)
             .center_y()
             .child(el().w(indent))
-            .child(chip)
+            .child(chip_el)
             .child(text(name).font(name_font).color(k.c.text_base).truncate());
     }
     let indent = (depth.min(6) as f32) * 10.0;
@@ -190,7 +182,7 @@ fn name_cell(k: &Kit, s: &State, pid: u32, name: &str, family: &str, depth: u16,
             .center_y()
             .on_press(move |st: &mut State| st.toggle_collapsed(pid))
             .help(if expanded { "Collapse child processes" } else { "Expand child processes" })
-            .child(text(if expanded { "▾" } else { "▸" }).font(FONT_LABEL).color(k.c.text_muted))
+            .child(text(if expanded { "▾" } else { "▸" }).font(fonts.label).color(k.c.text_muted))
     };
     row()
         .w(COL_NAME)
@@ -200,13 +192,16 @@ fn name_cell(k: &Kit, s: &State, pid: u32, name: &str, family: &str, depth: u16,
         .center_y()
         .child(el().w(indent))
         .child(marker)
-        .child(chip)
+        .child(chip_el)
         .child(text(name).font(name_font).color(k.c.text_base).truncate())
 }
 
 #[allow(clippy::too_many_arguments)]
 fn process_row(
     k: &Kit,
+    fonts: &UiFonts,
+    row_h: f32,
+    chip: f32,
     s: &State,
     pid: u32,
     name: &str,
@@ -235,7 +230,7 @@ fn process_row(
         .child(
             row()
                 .w_full()
-                .h(ROW_H)
+                .h(row_h)
                 .fill(bg)
                 .on_press(move |st: &mut State| {
                     st.selected_pid = Some(pid);
@@ -245,13 +240,13 @@ fn process_row(
                     st.open_process_menu(pid, point);
                 })
                 .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
-                .child(name_cell(k, s, pid, name, family, depth, has_children))
-                .child(metric_cell(COL_PID, format!("{pid}"), k.c.text_muted, FONT_MONO))
-                .child(metric_cell(COL_CPU, format_pct(cpu), heat_cpu_gpu(k, cpu), FONT_MONO))
-                .child(metric_cell(COL_RAM, format_bytes(ram), heat_ram(k, ram), FONT_MONO))
-                .child(metric_cell(COL_GPU, format_pct(gpu), heat_cpu_gpu(k, gpu), FONT_MONO))
-                .child(metric_cell(COL_NET, format_rate(net), k.c.text_muted, FONT_MONO_SM))
-                .child(metric_cell(COL_DISK, format_rate(disk), k.c.text_muted, FONT_MONO_SM))
+                .child(name_cell(k, fonts, chip, s, pid, name, family, depth, has_children))
+                .child(metric_cell(COL_PID, format!("{pid}"), k.c.text_muted, fonts.mono))
+                .child(metric_cell(COL_CPU, format_pct(cpu), heat_cpu_gpu(k, cpu), fonts.mono))
+                .child(metric_cell(COL_RAM, format_bytes(ram), heat_ram(k, ram), fonts.mono))
+                .child(metric_cell(COL_GPU, format_pct(gpu), heat_cpu_gpu(k, gpu), fonts.mono))
+                .child(metric_cell(COL_NET, format_rate(net), k.c.text_muted, fonts.mono_sm))
+                .child(metric_cell(COL_DISK, format_rate(disk), k.c.text_muted, fonts.mono_sm))
                 .child(
                     row()
                         .grow(1.0)
@@ -260,13 +255,13 @@ fn process_row(
                         .center_y()
                         .min_w(0.0)
                         .clip_rounded(0.0)
-                        .child(text(cmd).font(FONT_MONO_SM).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
+                        .child(text(cmd).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
                 ),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
 }
 
-fn family_header_row(k: &Kit, s: &State, key: &str) -> El {
+fn family_header_row(k: &Kit, fonts: &UiFonts, row_h: f32, chip: f32, s: &State, key: &str) -> El {
     let grouped =
         capped_visible_grouped(&s.sample.processes, &s.process_query.text, s.class_filter, s.sort, s.sort_dir, &s.collapsed_families).0;
     let Some(header) = grouped.headers().iter().find(|header| header.key == key).cloned() else {
@@ -283,7 +278,7 @@ fn family_header_row(k: &Kit, s: &State, key: &str) -> El {
         .child(
             row()
                 .w_full()
-                .h(ROW_H)
+                .h(row_h)
                 .fill(k.c.layer_01)
                 .child(el().w(3.0).h_full().fill(k.c.bg_deep.alpha(0.0)))
                 .child(
@@ -301,17 +296,17 @@ fn family_header_row(k: &Kit, s: &State, key: &str) -> El {
                                 .center_y()
                                 .on_press(move |st: &mut State| st.toggle_collapsed_family(toggle_key.clone()))
                                 .help(if expanded { "Collapse family" } else { "Expand family" })
-                                .child(text(if expanded { "▾" } else { "▸" }).font(FONT_LABEL).color(k.c.text_muted)),
+                                .child(text(if expanded { "▾" } else { "▸" }).font(fonts.label).color(k.c.text_muted)),
                         )
-                        .child(letter_chip(&header.name, &header.key, true))
-                        .child(text(format!("{} ×{}", header.name, header.count)).font(FONT_UI_SEMI).color(k.c.text_base).truncate()),
+                        .child(letter_chip(k, fonts, chip, &header.name, &header.key, true))
+                        .child(text(format!("{} ×{}", header.name, header.count)).font(fonts.ui_semi).color(k.c.text_base).truncate()),
                 )
-                .child(metric_cell(COL_PID, String::new(), k.c.text_muted, FONT_MONO))
-                .child(metric_cell(COL_CPU, format_pct(header.cpu), heat_cpu_gpu(k, header.cpu), FONT_MONO))
-                .child(metric_cell(COL_RAM, format_bytes(header.ram_bytes), heat_ram(k, header.ram_bytes), FONT_MONO))
-                .child(metric_cell(COL_GPU, format_pct(header.gpu), heat_cpu_gpu(k, header.gpu), FONT_MONO))
-                .child(metric_cell(COL_NET, format_rate(header.network_bps), k.c.text_muted, FONT_MONO_SM))
-                .child(metric_cell(COL_DISK, format_rate(header.disk_bps), k.c.text_muted, FONT_MONO_SM))
+                .child(metric_cell(COL_PID, String::new(), k.c.text_muted, fonts.mono))
+                .child(metric_cell(COL_CPU, format_pct(header.cpu), heat_cpu_gpu(k, header.cpu), fonts.mono))
+                .child(metric_cell(COL_RAM, format_bytes(header.ram_bytes), heat_ram(k, header.ram_bytes), fonts.mono))
+                .child(metric_cell(COL_GPU, format_pct(header.gpu), heat_cpu_gpu(k, header.gpu), fonts.mono))
+                .child(metric_cell(COL_NET, format_rate(header.network_bps), k.c.text_muted, fonts.mono_sm))
+                .child(metric_cell(COL_DISK, format_rate(header.disk_bps), k.c.text_muted, fonts.mono_sm))
                 .child(row().grow(1.0).h_full()),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
@@ -371,6 +366,10 @@ fn paint_counts(s: &State) -> (usize, usize, usize) {
 }
 
 pub fn process_table(s: &State, k: &Kit) -> El {
+    let fonts = UiFonts::for_state(s);
+    let row_h = row_h(s.font_size);
+    let row_stride = row_stride(s.font_size);
+    let chip = chip(s.font_size);
     let keys = table_keys(s);
     let (paint_len, shown, total) = paint_counts(s);
     let order: Rc<Vec<TableKey>> = Rc::new(keys);
@@ -392,7 +391,7 @@ pub fn process_table(s: &State, k: &Kit) -> El {
 
     let body = if s.sample.processes.is_empty() {
         col().key("table-body").w_full().child(
-            row().key("table-empty").w_full().h(48.0).px(12.0).center_y().child(text("No processes").font(FONT_UI).color(k.c.text_muted)),
+            row().key("table-empty").w_full().h(48.0).px(12.0).center_y().child(text("No processes").font(fonts.ui).color(k.c.text_muted)),
         )
     } else {
         // El::virtual_rows (same backend as rune-kit sortable::virtual_rows) mounts only the
@@ -405,14 +404,14 @@ pub fn process_table(s: &State, k: &Kit) -> El {
             .virtual_selected_row(selected_key.as_deref())
             .virtual_rows(
                 paint_len,
-                ROW_STRIDE,
+                row_stride,
                 move |_s: &State, i| match order_keys.get(i) {
                     Some(TableKey::Family(key)) => Cow::Owned(format!("family-{key}")),
                     Some(TableKey::Process(pid)) => Cow::Owned(format!("row-{pid}")),
                     None => Cow::Borrowed("row-missing"),
                 },
                 move |s: &State, i| match order_build.get(i) {
-                    Some(TableKey::Family(key)) => family_header_row(&kit, s, key),
+                    Some(TableKey::Family(key)) => family_header_row(&kit, &fonts, row_h, chip, s, key),
                     Some(TableKey::Process(pid)) => {
                         let Some(p) = s.sample.process(*pid) else {
                             return el();
@@ -420,6 +419,9 @@ pub fn process_table(s: &State, k: &Kit) -> El {
                         let (depth, has_children) = tree_build.get(i).copied().unwrap_or((0, false));
                         process_row(
                             &kit,
+                            &fonts,
+                            row_h,
+                            chip,
                             s,
                             p.pid,
                             &p.name,
@@ -459,7 +461,7 @@ pub fn process_table(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
-        .child(header_row(s, k))
+        .child(header_row(s, k, &fonts, row_h))
         .child(
             col()
                 .key("table-scroll")
@@ -485,11 +487,11 @@ pub fn process_table(s: &State, k: &Kit) -> El {
             row()
                 .key("table-cap-footer")
                 .w_full()
-                .h(28.0)
+                .h(control_h(s.font_size, 28.0))
                 .px(12.0)
                 .center_y()
                 .fill(k.c.layer_01)
-                .child(text(footer).font(FONT_LABEL).color(k.c.text_muted)),
+                .child(text(footer).font(fonts.label).color(k.c.text_muted)),
         );
     }
 
