@@ -26,6 +26,8 @@ The tray icon is off by default. When it is on, closing the window hides it. The
 
 The taskbar monitor is on by default. The taskbar button shows Busy after three samples at or above 80% host CPU, and a badge counts processes at or above 25% CPU. Pause clears both.
 
+The desktop window remembers its position, size, and maximized state in the settings file. Launching the same executable again brings the existing window forward instead of opening a second process. An installed build and a development build can still run at the same time.
+
 ## Session history
 
 Session history is off by default. When on, each live sample appends host CPU, memory, disk, and network plus the top few process names to a capped ring. Command lines, user names, and remote addresses are never written.
@@ -46,6 +48,6 @@ Click a shortcut row, press the new chord, and Escape cancels. A chord already u
 
 The Telemetry card shows the backend, interval, pause, appearance, provenance, and settings path. If live sampling cannot open, the session stays on sample data and the toolbar shows a **Sample data** badge.
 
-On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, tray off, taskbar monitor on, session history off, Dark / Ember / Default / IBM Plex Mono, 200px sidebar and 280px detail panels, the default Processes columns, default shortcuts, Processes, CPU descending, an empty filter, List view, and the inspector open. Older files without `process_columns` keep Process, PID, CPU, RAM, GPU, Network, Disk, and Command. The last section, Processes sort, filter, view, and inspector open state also persist; older files keep those defaults. A stale Windows-only section falls back to Settings off Windows.
+On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, tray off, taskbar monitor on, session history off, Dark / Ember / Default / IBM Plex Mono, 200px sidebar and 280px detail panels, the default Processes columns, default shortcuts, Processes, CPU descending, an empty filter, List view, and the inspector open. Older files without `process_columns` keep Process, PID, CPU, RAM, GPU, Network, Disk, and Command. The last section, Processes sort, filter, view, and inspector open state also persist; older files keep those defaults. Window position, size, and maximized state persist too; older files keep the default 1280×800 window. A stale Windows-only section falls back to Settings off Windows.
 
 Drag the hairline between the sidebar and the content, or between a table and its detail panel, to resize that panel. Double-click the handle to restore the default width.

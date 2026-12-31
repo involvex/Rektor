@@ -4,7 +4,9 @@
 //! `WindowHandle`. Desktop `App::on_window` attaches the shell after the native
 //! window exists.
 
-use rune::{AppHandle, CloseResponse, ShortcutError, Taskbar, TaskbarProgress, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx};
+use rune::{
+    AppHandle, CloseResponse, ShortcutError, Taskbar, TaskbarProgress, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx, WindowPlacement,
+};
 use telemetry::{HISTORY_LEN, HostSample};
 
 use crate::{State, TITLE};
@@ -75,6 +77,26 @@ pub fn on_close_request(s: &mut State, _tx: &mut Tx) -> CloseResponse {
 /// Global shortcut handler. Must stay a `fn` pointer for `App::global_shortcut_named`.
 pub fn on_global_show_hide(s: &mut State, _tx: &mut Tx) {
     s.toggle_window_visibility();
+}
+
+/// A later launch of the same executable: show this process's window and keep going.
+pub fn on_reopen(s: &mut State, _has_visible_windows: bool, _tx: &mut Tx) -> bool {
+    s.show_window();
+    s.apply_taskbar();
+    true
+}
+
+/// Persist a usable window placement. Returning `false` keeps dragging from redrawing the view.
+pub fn on_window_placement(s: &mut State, placement: WindowPlacement, _tx: &mut Tx) -> bool {
+    if !crate::settings_file::placement_is_usable(&placement) {
+        return false;
+    }
+    if s.window_placement == Some(placement) {
+        return false;
+    }
+    s.window_placement = Some(placement);
+    s.persist_settings();
+    false
 }
 
 /// Record startup registration failures that `App::global_shortcut_named` only prints to stderr.
