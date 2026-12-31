@@ -34,7 +34,11 @@ fn main() {
     // on_key_capture hears chords before focused fields (Ctrl/Cmd+K, Escape clear, …).
     // Ctrl+Alt+R is registered as a system-wide shortcut; failures stay in Settings because
     // the Windows binary has no console.
+    // Hide the native Windows caption. With "show accent color on title bars" enabled,
+    // DWM otherwise paints that caption in the system accent (this host's is #00FF41)
+    // on top of the view's own title strip. The view already draws WindowTitlebar.
     let mut app = rune::App::new(rektor::desktop_spec())
+        .titlebar(rune::Titlebar::new(28.0))
         .on_key_capture(rektor::on_key_capture)
         .on_close_request(rektor::on_close_request)
         .global_shortcut_named(rektor::SHOW_HIDE_ACCELERATOR, rektor::SHOW_HIDE_ID, "Show or hide Rektor", rektor::on_global_show_hide)

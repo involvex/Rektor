@@ -3,7 +3,7 @@
 use rune::{El, ScrollSpec, Spring, col, row, text};
 #[cfg(windows)]
 use rune_kit::TextInput;
-use rune_kit::{Button, ButtonVariant, Keybind, Kit};
+use rune_kit::{Button, ButtonVariant, Keybind, Kit, ScrollBar, ScrollBarStyle};
 #[cfg(windows)]
 use telemetry::FileLockLookup;
 
@@ -98,6 +98,14 @@ fn accent_chip(k: &Kit, fonts: &UiFonts, chip_h: f32, accent: AccentPreset, sele
         .help(format!("Use the {} accent", accent.label()))
         .child(row().w(12.0).h(12.0).radius(6.0).fill(swatch))
         .child(text(accent.label()).font(fonts.label).color(if selected { k.c.text_base } else { k.c.text_muted }))
+}
+
+fn note(k: &Kit, fonts: &UiFonts, copy: &str) -> El {
+    text(copy).font(fonts.ui).color(k.c.text_muted).w_full().min_w(0.0).max_lines(0)
+}
+
+fn toggle_row(label: El, control: El) -> El {
+    row().w_full().min_w(0.0).gap(12.0).center_y().child(label.grow(1.0).min_w(0.0)).child(control)
 }
 
 fn settings_path_row(k: &Kit, fonts: &UiFonts, path: &str) -> El {
@@ -246,13 +254,13 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let appearance_body = col()
         .w_full()
         .gap(10.0)
-        .child(text("Dark, Light, or follow the system appearance.").font(fonts.ui).color(k.c.text_muted))
+        .child(note(k, &fonts, "Dark, Light, or follow the system appearance."))
         .child(appearance)
-        .child(text("Accent colors buttons, selection, and focus rings. Chart colors stay semantic.").font(fonts.ui).color(k.c.text_muted))
+        .child(note(k, &fonts, "Accent colors buttons, selection, and focus rings. Chart colors stay semantic."))
         .child(accents)
-        .child(text("Compact, Default, or Large scales app text and kit controls.").font(fonts.ui).color(k.c.text_muted))
+        .child(note(k, &fonts, "Compact, Default, or Large scales app text and kit controls."))
         .child(font_size)
-        .child(text("Mono text uses bundled IBM Plex Mono or the system monospace font.").font(fonts.ui).color(k.c.text_muted))
+        .child(note(k, &fonts, "Mono text uses bundled IBM Plex Mono or the system monospace font."))
         .child(mono);
 
     let interval = row()
@@ -275,9 +283,9 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let sampling_body = col()
         .w_full()
         .gap(10.0)
-        .child(text("How often Rektor polls the telemetry source.").font(fonts.ui).color(k.c.text_muted))
+        .child(note(k, &fonts, "How often Rektor polls the telemetry source."))
         .child(interval)
-        .child(pause);
+        .child(toggle_row(note(k, &fonts, if s.paused { "Telemetry is paused." } else { "Telemetry is live." }), pause));
 
     let always_on_top = Button::new(if s.always_on_top { "Disable Always on Top" } else { "Enable Always on Top" })
         .on_press(|s: &mut State| s.toggle_always_on_top())
@@ -310,20 +318,23 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let mut window_body = col()
         .w_full()
         .gap(10.0)
-        .child(text("Keep this window above other windows.").font(fonts.ui).color(k.c.text_muted))
-        .child(always_on_top)
-        .child(
-            text("Tray icon is off by default. When on, closing the window hides it. Ctrl+Alt+R shows or hides Rektor from any app.")
-                .font(fonts.ui)
-                .color(k.c.text_muted),
-        )
-        .child(tray_icon)
-        .child(
-            text("Taskbar monitor is on by default. The taskbar button shows Busy after three samples at or above 80% host CPU, and a badge counts processes at or above 25% CPU. Pause clears both.")
-                .font(fonts.ui)
-                .color(k.c.text_muted),
-        )
-        .child(taskbar_monitor)
+        .child(toggle_row(note(k, &fonts, "Keep this window above other windows."), always_on_top))
+        .child(toggle_row(
+            note(
+                k,
+                &fonts,
+                "Tray icon is off by default. When on, closing the window hides it. Ctrl+Alt+R shows or hides Rektor from any app.",
+            ),
+            tray_icon,
+        ))
+        .child(toggle_row(
+            note(
+                k,
+                &fonts,
+                "Taskbar monitor is on by default. The taskbar button shows Busy after three samples at or above 80% host CPU, and a badge counts processes at or above 25% CPU. Pause clears both.",
+            ),
+            taskbar_monitor,
+        ))
         .child(info_row(k, &fonts, "Show / hide", crate::SHOW_HIDE_LABEL.into()).key("settings-show-hide-chord"));
     if let Some(err) = &s.tray_error {
         window_body = window_body.child(text(err.clone()).font(fonts.ui).color(k.c.danger.fg).key("settings-tray-error"));
@@ -340,15 +351,14 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .checked(s.session_history)
         .help(if s.session_history { "Stop recording session history" } else { "Record a short host history" });
 
-    let mut history_body = col()
-        .w_full()
-        .gap(10.0)
-        .child(
-            text("Off by default. When on, Rektor keeps a short ring of host CPU, memory, disk, and network plus the top process names. Command lines, user names, and remote addresses are never written.")
-                .font(fonts.ui)
-                .color(k.c.text_muted),
-        )
-        .child(history_toggle);
+    let mut history_body = col().w_full().gap(10.0).child(toggle_row(
+        note(
+            k,
+            &fonts,
+            "Off by default. When on, Rektor keeps a short ring of host CPU, memory, disk, and network plus the top process names. Command lines, user names, and remote addresses are never written.",
+        ),
+        history_toggle,
+    ));
     if s.session_history {
         let summary = match s.session_log.last() {
             Some(record) => format!("{} samples · last CPU {:.1}% · {}", s.session_log.len(), record.cpu, record.top_names.join(", ")),
@@ -384,29 +394,32 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
     if let Some(path) = &s.settings_path {
         backend_body = backend_body.child(settings_path_row(k, &fonts, &path.display().to_string()));
     }
-    let backend_body = backend_body.child(
-        text("Measured · Estats / PDH / WDI / sysinfo I/O · Estimated · share or PDH warm-up · Unavailable · no counter")
-            .font(fonts.ui)
-            .color(k.c.text_muted),
-    );
+    let backend_body = backend_body.child(note(
+        k,
+        &fonts,
+        "Measured · Estats / PDH / WDI / sysinfo I/O · Estimated · share or PDH warm-up · Unavailable · no counter",
+    ));
 
     let impact_body = col()
         .w_full()
         .gap(6.0)
-        .child(text("High — more than 1s CPU or more than 3 MB disk at startup").font(fonts.ui).color(k.c.text_muted))
-        .child(text("Medium — 300 ms–1 s CPU or 300 KB–3 MB disk").font(fonts.ui).color(k.c.text_muted))
-        .child(text("Low — under 300 ms CPU and under 300 KB disk").font(fonts.ui).color(k.c.text_muted))
+        .child(note(k, &fonts, "High — more than 1s CPU or more than 3 MB disk at startup"))
+        .child(note(k, &fonts, "Medium — 300 ms–1 s CPU or 300 KB–3 MB disk"))
+        .child(note(k, &fonts, "Low — under 300 ms CPU and under 300 KB disk"))
         .child(
-            text("Not measured (—) / Unavailable when StartupInfo is unread or the entry has not run yet.")
+            text("When WDI StartupInfo is denied or missing, Startup Apps shows one unavailable banner and Impact, Provenance, and High impact as —. A readable file that does not match an entry still shows Unavailable on that row.")
                 .font(fonts.ui)
-                .color(k.c.text_muted),
+                .color(k.c.text_muted)
+                .w_full()
+                .min_w(0.0)
+                .max_lines(0),
         );
 
-    let mut shortcuts_body = col().w_full().gap(8.0).child(
-        text("Click a row, then press the new shortcut. Escape cancels. Escape itself stays reserved for clearing the filter and closing dialogs.")
-            .font(fonts.ui)
-            .color(k.c.text_muted),
-    );
+    let mut shortcuts_body = col().w_full().gap(8.0).child(note(
+        k,
+        &fonts,
+        "Click a row, then press the new shortcut. Escape cancels. Escape itself stays reserved for clearing the filter and closing dialogs.",
+    ));
     for (index, action) in visible_actions(cfg!(windows)).into_iter().enumerate() {
         shortcuts_body = shortcuts_body.child(shortcut_row(s, k, &fonts, shortcut_h, action, index));
     }
@@ -437,11 +450,11 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
     let reset_body = col()
         .w_full()
         .gap(10.0)
-        .child(
-            text("Restore the 1.0s interval, resume sampling, clear always on top, turn the tray off, turn the taskbar monitor on, turn session history off, restore Dark / Ember / Default / IBM Plex Mono, and put shortcuts back.")
-                .font(fonts.ui)
-                .color(k.c.text_muted),
-        )
+        .child(note(
+            k,
+            &fonts,
+            "Restore the 1.0s interval, resume sampling, clear always on top, turn the tray off, turn the taskbar monitor on, turn session history off, restore Dark / Ember / Default / IBM Plex Mono, and put shortcuts back.",
+        ))
         .child(reset);
 
     let cards = col()
@@ -467,18 +480,17 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .child(settings_card(k, &fonts, "settings-backend", "Telemetry", backend_body))
         .child(settings_card(k, &fonts, "settings-impact", "Startup impact bands", impact_body));
 
-    // The cards are taller than the pane. Scroll the stack; keep the title fixed.
-    col()
-        .key("content")
-        .grow(1.0)
-        .h_full()
-        .min_h(0.0)
-        .padding(12.0)
-        .gap(12.0)
-        .min_w(0.0)
-        .fill(k.c.layer_01)
-        .child(text("Settings").font(fonts.ui_semi).color(k.c.text_base))
-        .child(col().key("settings-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(cards))
+    // The cards are taller than the pane. The toolbar already titles the section.
+    col().key("content").grow(1.0).h_full().min_h(0.0).padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01).child(
+        col()
+            .key("settings-scroll")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(cards)
+            .scroll_bar_styled(ScrollBarStyle::from_kit(k).always_visible()),
+    )
 }
 
 #[cfg(windows)]
@@ -492,11 +504,7 @@ fn file_lock_card(s: &State, k: &Kit, fonts: &UiFonts) -> El {
     let mut body = col()
         .w_full()
         .gap(10.0)
-        .child(
-            text("Type a path or drop a file. Restart Manager lists the locking processes. This lookup is read-only.")
-                .font(fonts.ui)
-                .color(k.c.text_muted),
-        )
+        .child(note(k, fonts, "Type a path or drop a file. Restart Manager lists the locking processes. This lookup is read-only."))
         .child(
             TextInput::new(&s.file_lock_query)
                 .placeholder(r"C:\path\to\file.txt")

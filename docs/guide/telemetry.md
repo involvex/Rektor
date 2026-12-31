@@ -14,7 +14,7 @@ Rektor labels how a number was obtained so estimated rates stay distinct from me
 - **Per-process network.** Measured from TCP statistics, otherwise a connection-weighted host share.
 - **Per-process GPU.** Windows PDH utilization. Estimated during PDH warm-up.
 - **Per-process disk.** Process I/O counters. On Windows those counters include non-disk I/O.
-- **Startup impact.** Measured from WDI `StartupInfo` XML when that folder is readable; otherwise `—` / Not measured.
+- **Startup impact.** Measured from WDI `StartupInfo` XML when that folder is readable. When Windows denies the folder or no measurements exist, Startup Apps shows one unavailable banner and the Impact and Provenance cells read `—`. A readable file that does not match an entry still shows Unavailable on that row.
 
 ## Honest empty values
 

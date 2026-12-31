@@ -38,8 +38,9 @@ pub use sockets::{
     collect_sockets, filter_sockets, seed_sockets, visible_sockets,
 };
 pub use startup::{
-    StartupApp, StartupFilter, StartupImpact, StartupMeasure, StartupSortColumn, apply_startup_impact, classify_startup_impact,
-    collect_startup_apps, filter_startup, parse_startup_info_xml, seed_startup_apps, visible_startup,
+    StartupApp, StartupFilter, StartupImpact, StartupImpactAvailability, StartupMeasure, StartupSortColumn, apply_startup_impact,
+    classify_startup_impact, classify_startup_impact_availability, collect_startup_apps, filter_startup, newest_startup_info_name,
+    parse_startup_info_xml, seed_startup_apps, visible_startup,
 };
 pub use sysinfo_source::{SysinfoInitError, SysinfoSource};
 pub use task_manager::{
@@ -292,6 +293,8 @@ pub struct HostSample {
     pub sockets_stale: bool,
     /// Last startup list was kept because the collector returned nothing.
     pub startup_stale: bool,
+    /// Whether WDI StartupInfo measurements were readable for this sample.
+    pub startup_impact: crate::StartupImpactAvailability,
     /// Last service list was kept because the collector returned nothing.
     pub services_stale: bool,
     /// Provenance of per-process `ProcessRow::network_bps` for this sample.
@@ -843,6 +846,7 @@ impl MockSource {
             sockets_stale: false,
             startup_stale: false,
             services_stale: false,
+            startup_impact: crate::StartupImpactAvailability::Available,
             process_network_provenance: Provenance::Measured,
             process_gpu_provenance: Provenance::Measured,
             process_disk_provenance: Provenance::Measured,

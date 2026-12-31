@@ -11,6 +11,6 @@ Select a row to see details and enable or disable it. Right-click a row (Ctrl-cl
 - HKCU Run and the user Startup folder can be toggled. Disabled entries stay listed.
 - HKLM and the common Startup folder stay read-only and toast **Needs elevation**.
 
-Enabled state is the StartupApproved flag. A missing flag means on. Impact uses Microsoft bands from WDI `StartupInfo` XML when that folder is readable; otherwise the cell shows `—` and provenance **Not measured**.
+Enabled state is the StartupApproved flag. A missing flag means on. Impact uses Microsoft bands from WDI `StartupInfo` XML when that folder is readable. Windows often denies that folder for a standard user. Rektor then shows one unavailable banner, and the Impact, Provenance, and High impact values read `—`. A readable file that does not match an entry still shows provenance **Unavailable** on that row.
 
 A later empty collect keeps the last non-empty list and shows a **Stale** badge.
