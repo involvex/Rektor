@@ -78,8 +78,8 @@ fn consumer_row(k: &Kit, fonts: &UiFonts, row_h: f32, name: &str, pid: u32, gpu:
         .fill(bg)
         .on_press(move |s: &mut State| {
             s.selected_pid = Some(pid);
-            s.section = 0;
-            s.inspector_open = true;
+            s.set_section(0);
+            s.set_inspector_open(true);
         })
         .child(row().w(160.0).child(text(name.to_string()).font(fonts.ui).color(k.c.text_base).truncate()))
         .child(row().w(72.0).child(text(format!("{pid}")).font(fonts.mono).color(k.c.text_muted)))

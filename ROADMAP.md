@@ -2,7 +2,7 @@
 
 ## Now (v0.1.7)
 
-- [ ] Cut v0.1.7 — session history, file-lock lookup, Groups and letter-jump, appearance settings, row context menus, resizable panels, Processes columns, and CSV copy; tag `v0.1.7` and both Windows assets. The `v0.1.7` tag is not created in this change
+- [ ] Cut v0.1.7 — session history, file-lock lookup, Groups and letter-jump, appearance settings, row context menus, resizable panels, Processes columns, CSV copy, tray/taskbar, keyboard row menus, and persisted UI state; tag `v0.1.7` and both Windows assets. The `v0.1.7` tag is not created in this change
 
 ## Next
 
@@ -12,14 +12,11 @@ No further items are queued beyond Now.
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
-- Open a row context menu from the keyboard (Menu key / Shift+F10) on Processes, Network, Startup Apps, and Services. Rows are not focusable today, and the kit menu anchors to a pointer press
-
 - Post SHARE.md for v0.1.7 once the GitHub Release assets are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
 - Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - Efficiency mode (EcoQoS / `PROCESS_POWER_THROTTLING_STATE`) for the selected process, after priority works
 - Per-process CPU / RAM history sparkline in the inspector (needs a small per-pid ring alongside the existing host histories)
-- Persist last-used section, Processes sort/filter, and inspector open/closed in `settings_file.rs` using optional keys so older files still load
 - Narrow-window layout pass below ~1000px, re-checking the inspector and performance detail panels with headless `Runtime` frames
 - Share configurable Processes columns: free announcement draft in SHARE.md
 - Remap the global Ctrl+Alt+R show/hide chord from Settings (today the chord is fixed; in-app shortcuts stay remappable)
@@ -39,6 +36,8 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Keyboard row menus — Menu / Shift+F10 open the selected Processes, Network, Startup Apps, or Services row menu. Rows stay unfocusable; the keyboard path stores a synthetic pointer anchor. Typing in search does not open a menu
+- [x] Persist last-used section, Processes sort/filter/view, and inspector open/closed as optional `settings.txt` keys. Older files keep Processes, CPU descending, an empty filter, List view, and the inspector open. A stale Windows-only section falls back to Settings
 - [x] Tray icon, taskbar monitor, and a global show/hide hotkey. Tray is opt-in; close hides while the icon is live; Ctrl+Alt+R toggles visibility; taskbar Busy at 80% host CPU with a badge for processes at or above 25% CPU
 - [x] Prepare v0.1.7: workspace version bump, changelog, README, SHARE.md, and installer default version. The `v0.1.7` tag is not created in this change
 - [x] Export processes as CSV alongside TSV (pure formatter + a second toolbar button)

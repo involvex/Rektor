@@ -30,7 +30,7 @@ fn nav_item(s: &State, k: &Kit, fonts: &UiFonts, section: &crate::NavSection, se
         .radius(RADIUS)
         .fill(bg)
         .motion(NAV_SPRING)
-        .on_press(move |s: &mut State| s.section = id)
+        .on_press(move |s: &mut State| s.set_section(id))
         .role("tab")
         .checked(selected)
         .label(section.label)

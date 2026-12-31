@@ -12,7 +12,7 @@ Live process CPU is machine-wide `0–100%`. Per-process GPU, network, and disk 
 
 Letter keys cycle the selection to the next visible name that starts with that letter. A remapped shortcut on the same letter still wins. Typing in the filter or a dialog does not jump.
 
-Right-click a process row (Ctrl-click on macOS) to open a context menu. The row is selected; the inspector stays as it was until **View details**. Family headers in Groups view have no menu. **End Task** and **End tree** open the same confirm dialog as the toolbar. **Set priority** offers Idle, Below normal, Normal, Above normal, and High. **Open file location** and **Copy executable path** stay disabled when the process has no executable path. Escape closes the menu and leaves the filter in place.
+Right-click a process row (Ctrl-click on macOS) to open a context menu. Menu or Shift+F10 opens the same menu for the selected row. The row is selected; the inspector stays as it was until **View details**. Family headers in Groups view have no menu. **End Task** and **End tree** open the same confirm dialog as the toolbar. **Set priority** offers Idle, Below normal, Normal, Above normal, and High. **Open file location** and **Copy executable path** stay disabled when the process has no executable path. Escape closes the menu and leaves the filter in place.
 
 ## Tree view
 

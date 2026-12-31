@@ -46,6 +46,6 @@ Click a shortcut row, press the new chord, and Escape cancels. A chord already u
 
 The Telemetry card shows the backend, interval, pause, appearance, provenance, and settings path. If live sampling cannot open, the session stays on sample data and the toolbar shows a **Sample data** badge.
 
-On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, tray off, taskbar monitor on, session history off, Dark / Ember / Default / IBM Plex Mono, 200px sidebar and 280px detail panels, the default Processes columns, and default shortcuts. Older files without `process_columns` keep Process, PID, CPU, RAM, GPU, Network, Disk, and Command.
+On Windows, settings persist to `%APPDATA%\Rektor\settings.txt`. A missing or malformed file keeps 1.0s, not paused, not always on top, tray off, taskbar monitor on, session history off, Dark / Ember / Default / IBM Plex Mono, 200px sidebar and 280px detail panels, the default Processes columns, default shortcuts, Processes, CPU descending, an empty filter, List view, and the inspector open. Older files without `process_columns` keep Process, PID, CPU, RAM, GPU, Network, Disk, and Command. The last section, Processes sort, filter, view, and inspector open state also persist; older files keep those defaults. A stale Windows-only section falls back to Settings off Windows.
 
 Drag the hairline between the sidebar and the content, or between a table and its detail panel, to resize that panel. Double-click the handle to restore the default width.

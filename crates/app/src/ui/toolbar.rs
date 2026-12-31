@@ -226,7 +226,7 @@ pub fn processes_toolbar(s: &State, k: &Kit) -> El {
 
     let inspector_toggle = Button::new(if s.inspector_open { "Hide" } else { "Inspector" })
         .variant(ButtonVariant::Ghost)
-        .on_press(|s: &mut State| s.inspector_open = !s.inspector_open)
+        .on_press(|s: &mut State| s.toggle_inspector())
         .build(k)
         .key("toggle-inspector")
         .help(if s.inspector_open { "Hide the process inspector" } else { "Show the process inspector" })

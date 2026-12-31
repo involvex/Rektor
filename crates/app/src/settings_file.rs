@@ -1,19 +1,21 @@
-//! Desktop user settings: sample interval, pause, always-on-top, tray icon, taskbar monitor, session history, appearance, panel widths, Processes columns, and hotkeys.
+//! Desktop user settings: sample interval, pause, always-on-top, tray icon, taskbar monitor, session history, appearance, panel widths, Processes columns, hotkeys, and last-used UI state.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
 //! keeps the defaults (`1.0` seconds, not paused, not always on top, tray off,
 //! taskbar monitor on, session history off, Dark / Ember / Default / bundled
 //! mono, 200px sidebar / 280px detail panels, the default Processes column
-//! order, default hotkeys) and is not created until a setting changes.
+//! order, default hotkeys, Processes section, CPU descending, empty filter,
+//! List view, inspector open) and is not created until a setting changes.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use telemetry::{SortColumn, default_process_columns, normalize_process_columns};
+use telemetry::{ProcessView, SortColumn, SortDir, default_process_columns, normalize_process_columns};
 
 use crate::appearance::{AccentPreset, AppearanceMode, FontSize, MonoFont};
 use crate::keymap::{Chord, HotkeyAction, Keymap};
+use crate::{SECTION_COUNT, SECTION_PROCESSES};
 
 /// One resizable shell panel. File ids match `panel.<id>` keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +183,18 @@ pub struct UserSettings {
     /// Visible Processes columns in display order. Process is always first.
     pub process_columns: Vec<SortColumn>,
     pub keymap: Keymap,
+    /// Last sidebar section id. Default Processes.
+    pub last_section: usize,
+    /// Processes table sort column. Default CPU.
+    pub process_sort: SortColumn,
+    /// Processes table sort direction. Default descending.
+    pub process_sort_dir: SortDir,
+    /// Processes filter text. Default empty.
+    pub process_query: String,
+    /// Processes List / Tree / Groups. Default List.
+    pub process_view: ProcessView,
+    /// Whether the Processes inspector is open. Default true.
+    pub inspector_open: bool,
 }
 
 impl Default for UserSettings {
@@ -199,8 +213,78 @@ impl Default for UserSettings {
             panel_widths: PanelWidths::default(),
             process_columns: default_process_columns(),
             keymap: Keymap::default(),
+            last_section: SECTION_PROCESSES,
+            process_sort: SortColumn::Cpu,
+            process_sort_dir: SortDir::Desc,
+            process_query: String::new(),
+            process_view: ProcessView::List,
+            inspector_open: true,
         }
     }
+}
+
+/// Stable settings-file token for a sidebar section id.
+pub fn section_file_id(section: usize) -> &'static str {
+    match section {
+        0 => "processes",
+        1 => "performance",
+        2 => "gpu",
+        3 => "network",
+        4 => "startup",
+        5 => "services",
+        6 => "settings",
+        _ => "processes",
+    }
+}
+
+/// Parse a sidebar section token. Unknown tokens return `None`.
+pub fn section_from_file_id(id: &str) -> Option<usize> {
+    match id {
+        "processes" => Some(0),
+        "performance" => Some(1),
+        "gpu" => Some(2),
+        "network" => Some(3),
+        "startup" => Some(4),
+        "services" => Some(5),
+        "settings" => Some(6),
+        _ => None,
+    }
+}
+
+fn sort_dir_file_id(dir: SortDir) -> &'static str {
+    match dir {
+        SortDir::Asc => "asc",
+        SortDir::Desc => "desc",
+    }
+}
+
+fn sort_dir_from_file_id(id: &str) -> Option<SortDir> {
+    match id {
+        "asc" => Some(SortDir::Asc),
+        "desc" => Some(SortDir::Desc),
+        _ => None,
+    }
+}
+
+fn process_view_file_id(view: ProcessView) -> &'static str {
+    match view {
+        ProcessView::List => "list",
+        ProcessView::Tree => "tree",
+        ProcessView::Grouped => "grouped",
+    }
+}
+
+fn process_view_from_file_id(id: &str) -> Option<ProcessView> {
+    match id {
+        "list" => Some(ProcessView::List),
+        "tree" => Some(ProcessView::Tree),
+        "grouped" | "groups" => Some(ProcessView::Grouped),
+        _ => None,
+    }
+}
+
+fn sanitize_process_query(query: &str) -> String {
+    query.chars().filter(|ch| *ch != '\n' && *ch != '\r').collect()
 }
 
 /// `%APPDATA%\Rektor\settings.txt` on Windows, else the XDG config dir.
@@ -271,6 +355,25 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
         out.push_str(&chord.to_file());
         out.push('\n');
     }
+    let last_section = if settings.last_section < SECTION_COUNT { settings.last_section } else { SECTION_PROCESSES };
+    out.push_str("last_section=");
+    out.push_str(section_file_id(last_section));
+    out.push('\n');
+    out.push_str("process_sort=");
+    out.push_str(settings.process_sort.file_id());
+    out.push('\n');
+    out.push_str("process_sort_dir=");
+    out.push_str(sort_dir_file_id(settings.process_sort_dir));
+    out.push('\n');
+    out.push_str("process_query=");
+    out.push_str(&sanitize_process_query(&settings.process_query));
+    out.push('\n');
+    out.push_str("process_view=");
+    out.push_str(process_view_file_id(settings.process_view));
+    out.push('\n');
+    out.push_str("inspector_open=");
+    out.push_str(if settings.inspector_open { "true" } else { "false" });
+    out.push('\n');
     out
 }
 
@@ -285,6 +388,9 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
 /// `process_columns` is optional so older files keep today's Process…Command order.
 /// An unknown, empty, or duplicate column token rejects the file.
 /// `hotkey.*` keys are optional; missing binds keep [`Keymap::default`].
+/// `last_section`, `process_sort`, `process_sort_dir`, `process_query`, `process_view`,
+/// and `inspector_open` are optional so older files keep Processes / CPU descending /
+/// empty filter / List / inspector open. Unknown or malformed values keep that default.
 pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
     let mut paused = None;
@@ -301,6 +407,12 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut process_columns = None;
     let mut keymap = Keymap::default();
     let mut seen_hotkeys: Vec<HotkeyAction> = Vec::new();
+    let mut last_section = None;
+    let mut process_sort = None;
+    let mut process_sort_dir = None;
+    let mut process_query = None;
+    let mut process_view = None;
+    let mut inspector_open = None;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -381,6 +493,28 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
                 keymap.apply_file_binding(action, chord);
                 seen_hotkeys.push(action);
             }
+            "last_section" if last_section.is_none() => {
+                last_section = Some(section_from_file_id(value).filter(|id| *id < SECTION_COUNT).unwrap_or(SECTION_PROCESSES));
+            }
+            "process_sort" if process_sort.is_none() => {
+                process_sort = Some(SortColumn::from_file_id(value).unwrap_or(SortColumn::Cpu));
+            }
+            "process_sort_dir" if process_sort_dir.is_none() => {
+                process_sort_dir = Some(sort_dir_from_file_id(value).unwrap_or(SortDir::Desc));
+            }
+            "process_query" if process_query.is_none() => {
+                process_query = Some(sanitize_process_query(value));
+            }
+            "process_view" if process_view.is_none() => {
+                process_view = Some(process_view_from_file_id(value).unwrap_or(ProcessView::List));
+            }
+            "inspector_open" if inspector_open.is_none() => {
+                inspector_open = Some(match value {
+                    "true" => true,
+                    "false" => false,
+                    _ => true,
+                });
+            }
             _ => return None,
         }
     }
@@ -398,6 +532,12 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
         panel_widths: panel_widths.clamped(),
         process_columns: process_columns.unwrap_or_else(default_process_columns),
         keymap,
+        last_section: last_section.unwrap_or(SECTION_PROCESSES),
+        process_sort: process_sort.unwrap_or(SortColumn::Cpu),
+        process_sort_dir: process_sort_dir.unwrap_or(SortDir::Desc),
+        process_query: process_query.unwrap_or_default(),
+        process_view: process_view.unwrap_or(ProcessView::List),
+        inspector_open: inspector_open.unwrap_or(true),
     })
 }
 
