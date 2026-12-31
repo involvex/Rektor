@@ -7,15 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Settings can show a tray icon (off by default). When the icon is live, closing the window hides it, the tray menu shows or hides Rektor or quits, and Ctrl+Alt+R toggles the window from any app.
-- The taskbar button shows Busy while host CPU is at least 80% and a badge for processes at or above 25% CPU. Pause or turning the taskbar monitor off clears both.
-
 ## [0.1.7] - 2026-12-30
 
 ### Added
 
+- Settings can show a tray icon (off by default). When the icon is live, closing the window hides it, the tray menu shows or hides Rektor or quits, and Ctrl+Alt+R toggles the window from any app.
+- The taskbar button shows Busy while host CPU is at least 80% and a badge for processes at or above 25% CPU. Pause or turning the taskbar monitor off clears both.
+- Menu or Shift+F10 opens the selected Processes, Network, Startup Apps, or Services row menu. Typing in search does not open a menu. Escape still closes the menu and leaves the filter in place.
+- Desktop settings remember the last section, Processes sort, filter, List/Tree/Groups view, and whether the inspector is open. Older files keep Processes, CPU descending, an empty filter, List view, and the inspector open.
 - Processes **CSV** copies the same capped visible window as Copy, with every column. Names and commands that contain a comma, quote, or newline are quoted.
 - Processes **Columns** opens a chooser. Process stays first and always visible. Command stays last when shown. The middle columns hide and reorder, and the visible order persists in the settings file ([#59](https://github.com/involvex/Rektor/pull/59)).
 - The sidebar and each right-hand detail panel resize from a drag handle. Double-click restores the default width. Widths persist in the settings file ([#57](https://github.com/involvex/Rektor/pull/57)).

@@ -248,7 +248,7 @@ fn process_row(
         .fill(bg)
         .on_press(move |st: &mut State| {
             st.selected_pid = Some(pid);
-            st.inspector_open = true;
+            st.set_inspector_open(true);
         })
         .on_secondary_press(move |st: &mut State, point, _tx| {
             st.open_process_menu(pid, point);

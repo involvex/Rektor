@@ -100,7 +100,7 @@ pub fn push_process_row_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
     let mut menu = context_menu(PROCESS_ROW_MENU, el(), Some(point))
         .item(MenuItem::new("View details").key("ctx-view-details").on_select(|s: &mut State| {
             with_live_menu_pid(s, |s, _pid| {
-                s.inspector_open = true;
+                s.set_inspector_open(true);
             });
         }))
         .item(MenuItem::new("End Task").key("ctx-end-task").danger(true).shortcut("Del").on_select(|s: &mut State| {
@@ -179,9 +179,9 @@ pub fn push_socket_row_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
                 if pid == 0 || s.sample.process(pid).is_none() {
                     return;
                 }
-                s.section = crate::SECTION_PROCESSES;
+                s.set_section(crate::SECTION_PROCESSES);
                 s.selected_pid = Some(pid);
-                s.inspector_open = true;
+                s.set_inspector_open(true);
             });
         }))
         .item(MenuItem::new("Copy local address").key("net-ctx-copy-local").disabled(local.is_empty()).on_select_tx(

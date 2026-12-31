@@ -14,8 +14,9 @@ use rune::{AppHandle, AppSpec, Key, KeyEvent, PointerPress, TextEdit, Tray, Tx, 
 use telemetry::{
     ClassFilter, EndTaskOutcome, FileLockLookup, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
     ServiceSortColumn, ServiceStartType, SessionHistory, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn,
-    TelemetrySource, capped_visible_grouped, capped_visible_rows, capped_visible_tree, default_process_columns, insert_visible_position,
-    load_session_history, normalize_process_columns, save_session_history, subtree_pids,
+    TelemetrySource, capped_visible_grouped, capped_visible_rows, capped_visible_sockets, capped_visible_tree, default_process_columns,
+    insert_visible_position, load_session_history, normalize_process_columns, save_session_history, subtree_pids, visible_services,
+    visible_startup,
 };
 
 pub use shell::{SHOW_HIDE_ACCELERATOR, SHOW_HIDE_ID, SHOW_HIDE_LABEL, on_close_request, on_global_show_hide, taskbar_state};
@@ -364,8 +365,9 @@ impl State {
         state.font_size = loaded.font_size;
         state.mono_font = loaded.mono_font;
         state.panel_widths = loaded.panel_widths;
-        state.process_columns = loaded.process_columns;
-        state.keymap = loaded.keymap;
+        state.process_columns = loaded.process_columns.clone();
+        state.keymap = loaded.keymap.clone();
+        state.apply_persisted_ui(&loaded);
         state.settings_path = Some(path);
         let history_path = settings_file::user_session_history_path();
         if state.session_history {
@@ -456,6 +458,12 @@ impl State {
             panel_widths: self.panel_widths,
             process_columns: self.process_columns.clone(),
             keymap: self.keymap.clone(),
+            last_section: self.section,
+            process_sort: self.sort,
+            process_sort_dir: self.sort_dir,
+            process_query: self.process_query.text.clone(),
+            process_view: self.process_view,
+            inspector_open: self.inspector_open,
         };
         // A failed write keeps the in-memory setting. The next change tries again.
         drop(settings_file::save_user_settings(path, &settings));
@@ -471,7 +479,7 @@ impl State {
         self.hotkey_error = None;
     }
 
-    /// Restore sample interval, pause, always-on-top, tray, taskbar monitor, session history, appearance, Processes columns, and hotkeys.
+    /// Restore sample interval, pause, always-on-top, tray, taskbar monitor, session history, appearance, Processes columns, hotkeys, and last-used UI state.
     pub fn reset_defaults(&mut self) {
         self.sample_secs = 1.0;
         self.paused = false;
@@ -487,11 +495,49 @@ impl State {
         self.panel_widths = settings_file::PanelWidths::default();
         self.panel_drag = None;
         self.process_columns = default_process_columns();
+        self.section = SECTION_PROCESSES;
+        self.sort = SortColumn::Cpu;
+        self.sort_dir = SortDir::Desc;
+        self.process_query.clear();
+        self.process_view = ProcessView::List;
+        self.inspector_open = true;
         self.set_tray_icon(false);
         self.set_taskbar_monitor(true);
         self.set_always_on_top(false);
         self.apply_taskbar();
         self.persist_settings();
+    }
+
+    fn apply_persisted_ui(&mut self, loaded: &settings_file::UserSettings) {
+        self.section = active_section(loaded.last_section, cfg!(windows));
+        self.sort = loaded.process_sort;
+        self.sort_dir = loaded.process_sort_dir;
+        if !self.process_columns.contains(&self.sort) {
+            self.sort = SortColumn::Name;
+            self.sort_dir = SortDir::Asc;
+        }
+        self.process_query.replace_text(loaded.process_query.clone());
+        self.process_view = loaded.process_view;
+        self.inspector_open = loaded.inspector_open;
+        if self.inspector_open && self.section == SECTION_PROCESSES && self.selected_pid.is_none() {
+            self.inspector_open = false;
+        }
+    }
+
+    /// Switch the sidebar section and persist it on desktop.
+    pub fn set_section(&mut self, section: usize) {
+        self.section = section;
+        self.persist_settings();
+    }
+
+    /// Show or hide the Processes inspector and persist it on desktop.
+    pub fn set_inspector_open(&mut self, open: bool) {
+        self.inspector_open = open;
+        self.persist_settings();
+    }
+
+    pub fn toggle_inspector(&mut self) {
+        self.set_inspector_open(!self.inspector_open);
     }
 
     pub fn request_columns_dialog(&mut self) {
@@ -636,6 +682,7 @@ impl State {
 
     pub fn set_process_view(&mut self, view: ProcessView) {
         self.process_view = view;
+        self.persist_settings();
     }
 
     pub fn toggle_collapsed(&mut self, pid: u32) {
@@ -717,7 +764,88 @@ impl State {
 
     fn open_process_inspector(&mut self) {
         if self.selected_pid.is_some() {
-            self.inspector_open = true;
+            self.set_inspector_open(true);
+        }
+    }
+
+    /// Keyboard context-menu chord: Menu, or Shift+F10 with no other modifiers.
+    fn row_menu_chord(ev: &KeyEvent) -> bool {
+        let mods = ev.mods;
+        let plain = !mods.cmd && !mods.alt;
+        match ev.key {
+            Key::ContextMenu => plain && !mods.shift,
+            Key::Function(10) => plain && mods.shift,
+            _ => false,
+        }
+    }
+
+    /// Open the current section's row menu for the existing selection. No selection is a no-op.
+    /// The kit menu needs a [`PointerPress`]; rows are not focusable, so the keyboard path
+    /// anchors at a stable content-column point instead of a pointer press.
+    pub fn open_selected_row_menu(&mut self) -> bool {
+        let point = PointerPress { x: 220.0, y: 140.0 };
+        match self.section {
+            SECTION_PROCESSES => {
+                let Some(pid) = self.selected_pid else {
+                    return false;
+                };
+                if !self.visible_process_rows().iter().any(|row| row.pid == pid) {
+                    return false;
+                }
+                self.open_process_menu(pid, point);
+                true
+            }
+            SECTION_NETWORK => {
+                let Some(pid) = self.selected_pid else {
+                    return false;
+                };
+                let (sockets, _) =
+                    capped_visible_sockets(&self.sample.sockets, &self.socket_query.text, self.socket_sort, self.socket_sort_dir);
+                let Some(sock) = sockets.iter().find(|sock| sock.pid == pid) else {
+                    return false;
+                };
+                self.open_socket_menu(crate::ui::socket_identity(sock), point);
+                true
+            }
+            SECTION_STARTUP => {
+                let Some(id) = self.selected_startup.clone() else {
+                    return false;
+                };
+                if !visible_startup(
+                    &self.sample.startup_apps,
+                    &self.startup_query.text,
+                    self.startup_filter,
+                    self.startup_sort,
+                    self.startup_sort_dir,
+                )
+                .iter()
+                .any(|app| app.id == id)
+                {
+                    return false;
+                }
+                self.open_startup_menu(id, point);
+                true
+            }
+            SECTION_SERVICES => {
+                let Some(name) = self.selected_service.clone() else {
+                    return false;
+                };
+                if !visible_services(
+                    &self.sample.services,
+                    &self.service_query.text,
+                    self.service_filter,
+                    self.service_sort,
+                    self.service_sort_dir,
+                )
+                .iter()
+                .any(|svc| svc.name == name)
+                {
+                    return false;
+                }
+                self.open_service_menu(name, point);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1147,6 +1275,7 @@ impl State {
             self.sort = col;
             self.sort_dir = SortDir::Desc;
         }
+        self.persist_settings();
     }
 
     pub fn set_startup_sort(&mut self, col: StartupSortColumn) {
@@ -1189,7 +1318,10 @@ impl State {
 
     pub fn clear_filter(&mut self) {
         match self.section {
-            0 => self.process_query.clear(),
+            0 => {
+                self.process_query.clear();
+                self.persist_settings();
+            }
             3 => self.socket_query.clear(),
             4 => self.startup_query.clear(),
             5 => self.service_query.clear(),
@@ -1212,12 +1344,13 @@ impl State {
 ///   (skipped while typing; a remapped hotkey on that letter wins)
 /// - Enter — open the process inspector on Processes (skipped while typing)
 /// - Delete — open End Task confirm on Processes (skipped while typing)
+/// - Menu / Shift+F10 — open the selected row's context menu (skipped while typing; not remappable)
 ///
 /// While a confirm, Run new task, or Columns dialog is open, Escape closes it and
 /// the other shortcuts above are swallowed so the dialog stays put. Settings capture
 /// swallows every key until a chord is bound or Escape cancels.
 fn dialog_owns_shortcut(s: &State, ev: &KeyEvent) -> bool {
-    s.keymap.action_for(ev).is_some()
+    s.keymap.action_for(ev).is_some() || State::row_menu_chord(ev)
 }
 
 fn dispatch_hotkey(s: &mut State, action: keymap::HotkeyAction, tx: &mut Tx) -> bool {
@@ -1240,7 +1373,7 @@ fn dispatch_hotkey(s: &mut State, action: keymap::HotkeyAction, tx: &mut Tx) -> 
         }
         keymap::HotkeyAction::Section(n) => match crate::visible_nav(cfg!(windows)).nth((n as usize).saturating_sub(1)) {
             Some(section) => {
-                s.section = section.id;
+                s.set_section(section.id);
                 true
             }
             None => false,
@@ -1314,6 +1447,9 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         // Typing belongs in the command field, including `/` and Space.
+        if State::row_menu_chord(ev) {
+            return true;
+        }
         if let Some(action) = s.keymap.action_for(ev) {
             let plain_text = matches!(&ev.key, Key::Text(_)) && !ev.mods.cmd;
             if action == keymap::HotkeyAction::FocusSearchCmd || !plain_text {
@@ -1329,7 +1465,7 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         // Mapped shortcuts and letter jump wait. Arrows and Enter stay with the menu.
-        if s.keymap.action_for(ev).is_some() {
+        if s.keymap.action_for(ev).is_some() || State::row_menu_chord(ev) {
             return true;
         }
         if letter_jump_char(ev).is_some() {
@@ -1344,6 +1480,13 @@ pub fn on_key_capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         return false;
+    }
+
+    if State::row_menu_chord(ev) {
+        if tx.text_focused() {
+            return false;
+        }
+        return s.open_selected_row_menu();
     }
 
     let Some(action) = s.keymap.action_for(ev) else {
@@ -1386,7 +1529,7 @@ fn try_letter_jump(s: &mut State, ev: &KeyEvent, tx: &Tx) -> bool {
 
 fn focus_search(s: &mut State, tx: &mut Tx) {
     if !section_has_search(s.section) {
-        s.section = 0;
+        s.set_section(0);
     }
     tx.focus(search_key(s.section), true);
 }
@@ -1616,6 +1759,8 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         }
         s.record_session_sample();
         s.apply_taskbar();
+        // Typed Processes filter lives in TextEdit; persist it on the sample tick.
+        s.persist_settings();
         changed = true;
     } else if s.paused || !s.taskbar_monitor {
         s.apply_taskbar();
@@ -4528,6 +4673,213 @@ mod tests {
         assert!(!loaded.process_columns.contains(&SortColumn::Gpu));
         assert!(!loaded.process_columns.contains(&SortColumn::Disk));
         assert_eq!(loaded.process_columns.first(), Some(&SortColumn::Name));
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    fn press_mods(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+        rt.key(KeyEvent { key, mods });
+        rt.frame(1.0 / 60.0);
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+    }
+
+    fn press_menu_key(rt: &mut Runtime<State>) {
+        press_mods(rt, Key::ContextMenu, Mods::default());
+    }
+
+    fn press_shift_f10(rt: &mut Runtime<State>) {
+        press_mods(rt, Key::Function(10), Mods { shift: true, ..Mods::default() });
+    }
+
+    #[test]
+    fn process_menu_key_and_shift_f10_open_selected_row_menu() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.state.inspector_open = false;
+        rt.frame(0.0);
+        press_menu_key(&mut rt);
+        assert_eq!(rt.state.process_menu.map(|(pid, _)| pid), Some(48210));
+        assert!(!rt.state.inspector_open, "keyboard menu selects without opening the inspector");
+        assert!(rt.find("ctx-view-details").is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.process_menu.is_none());
+
+        press_shift_f10(&mut rt);
+        assert_eq!(rt.state.process_menu.map(|(pid, _)| pid), Some(48210));
+        assert!(rt.find("ctx-end-task").is_some());
+    }
+
+    #[test]
+    fn process_menu_key_without_selection_is_a_noop() {
+        let mut rt = runtime();
+        rt.state.selected_pid = None;
+        rt.frame(0.0);
+        press_menu_key(&mut rt);
+        assert!(rt.state.process_menu.is_none());
+        press_shift_f10(&mut rt);
+        assert!(rt.state.process_menu.is_none());
+    }
+
+    #[test]
+    fn process_menu_key_escape_keeps_filter() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.state.process_query.replace_text("cursor");
+        rt.frame(0.0);
+        press_menu_key(&mut rt);
+        assert!(rt.state.process_menu.is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.process_menu.is_none());
+        assert_eq!(rt.state.process_query.text, "cursor");
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.process_query.text.is_empty());
+    }
+
+    #[test]
+    fn process_menu_key_is_swallowed_while_end_task_confirm_is_open() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        press(&mut rt, Key::Delete);
+        assert!(rt.state.end_task_confirm);
+        press_menu_key(&mut rt);
+        assert!(rt.state.end_task_confirm);
+        assert!(rt.state.process_menu.is_none());
+    }
+
+    #[test]
+    fn socket_menu_key_opens_selected_socket_menu() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_NETWORK;
+        rt.state.selected_pid = Some(48210);
+        rt.state.inspector_open = false;
+        rt.frame(0.0);
+        press_menu_key(&mut rt);
+        assert_eq!(rt.state.section, SECTION_NETWORK);
+        assert!(rt.state.socket_menu.is_some());
+        assert!(!rt.state.inspector_open);
+        assert!(rt.find("net-ctx-copy-local").is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.socket_menu.is_none());
+        press_shift_f10(&mut rt);
+        assert!(rt.state.socket_menu.is_some());
+    }
+
+    #[test]
+    fn startup_and_service_menu_keys_open_selected_row_menus() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_STARTUP;
+        rt.state.selected_startup = Some("hkcu-run:OneDrive".into());
+        rt.frame(0.0);
+        press_menu_key(&mut rt);
+        assert_eq!(rt.state.startup_menu.as_ref().map(|(id, _)| id.as_str()), Some("hkcu-run:OneDrive"));
+        assert!(rt.find("startup-ctx-toggle").is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.startup_menu.is_none());
+
+        rt.state.section = SECTION_SERVICES;
+        rt.state.selected_service = Some("Spooler".into());
+        rt.frame(0.0);
+        press_shift_f10(&mut rt);
+        assert_eq!(rt.state.service_menu.as_ref().map(|(name, _)| name.as_str()), Some("Spooler"));
+        assert!(rt.find("svc-ctx-stop").is_some());
+    }
+
+    #[test]
+    fn settings_file_round_trips_ui_state_and_legacy_without_it() {
+        let path = temp_settings_path("ui-state");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\n").expect("write");
+        let legacy = settings_file::load_user_settings(&path);
+        assert_eq!(legacy.last_section, SECTION_PROCESSES);
+        assert_eq!(legacy.process_sort, SortColumn::Cpu);
+        assert_eq!(legacy.process_sort_dir, SortDir::Desc);
+        assert!(legacy.process_query.is_empty());
+        assert_eq!(legacy.process_view, ProcessView::List);
+        assert!(legacy.inspector_open);
+
+        let written = settings_file::UserSettings {
+            last_section: SECTION_NETWORK,
+            process_sort: SortColumn::Name,
+            process_sort_dir: SortDir::Asc,
+            process_query: "cursor".into(),
+            process_view: ProcessView::Tree,
+            inspector_open: false,
+            ..settings_file::UserSettings::default()
+        };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        assert_eq!(settings_file::load_user_settings(&path), written);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("last_section=network"));
+        assert!(text.contains("process_sort=name"));
+        assert!(text.contains("process_sort_dir=asc"));
+        assert!(text.contains("process_query=cursor"));
+        assert!(text.contains("process_view=tree"));
+        assert!(text.contains("inspector_open=false"));
+
+        std::fs::write(
+            &path,
+            "sample_secs=1.0\npaused=false\nlast_section=nope\nprocess_sort=nope\nprocess_sort_dir=sideways\nprocess_view=spiral\ninspector_open=maybe\n",
+        )
+        .expect("write");
+        let fallback = settings_file::load_user_settings(&path);
+        assert_eq!(fallback.last_section, SECTION_PROCESSES);
+        assert_eq!(fallback.process_sort, SortColumn::Cpu);
+        assert_eq!(fallback.process_sort_dir, SortDir::Desc);
+        assert_eq!(fallback.process_view, ProcessView::List);
+        assert!(fallback.inspector_open);
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn persisted_ui_state_restores_and_stale_windows_section_falls_back() {
+        let mut state = State::default();
+        let loaded = settings_file::UserSettings {
+            last_section: SECTION_STARTUP,
+            process_sort: SortColumn::Ram,
+            process_sort_dir: SortDir::Asc,
+            process_query: "chrome".into(),
+            process_view: ProcessView::Grouped,
+            inspector_open: false,
+            ..settings_file::UserSettings::default()
+        };
+        state.apply_persisted_ui(&loaded);
+        assert_eq!(state.sort, SortColumn::Ram);
+        assert_eq!(state.sort_dir, SortDir::Asc);
+        assert_eq!(state.process_query.text, "chrome");
+        assert_eq!(state.process_view, ProcessView::Grouped);
+        assert!(!state.inspector_open);
+        if cfg!(windows) {
+            assert_eq!(state.section, SECTION_STARTUP);
+        } else {
+            assert_eq!(state.section, SECTION_SETTINGS, "a stale Windows-only section falls back to Settings");
+        }
+
+        state.selected_pid = None;
+        state.apply_persisted_ui(&settings_file::UserSettings { inspector_open: true, last_section: SECTION_PROCESSES, ..loaded });
+        assert!(!state.inspector_open, "inspector restores closed when Processes has no selection");
+    }
+
+    #[test]
+    fn ui_state_persists_only_when_settings_path_is_set() {
+        let path = temp_settings_path("ui-state-path");
+        let mut state = State::default();
+        state.set_section(SECTION_NETWORK);
+        state.set_sort(SortColumn::Name);
+        state.set_process_view(ProcessView::Tree);
+        state.set_inspector_open(false);
+        state.process_query.replace_text("cursor");
+        assert!(!path.exists(), "headless default must not write a settings file");
+
+        state.settings_path = Some(path.clone());
+        state.set_section(SECTION_PERFORMANCE);
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded.last_section, SECTION_PERFORMANCE);
+        assert_eq!(loaded.process_sort, SortColumn::Name);
+        assert_eq!(loaded.process_view, ProcessView::Tree);
+        assert!(!loaded.inspector_open);
+        assert_eq!(loaded.process_query, "cursor");
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 }
