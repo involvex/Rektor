@@ -67,7 +67,7 @@ git tag v0.1.7
 git push origin HEAD v0.1.7
 ```
 
-The last published release is [v0.1.6](https://github.com/involvex/Rektor/releases/tag/v0.1.6). Tagging remains a separate step from the version bump; the Release workflow then attaches `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`.
+The last published release is [v0.1.7](https://github.com/involvex/Rektor/releases/tag/v0.1.7). Tagging remains a separate step from the version bump; the Release workflow then attaches `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`.
 
 Local installer build (Inno Setup 6 `iscc` on PATH, after a release binary exists). `iscc` reads `%CARGO_TARGET_DIR%\release\rektor.exe` when that variable is set, otherwise `target\release\rektor.exe`:
 

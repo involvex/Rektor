@@ -1,6 +1,6 @@
 # Share draft
 
-Status: draft only. Human posts this; do not automate outbound posts from agents.
+Status: the `v0.1.7` tag and both Windows assets are live. Human posts this; do not automate outbound posts from agents.
 
 ## Audience
 

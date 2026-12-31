@@ -1,10 +1,6 @@
 # Roadmap
 
-## Now (v0.1.7)
-
-- [ ] Cut v0.1.7 — session history, file-lock lookup, Groups and letter-jump, appearance settings, row context menus, resizable panels, Processes columns, CSV copy, tray/taskbar, keyboard row menus, and persisted UI state; tag `v0.1.7` and both Windows assets. The `v0.1.7` tag is not created in this change
-
-## Next
+## Now
 
 No further items are queued beyond Now.
 
@@ -12,7 +8,7 @@ No further items are queued beyond Now.
 
 Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this telemetry model.
 
-- Post SHARE.md for v0.1.7 once the GitHub Release assets are live (human posts; do not automate outbound)
+- Post SHARE.md for v0.1.7 — the GitHub Release assets are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
 - Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - Efficiency mode (EcoQoS / `PROCESS_POWER_THROTTLING_STATE`) for the selected process, after priority works
@@ -36,6 +32,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Cut v0.1.7 — session history, file-lock lookup, Groups and letter-jump, appearance settings, row context menus, resizable panels, Processes columns, CSV copy, tray/taskbar, keyboard row menus, and persisted UI state; tag `v0.1.7` and both Windows assets
 - [x] Keyboard row menus — Menu / Shift+F10 open the selected Processes, Network, Startup Apps, or Services row menu. Rows stay unfocusable; the keyboard path stores a synthetic pointer anchor. Typing in search does not open a menu
 - [x] Persist last-used section, Processes sort/filter/view, and inspector open/closed as optional `settings.txt` keys. Older files keep Processes, CPU descending, an empty filter, List view, and the inspector open. A stale Windows-only section falls back to Settings
 - [x] Persist window position, size, and maximized state, and keep one process per executable so a second launch cannot keep the taskbar Busy bar after the monitor is off
