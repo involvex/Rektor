@@ -5,7 +5,7 @@
 //! window exists.
 
 use rune::{AppHandle, CloseResponse, ShortcutError, Taskbar, TaskbarProgress, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx};
-use telemetry::HostSample;
+use telemetry::{HISTORY_LEN, HostSample};
 
 use crate::{State, TITLE};
 
@@ -18,6 +18,8 @@ pub const SHOW_HIDE_LABEL: &str = "Ctrl+Alt+R";
 
 /// Host CPU at or above this percent paints the taskbar button Busy.
 pub const HOST_BUSY_CPU: f32 = 80.0;
+/// Consecutive host samples at or above [`HOST_BUSY_CPU`] before the taskbar paints Busy.
+pub const HOST_BUSY_SAMPLES: usize = 3;
 /// A process at or above this machine-wide CPU percent counts toward the taskbar badge.
 pub const PROCESS_BUSY_CPU: f32 = 25.0;
 
@@ -28,15 +30,16 @@ const TRAY_SIDE: u32 = 32;
 /// Taskbar button state for the current sample.
 ///
 /// Disabled or paused sampling clears both the Busy bar and the badge. Host CPU
-/// at or above [`HOST_BUSY_CPU`] is Busy. The badge counts processes at or above
-/// [`PROCESS_BUSY_CPU`].
+/// paints Busy only when the current sample and the last [`HOST_BUSY_SAMPLES`]
+/// history entries are all at or above [`HOST_BUSY_CPU`]. A single spike stays
+/// clear. The badge counts processes at or above [`PROCESS_BUSY_CPU`].
 pub fn taskbar_state(sample: &HostSample, paused: bool, enabled: bool) -> Taskbar {
     if paused || !enabled {
         return Taskbar::new();
     }
     let count = sample.processes.iter().filter(|process| process.cpu >= PROCESS_BUSY_CPU).count() as u32;
     let mut bar = Taskbar::new();
-    if sample.cpu >= HOST_BUSY_CPU {
+    if host_cpu_sustained(sample) {
         bar = bar.progress(TaskbarProgress::Busy);
     }
     if count > 0 {
@@ -45,6 +48,13 @@ pub fn taskbar_state(sample: &HostSample, paused: bool, enabled: bool) -> Taskba
         bar = bar.badge(count, description);
     }
     bar
+}
+
+/// Current host CPU and the newest [`HOST_BUSY_SAMPLES`] history slots are all at
+/// or above [`HOST_BUSY_CPU`]. `poll` applies this after `sample` has already
+/// pushed the current reading into `cpu_history`.
+fn host_cpu_sustained(sample: &HostSample) -> bool {
+    sample.cpu >= HOST_BUSY_CPU && sample.cpu_history[HISTORY_LEN - HOST_BUSY_SAMPLES..].iter().all(|cpu| *cpu >= HOST_BUSY_CPU)
 }
 
 /// Close hides to the tray only while a live tray icon can bring the window back.
@@ -80,7 +90,7 @@ pub(crate) fn tray_menu(window_visible: bool) -> Vec<TrayItem> {
     vec![TrayItem::action(TRAY_TOGGLE, toggle), TrayItem::Separator, TrayItem::action(TRAY_QUIT, "Quit")]
 }
 
-/// Small programmatic glyph. The repo has no `.ico` asset.
+/// Small programmatic tray glyph. The window and executable icons live in `crates/desktop/assets`.
 pub(crate) fn tray_icon() -> TrayIcon {
     let mut rgba = vec![0u8; (TRAY_SIDE * TRAY_SIDE * 4) as usize];
     for y in 0..TRAY_SIDE {

@@ -18,3 +18,6 @@ hot = ["app/hot"]
 [dependencies]
 app = { path = "../app" }
 rune = { workspace = true }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

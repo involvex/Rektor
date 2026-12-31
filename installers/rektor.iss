@@ -36,6 +36,7 @@ WizardStyle=modern
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=..\crates\desktop\assets\rektor.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes
 RestartApplications=no
@@ -49,10 +50,11 @@ Name: "replacetm"; Description: "Use Rektor as the Task Manager"; GroupDescripti
 
 [Files]
 Source: "{#CargoTargetDir}\release\rektor.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\crates\desktop\assets\rektor.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Restore Windows Task Manager"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--restore-task-manager"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\rektor.ico"
+Name: "{group}\Restore Windows Task Manager"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--restore-task-manager"; IconFilename: "{app}\rektor.ico"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--replace-task-manager"; Tasks: replacetm; Flags: runhidden waituntilterminated
