@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Network **Close connection** ends one established IPv4 TCP socket from the row menu after a confirm dialog. UDP, IPv6, and listening sockets stay view-only. Access denied toasts **Needs elevation**. Mock drops the row and records the closed endpoint. No driver.
+- The inspector can toggle Windows Efficiency mode (EcoQoS) and shows per-process CPU and RAM history sparklines. The Processes row menu offers the same Efficiency mode toggle.
 - The desktop window remembers its position, size, and maximized state in the settings file and restores them on the next launch.
 - Launching the same executable again brings the existing Rektor window forward instead of opening a second process.
 
@@ -18,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Empty tables share one 48px message, including a Processes filter-miss line and a talkers empty line when no process has network activity.
 - The Stale badge sits in the table header so it no longer shifts the page down.
 - The Network chart legend names the single host-throughput series.
+- Startup Apps shows one unavailable banner when WDI `StartupInfo` is not readable, and Impact, Provenance, and High impact read `—`.
 
 ### Fixed
 

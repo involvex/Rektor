@@ -10,7 +10,6 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 - Post SHARE.md for v0.1.7 — the GitHub Release assets are live (human posts; do not automate outbound)
 - Measure Processes table frame cost on a 500+ process host (eager vs `El::virtual_rows`) before raising or removing `PROCESS_TABLE_CAP`; apply the same measurement to the socket table after it is virtualized
-- Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - Narrow-window layout pass below ~1000px, re-checking the inspector and performance detail panels with headless `Runtime` frames
 - Share configurable Processes columns: free announcement draft in SHARE.md
 - Remap the global Ctrl+Alt+R show/hide chord from Settings (today the chord is fixed; in-app shortcuts stay remappable)
@@ -30,6 +29,8 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Prepare v0.1.8: workspace version bump, changelog, README, SHARE.md, and installer default version. The `v0.1.8` tag is not created in this change
+- [x] Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - [x] Efficiency mode (EcoQoS) — inspector switch and row-menu toggle via `PROCESS_POWER_THROTTLING_STATE` (`Get/SetProcessInformation`, execution-speed mask). Mock stores the flag per pid; access denied toasts "Needs elevation". No driver
 - [x] Per-process CPU / RAM history sparkline in the inspector — a per-pid ring (`ProcessHistoryTracker`, `HISTORY_LEN` samples) next to the host histories, pruned when a pid ends. CPU keeps the fixed 0–100% scale; RAM scales to the window max and the caption states the sample count
 - [x] Cut v0.1.7 — session history, file-lock lookup, Groups and letter-jump, appearance settings, row context menus, resizable panels, Processes columns, CSV copy, tray/taskbar, keyboard row menus, and persisted UI state; tag `v0.1.7` and both Windows assets

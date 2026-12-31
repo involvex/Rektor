@@ -56,11 +56,11 @@ The first deploy needs GitHub Pages enabled with source **GitHub Actions** (repo
 Bump every crate version from the workspace root, commit, then push a `v*` tag or run the Release workflow with that tag.
 
 ```powershell
-.\scripts\bump-version.ps1 0.1.7
+.\scripts\bump-version.ps1 0.1.8
 ```
 
 ```sh
-./scripts/bump-version.sh 0.1.7
+./scripts/bump-version.sh 0.1.8
 ```
 
 The Release workflow builds `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`.
