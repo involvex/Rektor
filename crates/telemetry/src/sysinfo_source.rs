@@ -20,8 +20,8 @@ use crate::services::{
 use crate::sockets::{SocketRow, attach_socket_process_names, collect_socket_snapshot};
 use crate::startup::{StartupApp, StartupImpactAvailability, collect_startup_apps};
 use crate::{
-    EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, keep_last_nonempty,
-    machine_cpu_pct, normalize_cmd, shift_push, vram_commit_pct,
+    EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessHistoryTracker, ProcessRow, Provenance, TelemetrySource,
+    keep_last_nonempty, machine_cpu_pct, normalize_cmd, shift_push, vram_commit_pct,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -65,6 +65,8 @@ pub struct SysinfoSource {
     vram_history: [f32; HISTORY_LEN],
     network_history: [f32; HISTORY_LEN],
     disk_history: [f32; HISTORY_LEN],
+    /// Per-pid CPU / RAM rings pushed on each sample; dead pids are pruned.
+    process_histories: ProcessHistoryTracker,
     last_refresh: Instant,
 }
 
@@ -134,6 +136,7 @@ impl SysinfoSource {
             vram_history: [0.0; HISTORY_LEN],
             network_history: [0.0; HISTORY_LEN],
             disk_history: [0.0; HISTORY_LEN],
+            process_histories: ProcessHistoryTracker::new(),
             last_refresh: Instant::now(),
         };
         src.refresh_inner(true);
@@ -318,6 +321,7 @@ impl SysinfoSource {
                     // Inspector queries the selected PID. Opening every process here is
                     // thousands of syscalls on a busy host and the table never shows this.
                     priority: None,
+                    efficiency_mode: None,
                 })
             })
             .collect();
@@ -370,6 +374,7 @@ impl SysinfoSource {
             process_network_provenance: self.last_net_provenance,
             process_gpu_provenance: self.last_gpu_provenance,
             process_disk_provenance: self.last_disk_provenance,
+            process_histories: self.process_histories.clone(),
         }
     }
 
@@ -382,6 +387,7 @@ impl SysinfoSource {
         shift_push(&mut self.network_history, net_mbps);
         let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.disk_history, disk_mbps);
+        self.process_histories.push_sample(&sample.processes);
     }
 }
 
@@ -405,6 +411,7 @@ impl TelemetrySource for SysinfoSource {
         sample.vram_history = self.vram_history;
         sample.network_history = self.network_history;
         sample.disk_history = self.disk_history;
+        sample.process_histories = self.process_histories.clone();
         if !self.sockets_stale {
             for (stored, shown) in self.sockets.iter_mut().zip(sample.sockets.iter()) {
                 stored.process_name.clone_from(&shown.process_name);
@@ -434,6 +441,11 @@ impl TelemetrySource for SysinfoSource {
             outcome = outcome.worse(classify_kill_failure());
         }
         self.system.refresh_processes_specifics(ProcessesToUpdate::Some(&sys_pids), true, ProcessRefreshKind::nothing());
+        for pid in &sys_pids {
+            if self.system.process(*pid).is_none() {
+                self.process_histories.remove(pid.as_u32());
+            }
+        }
         outcome
     }
 
@@ -498,6 +510,10 @@ impl TelemetrySource for SysinfoSource {
 
     fn set_process_priority(&mut self, pid: u32, priority: crate::ProcessPriority) -> ServiceActionOutcome {
         crate::set_process_priority(pid, priority)
+    }
+
+    fn set_process_efficiency_mode(&mut self, pid: u32, enabled: bool) -> ServiceActionOutcome {
+        crate::set_process_efficiency_mode(pid, enabled)
     }
 
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {

@@ -1255,6 +1255,33 @@ impl State {
         self.service_toast = Some(priority_toast(&name, priority, outcome));
     }
 
+    pub fn set_selected_efficiency_mode(&mut self, enabled: bool) {
+        let Some(pid) = self.selected_pid else {
+            return;
+        };
+        let name = self.sample.process(pid).map(|proc| proc.name.clone()).unwrap_or_else(|| format!("pid {pid}"));
+        let outcome = self.source.set_process_efficiency_mode(pid, enabled);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+        }
+        self.service_toast = Some(efficiency_toast(&name, enabled, outcome));
+    }
+
+    pub fn toggle_selected_efficiency_mode(&mut self) {
+        let Some(pid) = self.selected_pid else {
+            return;
+        };
+        // Mock rows keep a stored flag. Live rows leave it empty so only the
+        // inspected pid is queried, mirroring the priority path.
+        let current = self
+            .sample
+            .process(pid)
+            .and_then(|proc| proc.efficiency_mode)
+            .or_else(|| telemetry::query_process_efficiency_mode(pid))
+            .unwrap_or(false);
+        self.set_selected_efficiency_mode(!current);
+    }
+
     pub fn toggle_selected_startup(&mut self) {
         let Some(id) = self.selected_startup.clone() else {
             return;
@@ -1674,6 +1701,46 @@ fn priority_toast(name: &str, priority: ProcessPriority, outcome: ServiceActionO
         ServiceActionOutcome::Failed | ServiceActionOutcome::Pending => ServiceToast {
             title: format!("Could not set priority on {name}"),
             description: "The priority was not changed.".into(),
+            is_error: true,
+            until: None,
+        },
+    }
+}
+
+fn efficiency_toast(name: &str, enabled: bool, outcome: ServiceActionOutcome) -> ServiceToast {
+    match outcome {
+        ServiceActionOutcome::Ok => {
+            if enabled {
+                ServiceToast {
+                    title: "Efficiency mode on".into(),
+                    description: format!("{name} is now in Efficiency mode (EcoQoS)."),
+                    is_error: false,
+                    until: None,
+                }
+            } else {
+                ServiceToast {
+                    title: "Efficiency mode off".into(),
+                    description: format!("{name} is no longer throttled by EcoQoS."),
+                    is_error: false,
+                    until: None,
+                }
+            }
+        }
+        ServiceActionOutcome::ElevationRequired => ServiceToast {
+            title: "Needs elevation".into(),
+            description: format!("Could not change Efficiency mode on {name}. Re-run Rektor as Administrator."),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Unsupported => ServiceToast {
+            title: "Windows only".into(),
+            description: "Efficiency mode is unavailable on this platform.".into(),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Failed | ServiceActionOutcome::Pending => ServiceToast {
+            title: format!("Could not change Efficiency mode on {name}"),
+            description: "Efficiency mode was not changed.".into(),
             is_error: true,
             until: None,
         },
@@ -2797,6 +2864,7 @@ mod tests {
                 threads: 1,
                 fds: None,
                 priority: None,
+                efficiency_mode: None,
             })
             .collect();
         rt.frame(0.0);
@@ -3492,6 +3560,104 @@ mod tests {
         assert!(toast.is_error);
         assert_eq!(toast.title, "Needs elevation");
         assert!(toast.description.contains("Administrator"));
+    }
+
+    #[test]
+    fn efficiency_mode_toggle_stores_per_pid_and_toasts_elevation() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("efficiency-mode-toggle").is_some());
+        assert!(rt.find("efficiency-controls").is_some());
+        let pid = rt.state.selected_pid.expect("selected process");
+        assert_eq!(rt.state.sample.process(pid).and_then(|row| row.efficiency_mode), Some(false));
+
+        rt.state.toggle_selected_efficiency_mode();
+        assert_eq!(rt.state.sample.process(pid).and_then(|row| row.efficiency_mode), Some(true));
+        let toast = rt.state.service_toast.as_ref().expect("efficiency toast");
+        assert!(!toast.is_error);
+        assert_eq!(toast.title, "Efficiency mode on");
+
+        rt.state.toggle_selected_efficiency_mode();
+        assert_eq!(rt.state.sample.process(pid).and_then(|row| row.efficiency_mode), Some(false));
+        assert_eq!(rt.state.service_toast.as_ref().expect("efficiency toast").title, "Efficiency mode off");
+
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => src.fail_efficiency_mode(ServiceActionOutcome::ElevationRequired),
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless state uses MockSource"),
+        }
+        rt.state.set_selected_efficiency_mode(true);
+        assert_eq!(rt.state.sample.process(pid).and_then(|row| row.efficiency_mode), Some(false));
+        let toast = rt.state.service_toast.as_ref().expect("elevation toast");
+        assert!(toast.is_error);
+        assert_eq!(toast.title, "Needs elevation");
+        assert!(toast.description.contains("Administrator"));
+
+        // The simulated refusal is one-shot: the next toggle applies.
+        rt.state.toggle_selected_efficiency_mode();
+        assert_eq!(rt.state.sample.process(pid).and_then(|row| row.efficiency_mode), Some(true));
+    }
+
+    #[test]
+    fn inspector_shows_per_process_cpu_ram_sparklines_per_pid() {
+        let mut rt = runtime();
+        rt.state.selected_pid = Some(48210);
+        rt.frame(0.0);
+        assert!(rt.find("inspector-process-history").is_some());
+        assert!(rt.find("inspector-cpu-history").is_some());
+        assert!(rt.find("inspector-ram-history").is_some());
+        assert!(rt.find("inspector-history-caption").is_some());
+
+        let cursor = rt.state.sample.process(48210).expect("cursor").clone();
+        let cursor_history = rt.state.sample.process_histories.get(48210).expect("cursor history");
+        assert_eq!(cursor_history.len, 1);
+        assert_eq!(cursor_history.latest_cpu(), Some(cursor.cpu));
+        // RAM is stored as f32 bytes for the sparkline shape; at ~1.8 GB the
+        // f32 step is 128, so compare with a tolerance instead of exactly.
+        let cursor_ram = cursor_history.latest_ram_bytes().expect("cursor ram sample");
+        assert!((cursor_ram as i64 - cursor.ram_bytes as i64).abs() < 1_000_000, "cursor ram {cursor_ram} vs {}", cursor.ram_bytes);
+
+        // Switching the selection reads the other pid's own ring.
+        rt.state.selected_pid = Some(9901);
+        rt.frame(0.0);
+        assert!(rt.find("inspector-cpu-history").is_some());
+        let cargo = rt.state.sample.process(9901).expect("cargo").clone();
+        let cargo_history = rt.state.sample.process_histories.get(9901).expect("cargo history");
+        assert_eq!(cargo_history.latest_cpu(), Some(cargo.cpu));
+        let cargo_ram = cargo_history.latest_ram_bytes().expect("cargo ram sample");
+        assert!((cargo_ram as i64 - cargo.ram_bytes as i64).abs() < 1_000_000, "cargo ram {cargo_ram} vs {}", cargo.ram_bytes);
+
+        // Two more samples advance both rings; the latest slot tracks the row.
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => {
+                let _ = telemetry::TelemetrySource::sample(&mut **src, 1.0);
+                rt.state.sample = telemetry::TelemetrySource::sample(&mut **src, 1.0);
+            }
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless state uses MockSource"),
+        }
+        let after = rt.state.sample.process(9901).expect("cargo after samples").clone();
+        let grown = rt.state.sample.process_histories.get(9901).expect("grown cargo history");
+        assert_eq!(grown.len, 3);
+        assert_eq!(grown.latest_cpu(), Some(after.cpu));
+        let grown_ram = grown.latest_ram_bytes().expect("grown cargo ram sample");
+        assert!((grown_ram as i64 - after.ram_bytes as i64).abs() < 1_000_000, "grown ram {grown_ram} vs {}", after.ram_bytes);
+    }
+
+    #[test]
+    fn per_process_histories_prune_ended_pids_on_sample() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.state.sample.process_histories.contains(48210));
+
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => {
+                assert_eq!(src.end_task(48210), EndTaskOutcome::Ok);
+                rt.state.sample = telemetry::TelemetrySource::sample(&mut **src, 1.0);
+            }
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless state uses MockSource"),
+        }
+        assert!(!rt.state.sample.process_histories.contains(48210));
+        assert!(rt.state.sample.process_histories.contains(9901));
+        assert_eq!(rt.state.sample.process_histories.len(), rt.state.sample.processes.len(), "tracker holds exactly the live pids");
     }
 
     #[test]
@@ -4212,6 +4378,23 @@ mod tests {
         click_key(&mut rt, "ctx-copy-exe");
         assert!(rt.state.process_menu.is_none());
         assert_eq!(rt.take_copy_request().as_deref(), Some("/usr/lib/cursor/cursor"));
+    }
+
+    #[test]
+    fn process_menu_efficiency_mode_toggles_the_menu_pid() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "row-48210");
+        assert!(rt.find("ctx-efficiency-mode").is_some());
+        assert_eq!(rt.state.sample.process(48210).and_then(|row| row.efficiency_mode), Some(false));
+        click_key(&mut rt, "ctx-efficiency-mode");
+        assert!(rt.state.process_menu.is_none());
+        assert_eq!(rt.state.sample.process(48210).and_then(|row| row.efficiency_mode), Some(true));
+
+        secondary_click_key(&mut rt, "row-48210");
+        click_key(&mut rt, "ctx-efficiency-mode");
+        assert!(rt.state.process_menu.is_none());
+        assert_eq!(rt.state.sample.process(48210).and_then(|row| row.efficiency_mode), Some(false));
     }
 
     #[test]

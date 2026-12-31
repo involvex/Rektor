@@ -10,7 +10,7 @@ use crate::ui::fonts::UiFonts;
 const CARD_H: f32 = 104.0;
 const RADIUS: f32 = 6.0;
 
-fn sparkline(history: &[f32; HISTORY_LEN], fill: Color, track: Color, scale_max: Option<f32>) -> El {
+pub(crate) fn sparkline(history: &[f32; HISTORY_LEN], fill: Color, track: Color, scale_max: Option<f32>) -> El {
     let max = scale_max.unwrap_or_else(|| history.iter().cloned().fold(0.01_f32, f32::max));
     let mut bars = row().key("spark").w_full().h(28.0).gap(2.0).min_w(0.0);
     for (i, v) in history.iter().enumerate() {

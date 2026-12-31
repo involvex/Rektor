@@ -12,7 +12,7 @@ Live process CPU is machine-wide `0–100%`. Per-process GPU, network, and disk 
 
 Letter keys cycle the selection to the next visible name that starts with that letter. A remapped shortcut on the same letter still wins. Typing in the filter or a dialog does not jump.
 
-Right-click a process row (Ctrl-click on macOS) to open a context menu. Menu or Shift+F10 opens the same menu for the selected row. The row is selected; the inspector stays as it was until **View details**. Family headers in Groups view have no menu. **End Task** and **End tree** open the same confirm dialog as the toolbar. **Set priority** offers Idle, Below normal, Normal, Above normal, and High. **Open file location** and **Copy executable path** stay disabled when the process has no executable path. Escape closes the menu and leaves the filter in place.
+Right-click a process row (Ctrl-click on macOS) to open a context menu. Menu or Shift+F10 opens the same menu for the selected row. The row is selected; the inspector stays as it was until **View details**. Family headers in Groups view have no menu. **End Task** and **End tree** open the same confirm dialog as the toolbar. **Set priority** offers Idle, Below normal, Normal, Above normal, and High. **Efficiency mode** toggles EcoQoS for that row. **Open file location** and **Copy executable path** stay disabled when the process has no executable path. Escape closes the menu and leaves the filter in place.
 
 ## Tree view
 
@@ -33,6 +33,10 @@ Select a row, or press Enter, to open the inspector. It shows the process name, 
 **Copy Command** copies the command line. **Open file location** opens the executable in the file manager (`explorer.exe /select,` on Windows). An empty path or a spawn error is a toast.
 
 Priority buttons set Idle, Below normal, Normal, Above normal, or High. Access denied toasts **Needs elevation**.
+
+The inspector also keeps a short per-process CPU and RAM history (one ring per live PID, pruned when a process ends) and draws it as two sparklines under the metric tiles. CPU uses the usual fixed 0–100% scale. RAM scales to the window maximum, and the caption says how many samples are recorded.
+
+**Efficiency mode** toggles Windows EcoQoS (`PROCESS_POWER_THROTTLING_STATE`, execution-speed throttling) for the selected process. The row menu offers the same toggle. Access denied toasts **Needs elevation** and leaves the state unchanged. No driver and no admin prompt from Rektor itself.
 
 ## Run a new task
 

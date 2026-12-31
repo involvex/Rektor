@@ -6,9 +6,11 @@
 
 #![deny(unsafe_code)]
 
+mod efficiency_mode;
 mod file_locks;
 mod priority;
 mod process_gpu;
+mod process_history;
 mod process_net;
 mod run_task;
 mod services;
@@ -18,11 +20,13 @@ mod startup;
 mod sysinfo_source;
 mod task_manager;
 
+pub use efficiency_mode::{query_process_efficiency_mode, set_process_efficiency_mode};
 pub use file_locks::{
     FileLockLookup, FileLocker, MOCK_LOCKED_PATH, filter_lockers, mock_who_has_file_open, normalize_lock_path, parse_rm_app_name,
     seed_file_lockers, who_has_file_open,
 };
 pub use priority::{ProcessPriority, query_process_priority, set_process_priority};
+pub use process_history::{ProcessHistory, ProcessHistoryTracker};
 pub use run_task::{RunCommand, parse_run_command, run_command_name, spawn_run_command};
 pub use services::{
     ServiceActionOutcome, ServiceFilter, ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, collect_services, filter_services,
@@ -234,6 +238,9 @@ pub struct ProcessRow {
     pub fds: Option<u32>,
     /// Scheduling class. `None` when this platform did not report one.
     pub priority: Option<ProcessPriority>,
+    /// EcoQoS efficiency mode. `None` when not reported for every row; the
+    /// inspector queries only the selected pid on live samples (like priority).
+    pub efficiency_mode: Option<bool>,
 }
 
 /// One network interface snapshot (host counters; not per-socket).
@@ -303,6 +310,9 @@ pub struct HostSample {
     pub process_gpu_provenance: Provenance,
     /// Provenance of per-process `ProcessRow::disk_bps` for this sample.
     pub process_disk_provenance: Provenance,
+    /// Per-pid CPU / RAM rings next to the host histories. Pids absent from
+    /// `processes` are pruned on each sample.
+    pub process_histories: ProcessHistoryTracker,
 }
 
 impl HostSample {
@@ -533,6 +543,10 @@ pub trait TelemetrySource {
     fn set_process_priority(&mut self, _pid: u32, _priority: ProcessPriority) -> ServiceActionOutcome {
         ServiceActionOutcome::Unsupported
     }
+    /// Enable or disable EcoQoS efficiency mode. Default is unsupported.
+    fn set_process_efficiency_mode(&mut self, _pid: u32, _enabled: bool) -> ServiceActionOutcome {
+        ServiceActionOutcome::Unsupported
+    }
     /// Enable or disable one startup entry. Machine entries return elevation. Default is unsupported.
     fn set_startup_enabled(&mut self, _id: &str, _enabled: bool) -> ServiceActionOutcome {
         ServiceActionOutcome::Unsupported
@@ -669,6 +683,13 @@ impl TelemetrySource for LiveSource {
         }
     }
 
+    fn set_process_efficiency_mode(&mut self, pid: u32, enabled: bool) -> ServiceActionOutcome {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_process_efficiency_mode(pid, enabled),
+            Self::Sysinfo(s) => s.set_process_efficiency_mode(pid, enabled),
+        }
+    }
+
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_startup_enabled(id, enabled),
@@ -717,6 +738,8 @@ pub struct MockSource {
     start_type_failure: Option<ServiceActionOutcome>,
     /// When set, the next priority change returns this and leaves the row alone.
     priority_failure: Option<ServiceActionOutcome>,
+    /// When set, the next efficiency-mode change returns this and leaves the row alone.
+    efficiency_failure: Option<ServiceActionOutcome>,
     /// When set, the next startup toggle returns this and leaves the row alone.
     startup_failure: Option<ServiceActionOutcome>,
     /// When set, the next Run new task returns this and does not add a row.
@@ -725,6 +748,8 @@ pub struct MockSource {
     next_run_pid: u32,
     /// Service name waiting for the next poll to finish a restart.
     pending_restart: Option<String>,
+    /// Per-pid CPU / RAM rings pushed on each sample.
+    process_histories: ProcessHistoryTracker,
 }
 
 impl Default for MockSource {
@@ -754,10 +779,12 @@ impl MockSource {
             interfaces: seed_interfaces(),
             start_type_failure: None,
             priority_failure: None,
+            efficiency_failure: None,
             startup_failure: None,
             run_task_failure: None,
             next_run_pid: 90_000,
             pending_restart: None,
+            process_histories: ProcessHistoryTracker::new(),
             end_failures: Vec::new(),
         };
         let first = src.build_sample();
@@ -778,6 +805,11 @@ impl MockSource {
     /// The next `set_process_priority` returns `outcome` and leaves the row alone.
     pub fn fail_priority(&mut self, outcome: ServiceActionOutcome) {
         self.priority_failure = Some(outcome);
+    }
+
+    /// The next `set_process_efficiency_mode` returns `outcome` and leaves the row alone.
+    pub fn fail_efficiency_mode(&mut self, outcome: ServiceActionOutcome) {
+        self.efficiency_failure = Some(outcome);
     }
 
     /// The next `run_task` returns `outcome` and does not add a row.
@@ -850,6 +882,7 @@ impl MockSource {
             process_network_provenance: Provenance::Measured,
             process_gpu_provenance: Provenance::Measured,
             process_disk_provenance: Provenance::Measured,
+            process_histories: self.process_histories.clone(),
         }
     }
 
@@ -862,6 +895,7 @@ impl MockSource {
         shift_push(&mut self.network_history, net_mbps);
         let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.disk_history, disk_mbps);
+        self.process_histories.push_sample(&sample.processes);
     }
 
     fn drift(&mut self) {
@@ -920,6 +954,9 @@ impl TelemetrySource for MockSource {
             }
         }
         self.processes.retain(|row| !dropped.contains(&row.pid));
+        for pid in &dropped {
+            self.process_histories.remove(*pid);
+        }
         outcome
     }
 
@@ -1011,6 +1048,17 @@ impl TelemetrySource for MockSource {
         ServiceActionOutcome::Failed
     }
 
+    fn set_process_efficiency_mode(&mut self, pid: u32, enabled: bool) -> ServiceActionOutcome {
+        if let Some(outcome) = self.efficiency_failure.take() {
+            return outcome;
+        }
+        if let Some(row) = self.processes.iter_mut().find(|row| row.pid == pid) {
+            row.efficiency_mode = Some(enabled);
+            return ServiceActionOutcome::Ok;
+        }
+        ServiceActionOutcome::Failed
+    }
+
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
         if let Some(outcome) = self.startup_failure.take() {
             return outcome;
@@ -1053,6 +1101,7 @@ impl TelemetrySource for MockSource {
             threads: 1,
             fds: None,
             priority: None,
+            efficiency_mode: Some(false),
         });
         ServiceActionOutcome::Ok
     }
@@ -1123,6 +1172,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(186),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 1204,
@@ -1141,6 +1191,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(64),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 3340,
@@ -1159,6 +1210,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(240),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 5512,
@@ -1177,6 +1229,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(120),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 882,
@@ -1195,6 +1248,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(48),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 910,
@@ -1213,6 +1267,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(32),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 2048,
@@ -1231,6 +1286,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(96),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 7781,
@@ -1249,6 +1305,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(78),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 9901,
@@ -1267,6 +1324,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(54),
             priority: None,
+            efficiency_mode: None,
         },
         ProcessRow {
             pid: 441,
@@ -1285,10 +1343,12 @@ fn seed_processes() -> Vec<ProcessRow> {
             exe: String::new(),
             fds: Some(40),
             priority: None,
+            efficiency_mode: None,
         },
     ];
     for row in &mut rows {
         row.priority = Some(ProcessPriority::Normal);
+        row.efficiency_mode = Some(false);
         if row.exe.is_empty()
             && let Some(token) = row.cmd.split_whitespace().next().map(|token| token.trim_matches('"'))
             && (token.contains('/') || token.contains('\\'))
@@ -2159,6 +2219,26 @@ mod tests {
         assert_eq!(src.set_process_priority(pid, ProcessPriority::Idle), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().process(pid).and_then(|row| row.priority), Some(ProcessPriority::Idle));
         assert_eq!(src.set_process_priority(9_999_999, ProcessPriority::Normal), ServiceActionOutcome::Failed);
+    }
+
+    #[test]
+    fn mock_efficiency_mode_is_stored_per_pid_and_a_failure_is_one_shot() {
+        let mut src = MockSource::new();
+        let pid = src.peek().processes[0].pid;
+        let other = src.peek().processes[1].pid;
+        assert_eq!(src.peek().process(pid).and_then(|row| row.efficiency_mode), Some(false));
+        assert_eq!(src.set_process_efficiency_mode(pid, true), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.efficiency_mode), Some(true));
+        assert_eq!(src.peek().process(other).and_then(|row| row.efficiency_mode), Some(false));
+        assert_eq!(src.set_process_efficiency_mode(pid, false), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.efficiency_mode), Some(false));
+
+        src.fail_efficiency_mode(ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.set_process_efficiency_mode(pid, true), ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.efficiency_mode), Some(false));
+        assert_eq!(src.set_process_efficiency_mode(pid, true), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.efficiency_mode), Some(true));
+        assert_eq!(src.set_process_efficiency_mode(9_999_999, true), ServiceActionOutcome::Failed);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use rune::{El, PointerPress, Tx, el};
 use rune_kit::{Kit, MenuEntry, MenuItem, context_menu};
-use telemetry::{ProcessPriority, ServiceStartType, ServiceStatus, query_process_priority, subtree_pids};
+use telemetry::{ProcessPriority, ServiceStartType, ServiceStatus, query_process_efficiency_mode, query_process_priority, subtree_pids};
 
 use crate::State;
 use crate::ui::socket_identity;
@@ -96,6 +96,7 @@ pub fn push_process_row_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
     // Mock rows keep a stored class. Live samples leave `priority` empty so the
     // sampler does not OpenProcess every PID; query only the menu target.
     let current = proc.as_ref().and_then(|row| row.priority.or_else(|| query_process_priority(row.pid)));
+    let efficiency_mode = proc.as_ref().and_then(|row| row.efficiency_mode.or_else(|| query_process_efficiency_mode(row.pid)));
 
     let mut menu = context_menu(PROCESS_ROW_MENU, el(), Some(point))
         .item(MenuItem::new("View details").key("ctx-view-details").on_select(|s: &mut State| {
@@ -131,6 +132,15 @@ pub fn push_process_row_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
                 .key("ctx-set-priority")
                 .submenu(priority_entries, s.process_menu_priority_open)
                 .on_submenu(|s: &mut State, open| s.process_menu_priority_open = open),
+        )
+        .item(
+            MenuItem::new("Efficiency mode")
+                .key("ctx-efficiency-mode")
+                .checked(efficiency_mode == Some(true))
+                .disabled(proc.is_none())
+                .on_select(|s: &mut State| {
+                    with_live_menu_pid(s, |s, _pid| s.toggle_selected_efficiency_mode());
+                }),
         )
         .separator()
         .item(MenuItem::new("Open file location").key("ctx-open-location").disabled(!has_exe).on_select(|s: &mut State| {
