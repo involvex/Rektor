@@ -3697,19 +3697,30 @@ mod tests {
     fn taskbar_state_busy_badge_and_clears_when_paused_or_disabled() {
         let mut sample = State::default().sample;
         sample.cpu = 80.0;
+        sample.cpu_history[telemetry::HISTORY_LEN - 3..].fill(80.0);
         sample.processes[0].cpu = 25.0;
         sample.processes[1].cpu = 24.9;
         let live = taskbar_state(&sample, false, true);
         assert_eq!(live.shown_progress(), rune::TaskbarProgress::Busy);
         assert_eq!(live.count(), 1);
 
+        sample.cpu = 90.0;
+        sample.cpu_history.fill(0.0);
+        sample.cpu_history[telemetry::HISTORY_LEN - 1] = 90.0;
+        sample.processes[0].cpu = 40.0;
+        let spike = taskbar_state(&sample, false, true);
+        assert_eq!(spike.shown_progress(), rune::TaskbarProgress::None);
+        assert_eq!(spike.count(), 1);
+
         sample.cpu = 79.9;
+        sample.cpu_history[telemetry::HISTORY_LEN - 3..].fill(90.0);
         sample.processes[0].cpu = 10.0;
         let idle = taskbar_state(&sample, false, true);
         assert_eq!(idle.shown_progress(), rune::TaskbarProgress::None);
         assert_eq!(idle.count(), 0);
 
         sample.cpu = 90.0;
+        sample.cpu_history[telemetry::HISTORY_LEN - 3..].fill(90.0);
         sample.processes[0].cpu = 40.0;
         let paused = taskbar_state(&sample, true, true);
         assert_eq!(paused.shown_progress(), rune::TaskbarProgress::None);

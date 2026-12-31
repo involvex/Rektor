@@ -5,6 +5,13 @@ fn main() {
     if let Some(code) = rektor::run_install_cli(std::env::args()) {
         std::process::exit(code);
     }
+    // Windows shows this on the taskbar, title bar, and Alt+Tab. The PE icon
+    // resource covers Explorer before the process starts; the PNG covers `rune dev`
+    // and any launch whose resource failed to embed. Failures stay silent: the
+    // Windows binary has no console.
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
+    drop(rune::set_app_icon(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/rektor.png"))));
     // on_key_capture hears chords before focused fields (Ctrl/Cmd+K, Escape clear, …).
     // Ctrl+Alt+R is registered as a system-wide shortcut; failures stay in Settings because
     // the Windows binary has no console.

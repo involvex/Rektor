@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The taskbar Busy bar waits for three consecutive samples at or above 80% host CPU, so a single spike no longer leaves the button animating as if Rektor were working.
+- The desktop window, taskbar, Alt+Tab, Explorer, and the Windows installer use the Rektor icon instead of the blank default glyph.
+
 ## [0.1.7] - 2026-12-30
 
 ### Added

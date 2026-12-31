@@ -24,7 +24,7 @@ Always on top keeps the window above other windows.
 
 The tray icon is off by default. When it is on, closing the window hides it. The tray menu shows or hides Rektor, or quits. Ctrl+Alt+R shows or hides the window from any app.
 
-The taskbar monitor is on by default. The taskbar button shows Busy while host CPU is at least 80%, and a badge counts processes at or above 25% CPU. Pause clears both.
+The taskbar monitor is on by default. The taskbar button shows Busy after three samples at or above 80% host CPU, and a badge counts processes at or above 25% CPU. Pause clears both.
 
 ## Session history
 

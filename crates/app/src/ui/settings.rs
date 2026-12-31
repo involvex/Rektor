@@ -304,7 +304,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .help(if s.taskbar_monitor {
             "Clear the taskbar Busy bar and badge"
         } else {
-            "Show Busy at 80% host CPU and a badge for processes at 25% CPU"
+            "Show Busy after three samples at 80% host CPU and a badge for processes at 25% CPU"
         });
 
     let mut window_body = col()
@@ -319,7 +319,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         )
         .child(tray_icon)
         .child(
-            text("Taskbar monitor is on by default. The taskbar button shows Busy while host CPU is at least 80%, and a badge counts processes at or above 25% CPU. Pause clears both.")
+            text("Taskbar monitor is on by default. The taskbar button shows Busy after three samples at or above 80% host CPU, and a badge counts processes at or above 25% CPU. Pause clears both.")
                 .font(fonts.ui)
                 .color(k.c.text_muted),
         )
