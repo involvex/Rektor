@@ -1,7 +1,7 @@
 //! Right-hand process & command inspector.
 
-use rune::{El, ScrollSpec, Spring, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune::{El, ScrollSpec, Spring, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, ScrollBarStyle};
 use telemetry::{ProcessPriority, format_bytes, format_pct, format_rate, query_process_priority};
 
 use crate::State;
@@ -110,7 +110,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
                 .child(text("Command").font(fonts.label).color(k.c.text_muted))
-                .child(text(proc.cmd.clone()).font(fonts.mono_sm_plain).color(k.c.text_base).w_full())
+                .child(text(proc.cmd.clone()).font(fonts.mono_sm_plain).color(k.c.text_base).w_full().min_w(0.0).max_lines(0))
                 .child(copy),
         )
         .child(
@@ -133,25 +133,34 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
             col()
                 .key("inspector-provenance")
                 .w_full()
+                .min_w(0.0)
                 .gap(6.0)
                 .child(
                     row()
                         .w_full()
+                        .min_w(0.0)
                         .gap(8.0)
                         .center_y()
                         .child(text("GPU").font(fonts.label).color(k.c.text_muted))
-                        .child(provenance_badge(k, &fonts, s.sample.process_gpu_provenance, "inspector-gpu-provenance"))
-                        .child(el().grow(1.0))
+                        .child(provenance_badge(k, &fonts, s.sample.process_gpu_provenance, "inspector-gpu-provenance")),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .gap(8.0)
+                        .center_y()
                         .child(text("Net").font(fonts.label).color(k.c.text_muted))
                         .child(provenance_badge(k, &fonts, s.sample.process_network_provenance, "inspector-net-provenance")),
                 )
                 .child(
-                    row().w_full().gap(8.0).center_y().child(text("Disk").font(fonts.label).color(k.c.text_muted)).child(provenance_badge(
-                        k,
-                        &fonts,
-                        s.sample.process_disk_provenance,
-                        "inspector-disk-provenance",
-                    )),
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .gap(8.0)
+                        .center_y()
+                        .child(text("Disk").font(fonts.label).color(k.c.text_muted))
+                        .child(provenance_badge(k, &fonts, s.sample.process_disk_provenance, "inspector-disk-provenance")),
                 ),
         )
         .child(
@@ -198,7 +207,16 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
         .motion(SPRING)
-        .child(col().key("inspector-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body))
+        .child(
+            col()
+                .key("inspector-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(body)
+                .scroll_bar_styled(ScrollBarStyle::from_kit(k).always_visible()),
+        )
         .child(open_location)
         .child(end)
 }

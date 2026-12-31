@@ -3224,6 +3224,26 @@ mod tests {
         ] {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
+        assert!(rt.find("startup-impact-banner").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn startup_impact_banner_replaces_unavailable_badges() {
+        let mut rt = runtime();
+        rt.state.section = 4;
+        rt.state.sample.startup_impact = telemetry::StartupImpactAvailability::Denied;
+        rt.frame(0.0);
+        assert!(rt.find("startup-impact-banner").is_some());
+        assert!(rt.find("startup-card-high").is_some());
+        assert!(rt.find("startup-prov-hkcu-run:Docker Desktop").is_none());
+        assert!(rt.find("startup-detail-provenance").is_none());
+        let high = keyed(&rt, "startup-card-high");
+        let shown = high.text.clone().or(high.label.clone()).unwrap_or_default();
+        assert!(
+            shown.contains('—') || rt.elements().iter().any(|el| el.text.as_deref() == Some("—")),
+            "High impact should read an em dash when impact is unavailable, got {shown:?}"
+        );
     }
 
     #[test]

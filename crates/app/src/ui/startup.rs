@@ -2,7 +2,7 @@
 
 use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, Kit, ScrollBar, ScrollBarStyle};
-use telemetry::{StartupApp, StartupSortColumn, visible_startup};
+use telemetry::{StartupApp, StartupImpactAvailability, StartupSortColumn, visible_startup};
 
 use crate::State;
 use crate::settings_file::PanelId;
@@ -71,7 +71,17 @@ fn sort_header_grow(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str
         .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }))
 }
 
-fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected: bool) -> El {
+fn startup_provenance_cell(k: &Kit, fonts: &UiFonts, app: &StartupApp, impact_available: bool) -> El {
+    if impact_available {
+        provenance_badge(k, fonts, app.impact.provenance(), &format!("startup-prov-{}", app.id))
+    } else {
+        // Host-level unavailability is explained once in the banner. A dash keeps the
+        // column from repeating Unavailable on every row.
+        text("—").font(fonts.mono_sm).color(k.c.text_muted)
+    }
+}
+
+fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected: bool, impact_available: bool) -> El {
     let id = app.id.clone();
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let name_font = if selected { fonts.ui_semi } else { fonts.ui };
@@ -114,12 +124,7 @@ fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected:
                             k.c.text_muted
                         })))
                         .child(row().w(72.0).child(text(app.impact.as_str()).font(fonts.mono_sm).color(k.c.text_muted)))
-                        .child(row().w(110.0).child(provenance_badge(
-                            k,
-                            fonts,
-                            app.impact.provenance(),
-                            &format!("startup-prov-{}", app.id),
-                        )))
+                        .child(row().w(110.0).child(startup_provenance_cell(k, fonts, app, impact_available)))
                         .child(row().w(140.0).clip_rounded(0.0).child(
                             text(app.location.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade(),
                         ))
@@ -136,7 +141,12 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
     let row_h = row_h(s.font_size);
     let enabled = apps.iter().filter(|a| a.enabled).count();
     let disabled = apps.len().saturating_sub(enabled);
-    let high = apps.iter().filter(|a| a.impact == telemetry::StartupImpact::High).count();
+    let impact_available = s.sample.startup_impact == StartupImpactAvailability::Available;
+    let high = if impact_available {
+        apps.iter().filter(|a| a.impact == telemetry::StartupImpact::High).count().to_string()
+    } else {
+        "—".into()
+    };
 
     let cards = row()
         .key("startup-cards")
@@ -145,7 +155,7 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .child(summary_card(k, &fonts, "startup-card-total", "Entries", format!("{}", apps.len())))
         .child(summary_card(k, &fonts, "startup-card-enabled", "Enabled", format!("{enabled}")))
         .child(summary_card(k, &fonts, "startup-card-disabled", "Disabled", format!("{disabled}")))
-        .child(summary_card(k, &fonts, "startup-card-high", "High impact", format!("{high}")));
+        .child(summary_card(k, &fonts, "startup-card-high", "High impact", high));
 
     let rows = visible_startup(apps, &s.startup_query.text, s.startup_filter, s.startup_sort, s.startup_sort_dir);
     let mut body = col().key("startup-body").w_full();
@@ -159,7 +169,7 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         );
     } else {
         for app in rows {
-            body = body.child(startup_row(k, &fonts, row_h, app, s.selected_startup.as_deref() == Some(app.id.as_str())));
+            body = body.child(startup_row(k, &fonts, row_h, app, s.selected_startup.as_deref() == Some(app.id.as_str()), impact_available));
         }
     }
 
@@ -180,25 +190,44 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(text(app.name.clone()).font(fonts.ui_semi).color(k.c.text_base))
-                .child(text(app.command.clone()).font(fonts.mono_sm).color(k.c.text_muted))
-                .child(text(format!("Location · {}", app.location)).font(fonts.mono_sm).color(k.c.text_muted))
+                .child(text(app.command.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().min_w(0.0).max_lines(3))
+                .child(
+                    text(format!("Location · {}", app.location))
+                        .font(fonts.mono_sm)
+                        .color(k.c.text_muted)
+                        .w_full()
+                        .min_w(0.0)
+                        .max_lines(1)
+                        .truncate_fade(),
+                )
                 .child(
                     text(format!("{} · Impact {}", if app.enabled { "Enabled" } else { "Disabled" }, app.impact.as_str()))
                         .font(fonts.mono_sm)
-                        .color(k.c.text_muted),
+                        .color(k.c.text_muted)
+                        .w_full()
+                        .min_w(0.0)
+                        .max_lines(1)
+                        .truncate_fade(),
                 )
-                .child(
-                    row().gap(8.0).center_y().child(text("Provenance").font(fonts.mono_sm).color(k.c.text_muted)).child(provenance_badge(
-                        k,
-                        &fonts,
-                        app.impact.provenance(),
-                        "startup-detail-provenance",
-                    )),
-                )
+                .child(if impact_available {
+                    row()
+                        .w_full()
+                        .min_w(0.0)
+                        .gap(8.0)
+                        .center_y()
+                        .child(text("Provenance").font(fonts.mono_sm).color(k.c.text_muted))
+                        .child(provenance_badge(k, &fonts, app.impact.provenance(), "startup-detail-provenance"))
+                } else {
+                    text(s.sample.startup_impact.reason()).font(fonts.ui).color(k.c.text_muted).w_full().min_w(0.0).max_lines(4)
+                })
                 .child(
                     text(if app.publisher.is_empty() { "Publisher unknown".into() } else { format!("Publisher · {}", app.publisher) })
                         .font(fonts.mono_sm)
-                        .color(k.c.text_muted),
+                        .color(k.c.text_muted)
+                        .w_full()
+                        .min_w(0.0)
+                        .max_lines(1)
+                        .truncate_fade(),
                 )
                 .child(
                     Button::new(if app.enabled { "Disable" } else { "Enable" })
@@ -257,9 +286,22 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                 .scroll_bar_styled(ScrollBarStyle::from_kit(k).always_visible()),
         );
 
-    let page = col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
+    let mut page = col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01).child(cards);
+    if !impact_available {
+        page = page.child(
+            row()
+                .key("startup-impact-banner")
+                .w_full()
+                .min_w(0.0)
+                .padding(10.0)
+                .radius(RADIUS)
+                .fill(k.c.bg_deep)
+                .border(1.0, k.c.border_muted)
+                .child(text(s.sample.startup_impact.reason()).font(fonts.ui).color(k.c.text_muted).w_full().min_w(0.0).max_lines(3)),
+        );
+    }
     let table = table_with_menu(STARTUP_ROW_MENU, table, s.startup_menu.as_ref().map(|(_, point)| *point), k);
-    page.child(cards).child(
+    page.child(
         row()
             .key("startup-split")
             .w_full()

@@ -7,13 +7,13 @@ use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_BINARY};
 
 use super::{
-    StartupApp, StartupImpact, StartupOrigin, apply_startup_impact, decode_startup_approved, encode_startup_approved,
-    parse_startup_info_xml,
+    StartupApp, StartupImpact, StartupImpactAvailability, StartupOrigin, apply_startup_impact, classify_startup_impact_availability,
+    decode_startup_approved, encode_startup_approved, newest_startup_info_name, parse_startup_info_xml,
 };
 use crate::normalize_cmd;
 use crate::services::{ERROR_ACCESS_DENIED, ERROR_PRIVILEGE_NOT_HELD, ServiceActionOutcome};
 
-pub fn collect() -> Vec<StartupApp> {
+pub fn collect() -> (Vec<StartupApp>, StartupImpactAvailability) {
     let mut out = Vec::new();
     out.extend(collect_run_key(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", r"HKCU\...\Run", "hkcu-run"));
     out.extend(collect_run_key(HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run", r"HKLM\...\Run", "hklm-run"));
@@ -30,11 +30,19 @@ pub fn collect() -> Vec<StartupApp> {
         out.extend(collect_startup_folder(&dir, "Startup folder (common)", "startup-common"));
     }
     out.sort_by_key(|a| a.name.to_ascii_lowercase());
-    if let Some(xml) = read_newest_startup_info_xml() {
-        let measures = parse_startup_info_xml(&xml);
-        apply_startup_impact(&mut out, &measures);
-    }
-    out
+    let availability = match read_newest_startup_info_xml() {
+        StartupInfoRead::Xml(xml) => {
+            let measures = parse_startup_info_xml(&xml);
+            let availability = classify_startup_impact_availability(false, true, measures.len());
+            if availability == StartupImpactAvailability::Available {
+                apply_startup_impact(&mut out, &measures);
+            }
+            availability
+        }
+        StartupInfoRead::Denied => classify_startup_impact_availability(true, false, 0),
+        StartupInfoRead::Missing => classify_startup_impact_availability(false, false, 0),
+    };
+    (out, availability)
 }
 
 fn collect_run_key(hive: winreg::HKEY, path: &str, location: &str, id_prefix: &str) -> Vec<StartupApp> {
@@ -157,31 +165,57 @@ fn guess_publisher(name: &str) -> String {
     if lower.contains("microsoft") || lower.contains("windows") || lower.contains("onedrive") { "Microsoft".into() } else { String::new() }
 }
 
-/// Best-effort read of the newest WDI StartupInfo XML (access often needs elevation).
-fn read_newest_startup_info_xml() -> Option<String> {
-    let windir = std::env::var_os("WINDIR")?;
-    let dir = PathBuf::from(windir).join("System32").join("WDI").join("LogFiles").join("StartupInfo");
-    let path = newest_startup_info(&dir)?;
-    let bytes = fs::read(&path).ok()?;
-    decode_startup_info_bytes(&bytes)
+enum StartupInfoRead {
+    Xml(String),
+    Denied,
+    Missing,
 }
 
-fn newest_startup_info(dir: &Path) -> Option<PathBuf> {
-    let entries = fs::read_dir(dir).ok()?;
-    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+/// Read the newest WDI StartupInfo XML. Access denied is reported, not swallowed.
+fn read_newest_startup_info_xml() -> StartupInfoRead {
+    let Some(windir) = std::env::var_os("WINDIR") else {
+        return StartupInfoRead::Missing;
+    };
+    let dir = PathBuf::from(windir).join("System32").join("WDI").join("LogFiles").join("StartupInfo");
+    let path = match newest_startup_info(&dir) {
+        Ok(Some(path)) => path,
+        Ok(None) => return StartupInfoRead::Missing,
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return StartupInfoRead::Denied,
+        Err(_) => return StartupInfoRead::Missing,
+    };
+    match fs::read(&path) {
+        Ok(bytes) => match decode_startup_info_bytes(&bytes) {
+            Some(xml) => StartupInfoRead::Xml(xml),
+            None => StartupInfoRead::Missing,
+        },
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => StartupInfoRead::Denied,
+        Err(_) => StartupInfoRead::Missing,
+    }
+}
+
+fn newest_startup_info(dir: &Path) -> std::io::Result<Option<PathBuf>> {
+    let entries = fs::read_dir(dir)?;
+    let mut candidates = Vec::new();
     for entry in entries.filter_map(|e| e.ok()) {
         let path = entry.path();
-        let name = path.file_name()?.to_string_lossy();
-        if !name.contains("_StartupInfo") || !name.ends_with(".xml") {
+        let Some(name) = path.file_name().map(|name| name.to_string_lossy().into_owned()) else {
             continue;
-        }
-        let modified = entry.metadata().ok()?.modified().ok()?;
-        match &best {
-            Some((t, _)) if *t >= modified => {}
-            _ => best = Some((modified, path)),
-        }
+        };
+        let modified = entry
+            .metadata()
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok().map(|duration| duration.as_millis() as u64));
+        candidates.push((name, modified, path));
     }
-    best.map(|(_, p)| p)
+    let best = {
+        let names: Vec<(&str, Option<u64>)> = candidates.iter().map(|(name, modified, _)| (name.as_str(), *modified)).collect();
+        newest_startup_info_name(names).map(str::to_string)
+    };
+    let Some(best) = best else {
+        return Ok(None);
+    };
+    Ok(candidates.into_iter().find(|(name, _, _)| name == &best).map(|(_, _, path)| path))
 }
 
 fn decode_startup_info_bytes(bytes: &[u8]) -> Option<String> {

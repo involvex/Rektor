@@ -126,8 +126,9 @@ fn heat_cpu_gpu(k: &Kit, value: f32) -> Color {
 }
 
 fn heat_ram(k: &Kit, bytes: u64) -> Color {
-    const WARM: u64 = 512 * 1024 * 1024;
-    const HOT: u64 = 2 * 1024 * 1024 * 1024;
+    // A 512 MB process is ordinary on a 32 GB host. Warm starts at 1 GB, hot at 4 GB.
+    const WARM: u64 = 1024 * 1024 * 1024;
+    const HOT: u64 = 4 * 1024 * 1024 * 1024;
     if bytes >= HOT {
         rune_theme_opencode::scale("coral", k.dark, 8)
     } else if bytes >= WARM {

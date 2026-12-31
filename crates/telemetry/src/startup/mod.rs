@@ -135,6 +135,70 @@ pub struct StartupMeasure {
     pub disk_bytes: u64,
 }
 
+/// Whether this host could read WDI StartupInfo measurements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartupImpactAvailability {
+    /// A StartupInfo file was readable and at least one process measurement parsed.
+    Available,
+    /// The StartupInfo folder or file returned access denied.
+    Denied,
+    /// The folder or file is absent, or a readable file produced no measurements.
+    Missing,
+}
+
+impl StartupImpactAvailability {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Available => "Available",
+            Self::Denied => "Denied",
+            Self::Missing => "Missing",
+        }
+    }
+
+    /// Short reason shown when impact cannot be measured on this host.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Available => "Startup impact was measured from WDI StartupInfo.",
+            Self::Denied => {
+                "Startup impact unavailable on this host — Windows stores it in WDI diagnostics, which this app cannot read without elevation."
+            }
+            Self::Missing => "Startup impact unavailable on this host — no StartupInfo measurements were found on this host.",
+        }
+    }
+}
+
+/// Map a WDI StartupInfo read onto availability. Pure: tests do not touch `C:\Windows`.
+pub fn classify_startup_impact_availability(denied: bool, readable: bool, measures: usize) -> StartupImpactAvailability {
+    if denied {
+        StartupImpactAvailability::Denied
+    } else if readable && measures > 0 {
+        StartupImpactAvailability::Available
+    } else {
+        StartupImpactAvailability::Missing
+    }
+}
+
+/// Newest `*_StartupInfo*.xml` name. Entries whose timestamp is missing are skipped.
+pub fn newest_startup_info_name<'a, I>(entries: I) -> Option<&'a str>
+where
+    I: IntoIterator<Item = (&'a str, Option<u64>)>,
+{
+    let mut best: Option<(u64, &'a str)> = None;
+    for (name, modified) in entries {
+        if !name.contains("_StartupInfo") || !name.ends_with(".xml") {
+            continue;
+        }
+        let Some(modified) = modified else {
+            continue;
+        };
+        match best {
+            Some((best_time, _)) if best_time >= modified => {}
+            _ => best = Some((modified, name)),
+        }
+    }
+    best.map(|(_, name)| name)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartupFilter {
     All,
@@ -237,20 +301,56 @@ fn match_measure<'a>(command: &str, measures: &'a [StartupMeasure]) -> Option<&'
         return Some(m);
     }
     let exe = exe_basename(&cmd_lower);
-    if exe.is_empty() {
+    if !exe.is_empty()
+        && let Some(m) = measures.iter().find(|m| {
+            let m_exe = exe_basename(&m.command_line.to_ascii_lowercase());
+            !m_exe.is_empty() && m_exe == exe
+        })
+    {
+        return Some(m);
+    }
+    // Startup-folder commands are often the `.lnk` path. Match the file stem so
+    // `ExplorerTabUtility.lnk` still pairs with a measured `ExplorerTabUtility.exe`.
+    let stem = file_stem(&cmd_lower);
+    if stem.is_empty() {
         return None;
     }
     measures.iter().find(|m| {
-        let m_exe = exe_basename(&m.command_line.to_ascii_lowercase());
-        !m_exe.is_empty() && m_exe == exe
+        let m_stem = file_stem(&m.command_line.to_ascii_lowercase());
+        !m_stem.is_empty() && m_stem == stem
     })
 }
 
 fn exe_basename(command: &str) -> String {
-    let trimmed = command.trim().trim_matches('"');
-    let path = trimmed.split_whitespace().next().unwrap_or(trimmed);
-    let path = path.trim_matches('"');
+    command_file_name(command)
+}
+
+fn file_stem(command: &str) -> String {
+    let name = command_file_name(command);
+    let stem = name.rsplit_once('.').map(|(stem, _)| stem).unwrap_or(name.as_str());
+    stem.to_string()
+}
+
+fn command_file_name(command: &str) -> String {
+    let path = executable_path(command);
     path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase()
+}
+
+/// Executable path inside a command line. Quoted paths and unquoted paths with
+/// spaces keep the file name after the last separator; arguments follow that name.
+fn executable_path(command: &str) -> &str {
+    let command = command.trim();
+    if let Some(rest) = command.strip_prefix('"')
+        && let Some(end) = rest.find('"')
+    {
+        return &rest[..end];
+    }
+    if let Some(sep) = command.rfind(['\\', '/']) {
+        let file = &command[sep + 1..];
+        let file_end = file.find(char::is_whitespace).unwrap_or(file.len());
+        return &command[..sep + 1 + file_end];
+    }
+    command.split_whitespace().next().unwrap_or(command)
 }
 
 pub fn filter_startup<'a>(rows: &'a [StartupApp], query: &str, filter: StartupFilter) -> Vec<&'a StartupApp> {
@@ -300,14 +400,14 @@ pub fn visible_startup<'a>(
     out
 }
 
-pub fn collect_startup_apps() -> Vec<StartupApp> {
+pub fn collect_startup_apps() -> (Vec<StartupApp>, StartupImpactAvailability) {
     #[cfg(windows)]
     {
         windows::collect()
     }
     #[cfg(not(windows))]
     {
-        Vec::new()
+        (Vec::new(), StartupImpactAvailability::Missing)
     }
 }
 
@@ -482,6 +582,43 @@ mod tests {
         assert_eq!(notion.impact, StartupImpact::NotMeasured);
         assert_eq!(docker.impact.provenance(), Provenance::Measured);
         assert_eq!(notion.impact.provenance(), Provenance::Unavailable);
+    }
+
+    #[test]
+    fn startup_folder_lnk_matches_measured_exe_stem() {
+        let mut rows = seed_startup_apps();
+        for row in rows.iter_mut() {
+            row.impact = StartupImpact::NotMeasured;
+        }
+        let measures =
+            vec![StartupMeasure { command_line: normalize_cmd(r#""C:\Program Files\Notion\Notion.exe""#), cpu_us: 1000, disk_bytes: 1024 }];
+        apply_startup_impact(&mut rows, &measures);
+        let notion = rows.iter().find(|r| r.name == "Notion").unwrap();
+        assert_eq!(notion.impact, StartupImpact::Low);
+        assert_eq!(notion.impact.provenance(), Provenance::Measured);
+    }
+
+    #[test]
+    fn availability_maps_denied_readable_and_empty() {
+        assert_eq!(classify_startup_impact_availability(true, false, 0), StartupImpactAvailability::Denied);
+        assert_eq!(classify_startup_impact_availability(false, true, 2), StartupImpactAvailability::Available);
+        assert_eq!(classify_startup_impact_availability(false, true, 0), StartupImpactAvailability::Missing);
+        assert_eq!(classify_startup_impact_availability(false, false, 0), StartupImpactAvailability::Missing);
+        assert!(StartupImpactAvailability::Denied.reason().contains("elevation"));
+        assert!(StartupImpactAvailability::Missing.reason().contains("no StartupInfo"));
+    }
+
+    #[test]
+    fn newest_startup_info_skips_bad_timestamps_and_other_names() {
+        let entries = [
+            ("notes.txt", Some(9)),
+            ("boot_StartupInfo.xml", None),
+            ("old_StartupInfo.xml", Some(10)),
+            ("new_StartupInfo.xml", Some(20)),
+            ("tie_StartupInfo.xml", Some(20)),
+        ];
+        assert_eq!(newest_startup_info_name(entries), Some("new_StartupInfo.xml"));
+        assert_eq!(newest_startup_info_name([("only_StartupInfo.xml", None)]), None);
     }
 
     #[test]

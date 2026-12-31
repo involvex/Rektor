@@ -18,7 +18,7 @@ use crate::services::{
     stop_service as scm_stop_service,
 };
 use crate::sockets::{SocketRow, attach_socket_process_names, collect_socket_snapshot};
-use crate::startup::{StartupApp, collect_startup_apps};
+use crate::startup::{StartupApp, StartupImpactAvailability, collect_startup_apps};
 use crate::{
     EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessRow, Provenance, TelemetrySource, keep_last_nonempty,
     machine_cpu_pct, normalize_cmd, shift_push, vram_commit_pct,
@@ -55,6 +55,7 @@ pub struct SysinfoSource {
     startup_stale: bool,
     services_stale: bool,
     sockets_stale: bool,
+    startup_impact: StartupImpactAvailability,
     /// Name and deadline for a restart that returned [`ServiceActionOutcome::Pending`].
     pending_restart: Option<(String, Instant)>,
     last_lists_refresh: Instant,
@@ -124,6 +125,7 @@ impl SysinfoSource {
             startup_stale: false,
             services_stale: false,
             sockets_stale: false,
+            startup_impact: StartupImpactAvailability::Missing,
             pending_restart: None,
             last_lists_refresh: Instant::now(),
             cpu_history: [0.0; HISTORY_LEN],
@@ -182,12 +184,17 @@ impl SysinfoSource {
         if !force && !due {
             return;
         }
-        let (startup, startup_stale) = keep_last_nonempty(std::mem::take(&mut self.startup_apps), collect_startup_apps());
+        let (fresh_startup, fresh_impact) = collect_startup_apps();
+        let previous_impact = self.startup_impact;
+        let (startup, startup_stale) = keep_last_nonempty(std::mem::take(&mut self.startup_apps), fresh_startup);
         let (services, services_stale) = keep_last_nonempty(std::mem::take(&mut self.services), collect_services());
         self.startup_apps = startup;
         self.services = services;
         self.startup_stale = startup_stale;
         self.services_stale = services_stale;
+        // A stale list was collected under the previous availability. Keep that
+        // classification with the rows instead of replacing it with this failed collect.
+        self.startup_impact = if startup_stale { previous_impact } else { fresh_impact };
         self.last_lists_refresh = Instant::now();
     }
 
@@ -359,6 +366,7 @@ impl SysinfoSource {
             sockets_stale: self.sockets_stale,
             startup_stale: self.startup_stale,
             services_stale: self.services_stale,
+            startup_impact: self.startup_impact,
             process_network_provenance: self.last_net_provenance,
             process_gpu_provenance: self.last_gpu_provenance,
             process_disk_provenance: self.last_disk_provenance,
