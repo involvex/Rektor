@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{Color, El, GrowthSpec, ScrollSpec, col, el, row, text};
-use rune_kit::Kit;
+use rune_kit::{Kit, ScrollBar, ScrollBarStyle};
 use telemetry::{HISTORY_LEN, NetIface, SocketRow, SocketSortColumn, capped_visible_sockets, format_bytes, format_rate, history_ago_label};
 
 use crate::State;
@@ -71,19 +71,37 @@ fn detail_row(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, value: String, 
 
 fn talker_row(k: &Kit, fonts: &UiFonts, row_h: f32, name: &str, pid: u32, rate: u64, selected: bool) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
-    row()
+    let name_font = if selected { fonts.ui_semi } else { fonts.ui };
+    col()
         .key(format!("talker-{pid}"))
         .w_full()
-        .h(row_h)
-        .px(10.0)
-        .gap(8.0)
-        .center_y()
-        .fill(bg)
-        .on_press(move |s: &mut State| s.selected_pid = Some(pid))
-        .child(row().w(140.0).child(text(name.to_string()).font(fonts.ui).color(k.c.text_base).truncate()))
-        .child(row().w(72.0).child(text(format!("{pid}")).font(fonts.mono).color(k.c.text_muted)))
-        .child(el().grow(1.0))
-        .child(text(format_rate(rate)).font(fonts.mono).color(k.c.text_base))
+        .role("row")
+        .label(name.to_string())
+        .help(format!("{name}, PID {pid}, {} — open in Processes", format_rate(rate)))
+        .child(
+            row()
+                .w_full()
+                .h(row_h)
+                .fill(bg)
+                .on_press(move |s: &mut State| {
+                    s.selected_pid = Some(pid);
+                    s.set_section(crate::SECTION_PROCESSES);
+                    s.set_inspector_open(true);
+                })
+                .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
+                .child(
+                    row()
+                        .grow(1.0)
+                        .h_full()
+                        .px(10.0)
+                        .gap(8.0)
+                        .center_y()
+                        .child(row().w(140.0).child(text(name.to_string()).font(name_font).color(k.c.text_base).truncate()))
+                        .child(row().w(72.0).child(text(format!("{pid}")).font(fonts.mono).color(k.c.text_muted)))
+                        .child(el().grow(1.0))
+                        .child(text(format_rate(rate)).font(fonts.mono).color(k.c.text_base)),
+                ),
+        )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -145,6 +163,7 @@ fn socket_row(k: &Kit, fonts: &UiFonts, row_h: f32, sock: &SocketRow, selected: 
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let pid = sock.pid;
     let name = if sock.process_name.is_empty() { "—".to_string() } else { sock.process_name.clone() };
+    let name_font = if selected { fonts.ui_semi } else { fonts.ui };
     col()
         .key(key)
         .w_full()
@@ -155,9 +174,6 @@ fn socket_row(k: &Kit, fonts: &UiFonts, row_h: f32, sock: &SocketRow, selected: 
             row()
                 .w_full()
                 .h(row_h)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
                 .fill(bg)
                 .on_press(move |s: &mut State| {
                     if pid != 0 {
@@ -170,14 +186,27 @@ fn socket_row(k: &Kit, fonts: &UiFonts, row_h: f32, sock: &SocketRow, selected: 
                         s.open_socket_menu(identity.clone(), point);
                     }
                 })
-                .child(row().w(120.0).child(text(name).font(fonts.ui).color(k.c.text_base).truncate()))
+                .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
                 .child(
-                    row().w(64.0).child(text(if pid == 0 { "—".into() } else { format!("{pid}") }).font(fonts.mono).color(k.c.text_muted)),
-                )
-                .child(row().w(48.0).child(text(sock.protocol).font(fonts.mono_sm).color(k.c.text_muted)))
-                .child(row().w(170.0).child(text(sock.local_addr.clone()).font(fonts.mono_sm).color(k.c.text_base).truncate()))
-                .child(row().w(170.0).child(text(sock.remote_addr.clone()).font(fonts.mono_sm).color(k.c.text_base).truncate()))
-                .child(el().grow(1.0).min_w(0.0).child(text(sock.state.clone()).font(fonts.mono_sm).color(k.c.text_muted).truncate())),
+                    row()
+                        .grow(1.0)
+                        .h_full()
+                        .px(10.0)
+                        .gap(8.0)
+                        .center_y()
+                        .child(row().w(120.0).child(text(name).font(name_font).color(k.c.text_base).truncate()))
+                        .child(
+                            row()
+                                .w(64.0)
+                                .child(text(if pid == 0 { "—".into() } else { format!("{pid}") }).font(fonts.mono).color(k.c.text_muted)),
+                        )
+                        .child(row().w(48.0).child(text(sock.protocol).font(fonts.mono_sm).color(k.c.text_muted)))
+                        .child(row().w(170.0).child(text(sock.local_addr.clone()).font(fonts.mono_sm).color(k.c.text_base).truncate()))
+                        .child(row().w(170.0).child(text(sock.remote_addr.clone()).font(fonts.mono_sm).color(k.c.text_base).truncate()))
+                        .child(
+                            el().grow(1.0).min_w(0.0).child(text(sock.state.clone()).font(fonts.mono_sm).color(k.c.text_muted).truncate()),
+                        ),
+                ),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
 }
@@ -189,7 +218,6 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
     let row_stride = row_stride(s.font_size);
     let detail_h = control_h(s.font_size, 28.0);
     let mint = rune_theme_opencode::scale("mint", k.dark, 8);
-    let cobalt = rune_theme_opencode::scale("cobalt", k.dark, 8);
 
     let selected_name = s.selected_iface.clone().or_else(|| sample.interfaces.first().map(|i| i.name.clone()));
     let selected = selected_name.as_deref().and_then(|n| sample.iface(n)).or_else(|| sample.interfaces.first());
@@ -233,23 +261,17 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         .child(text("Host throughput").font(fonts.title).color(k.c.text_base))
         .child(text(subtitle).font(fonts.mono_sm).color(k.c.text_muted))
         .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .child(
-                    row().gap(6.0).center_y().child(el().size(8.0, 8.0).radius(4.0).fill(mint)).child(
-                        text(format!("↓ Rx {}", format_rate(selected.map(|i| i.received_bps).unwrap_or(sample.network_down_bps))))
-                            .font(fonts.mono_sm)
-                            .color(k.c.text_muted),
-                    ),
-                )
-                .child(
-                    row().gap(6.0).center_y().child(el().size(8.0, 8.0).radius(4.0).fill(cobalt)).child(
-                        text(format!("↑ Tx {}", format_rate(selected.map(|i| i.transmitted_bps).unwrap_or(sample.network_up_bps))))
-                            .font(fonts.mono_sm)
-                            .color(k.c.text_muted),
-                    ),
+            row().w_full().gap(12.0).child(
+                row().gap(6.0).center_y().child(el().size(8.0, 8.0).radius(4.0).fill(mint)).child(
+                    text(format!(
+                        "Host throughput · ↓ {}  ↑ {}",
+                        format_rate(selected.map(|i| i.received_bps).unwrap_or(sample.network_down_bps)),
+                        format_rate(selected.map(|i| i.transmitted_bps).unwrap_or(sample.network_up_bps))
+                    ))
+                    .font(fonts.mono_sm)
+                    .color(k.c.text_muted),
                 ),
+            ),
         )
         .child(
             col()
@@ -305,13 +327,25 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         ))
         .child(detail_row(k, &fonts, detail_h, "Hostname", sample.hostname.clone(), false));
 
-    let mut talkers: Vec<_> = sample.processes.iter().collect();
+    let mut talkers: Vec<_> = sample.processes.iter().filter(|p| p.network_bps > 0).collect();
     talkers.sort_by_key(|a| std::cmp::Reverse(a.network_bps));
     talkers.truncate(12);
 
     let mut talker_list = col().key("talker-list").w_full();
-    for p in talkers {
-        talker_list = talker_list.child(talker_row(k, &fonts, row_h, &p.name, p.pid, p.network_bps, s.selected_pid == Some(p.pid)));
+    if talkers.is_empty() {
+        talker_list = talker_list.child(
+            row()
+                .key("talker-empty")
+                .w_full()
+                .h(48.0)
+                .px(12.0)
+                .center_y()
+                .child(text("No network activity this sample.").font(fonts.ui).color(k.c.text_muted)),
+        );
+    } else {
+        for p in talkers {
+            talker_list = talker_list.child(talker_row(k, &fonts, row_h, &p.name, p.pid, p.network_bps, s.selected_pid == Some(p.pid)));
+        }
     }
 
     let talkers_panel = col()
@@ -331,6 +365,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
+                .child(el().w(3.0))
                 .child(row().w(140.0).child(text("Process").font(fonts.label).color(k.c.text_muted)))
                 .child(row().w(72.0).child(text("PID").font(fonts.label).color(k.c.text_muted)))
                 .child(el().grow(1.0))
@@ -412,25 +447,38 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
-        .child(
-            col().key("socket-header").w_full().role("row").help("Socket columns").child(
-                row()
-                    .w_full()
-                    .h(row_h)
-                    .px(10.0)
-                    .gap(8.0)
-                    .center_y()
-                    .fill(k.c.layer_01)
-                    .child(sort_header(k, &fonts, row_h, "Process", "socket-sort-process", SocketSortColumn::Process, s, 120.0))
-                    .child(sort_header(k, &fonts, row_h, "PID", "socket-sort-pid", SocketSortColumn::Pid, s, 64.0))
-                    .child(sort_header(k, &fonts, row_h, "Proto", "socket-sort-protocol", SocketSortColumn::Protocol, s, 48.0))
-                    .child(sort_header(k, &fonts, row_h, "Local", "socket-sort-local", SocketSortColumn::Local, s, 170.0))
-                    .child(sort_header(k, &fonts, row_h, "Remote", "socket-sort-remote", SocketSortColumn::Remote, s, 170.0))
-                    .child(sort_header_grow(k, &fonts, row_h, "State", "socket-sort-state", SocketSortColumn::State, s)),
-            ),
-        )
+        .child({
+            let mut header = row()
+                .w_full()
+                .h(row_h)
+                .px(10.0)
+                .gap(8.0)
+                .center_y()
+                .fill(k.c.layer_01)
+                .child(el().w(3.0))
+                .child(sort_header(k, &fonts, row_h, "Process", "socket-sort-process", SocketSortColumn::Process, s, 120.0))
+                .child(sort_header(k, &fonts, row_h, "PID", "socket-sort-pid", SocketSortColumn::Pid, s, 64.0))
+                .child(sort_header(k, &fonts, row_h, "Proto", "socket-sort-protocol", SocketSortColumn::Protocol, s, 48.0))
+                .child(sort_header(k, &fonts, row_h, "Local", "socket-sort-local", SocketSortColumn::Local, s, 170.0))
+                .child(sort_header(k, &fonts, row_h, "Remote", "socket-sort-remote", SocketSortColumn::Remote, s, 170.0))
+                .child(sort_header_grow(k, &fonts, row_h, "State", "socket-sort-state", SocketSortColumn::State, s));
+            if s.sample.sockets_stale {
+                header = header.child(super::provenance::stale_badge(k, &fonts, "stale-sockets"));
+            }
+            col().key("socket-header").w_full().role("row").help("Socket columns").child(header)
+        })
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(col().key("socket-scroll").w_full().grow(1.0).min_h(0.0).min_w(0.0).scroll(ScrollSpec::default()).child(socket_body));
+        .child(
+            col()
+                .key("socket-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .min_w(0.0)
+                .scroll(ScrollSpec::default())
+                .child(socket_body)
+                .scroll_bar_styled(ScrollBarStyle::from_kit(k).always_visible()),
+        );
 
     if total > shown {
         sockets_panel = sockets_panel.child(el().w_full().h(1.0).fill(k.c.border_muted)).child(
@@ -445,10 +493,7 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         );
     }
 
-    let mut page = col().key("content").grow(1.0).h_full().min_h(0.0).padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
-    if s.sample.sockets_stale {
-        page = page.child(super::provenance::stale_badge(k, &fonts, "stale-sockets"));
-    }
+    let page = col().key("content").grow(1.0).h_full().min_h(0.0).padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
     let sockets = table_with_menu(SOCKET_ROW_MENU, sockets_panel, s.socket_menu.as_ref().map(|(_, point)| *point), k);
     page.child(cards)
         .child(row().key("net-body").w_full().min_w(0.0).child(chart).child(panel_splitter(s, k, PanelId::NetSummary)).child(summary))

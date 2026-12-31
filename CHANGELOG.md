@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Socket, Startup Apps, Services, and GPU consumer tables keep an always-visible scrollbar, matching Processes. Selected rows on those tables use the same accent bar and semibold name as Processes.
+- Empty tables share one 48px message, including a Processes filter-miss line and a talkers empty line when no process has network activity.
+- The Stale badge sits in the table header so it no longer shifts the page down.
+- The Network chart legend names the single host-throughput series.
+
 ### Fixed
 
 - The taskbar Busy bar waits for three consecutive samples at or above 80% host CPU, so a single spike no longer leaves the button animating as if Rektor were working.
 - The desktop window, taskbar, Alt+Tab, Explorer, and the Windows installer use the Rektor icon instead of the blank default glyph.
+- The Processes guide no longer claims table cells carry provenance badges.
 
 ## [0.1.7] - 2026-12-30
 

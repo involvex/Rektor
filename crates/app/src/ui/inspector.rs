@@ -65,6 +65,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
             .radius(RADIUS)
             .fill(k.c.bg_deep)
             .border(1.0, k.c.border_muted)
+            .motion(SPRING)
             .child(text("Process ended").font(fonts.ui).color(k.c.text_muted));
     };
 
@@ -127,7 +128,7 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
             format_rate(proc.network_bps),
             true,
         )))
-        .child(row().w_full().gap(8.0).child(breakdown(k, &fonts, "Disk", format_rate(proc.disk_bps), true)).child(el().grow(1.0)))
+        .child(row().w_full().gap(8.0).child(breakdown(k, &fonts, "Disk", format_rate(proc.disk_bps), true).w_full()))
         .child(
             col()
                 .key("inspector-provenance")

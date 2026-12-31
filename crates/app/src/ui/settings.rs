@@ -473,7 +473,7 @@ pub fn settings_workspace(s: &State, k: &Kit) -> El {
         .grow(1.0)
         .h_full()
         .min_h(0.0)
-        .padding(16.0)
+        .padding(12.0)
         .gap(12.0)
         .min_w(0.0)
         .fill(k.c.layer_01)
