@@ -38,6 +38,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 - [x] Keyboard row menus — Menu / Shift+F10 open the selected Processes, Network, Startup Apps, or Services row menu. Rows stay unfocusable; the keyboard path stores a synthetic pointer anchor. Typing in search does not open a menu
 - [x] Persist last-used section, Processes sort/filter/view, and inspector open/closed as optional `settings.txt` keys. Older files keep Processes, CPU descending, an empty filter, List view, and the inspector open. A stale Windows-only section falls back to Settings
+- [x] Persist window position, size, and maximized state, and keep one process per executable so a second launch cannot keep the taskbar Busy bar after the monitor is off
 - [x] Tray icon, taskbar monitor, and a global show/hide hotkey. Tray is opt-in; close hides while the icon is live; Ctrl+Alt+R toggles visibility; taskbar Busy at 80% host CPU with a badge for processes at or above 25% CPU
 - [x] Prepare v0.1.7: workspace version bump, changelog, README, SHARE.md, and installer default version. The `v0.1.7` tag is not created in this change
 - [x] Export processes as CSV alongside TSV (pure formatter + a second toolbar button)

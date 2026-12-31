@@ -10,7 +10,7 @@ mod view;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rune::{AppHandle, AppSpec, Key, KeyEvent, PointerPress, TextEdit, Tray, Tx, WakeKey, WindowHandle};
+use rune::{AppHandle, AppSpec, Key, KeyEvent, PointerPress, TextEdit, Tray, Tx, WakeKey, WindowHandle, WindowPlacement};
 use telemetry::{
     ClassFilter, EndTaskOutcome, FileLockLookup, HostSample, LiveSource, ProcessPriority, ProcessView, ServiceActionOutcome, ServiceFilter,
     ServiceSortColumn, ServiceStartType, SessionHistory, SocketSortColumn, SortColumn, SortDir, StartupFilter, StartupSortColumn,
@@ -19,7 +19,10 @@ use telemetry::{
     visible_startup,
 };
 
-pub use shell::{SHOW_HIDE_ACCELERATOR, SHOW_HIDE_ID, SHOW_HIDE_LABEL, on_close_request, on_global_show_hide, taskbar_state};
+pub use shell::{
+    SHOW_HIDE_ACCELERATOR, SHOW_HIDE_ID, SHOW_HIDE_LABEL, on_close_request, on_global_show_hide, on_reopen, on_window_placement,
+    taskbar_state,
+};
 pub use view::view;
 
 pub const TITLE: &str = "Rektor";
@@ -232,6 +235,8 @@ pub struct State {
     pub tray: Option<Tray>,
     /// Whether the desktop window is currently shown. Headless toggles the flag only.
     pub window_visible: bool,
+    /// Last native window placement. Desktop persists it; headless stays `None`.
+    pub window_placement: Option<WindowPlacement>,
     /// Tray Quit sets this so close is not intercepted back to the tray.
     pub force_quit: bool,
     pub inspector_open: bool,
@@ -325,6 +330,7 @@ impl State {
             app_handle: None,
             tray: None,
             window_visible: true,
+            window_placement: None,
             force_quit: false,
             inspector_open: true,
             sample,
@@ -368,6 +374,7 @@ impl State {
         state.process_columns = loaded.process_columns.clone();
         state.keymap = loaded.keymap.clone();
         state.apply_persisted_ui(&loaded);
+        state.window_placement = loaded.window_placement;
         state.settings_path = Some(path);
         let history_path = settings_file::user_session_history_path();
         if state.session_history {
@@ -440,7 +447,7 @@ impl State {
         self.apply_taskbar();
     }
 
-    fn persist_settings(&self) {
+    pub(crate) fn persist_settings(&self) {
         let Some(path) = &self.settings_path else {
             return;
         };
@@ -464,6 +471,7 @@ impl State {
             process_query: self.process_query.text.clone(),
             process_view: self.process_view,
             inspector_open: self.inspector_open,
+            window_placement: self.window_placement,
         };
         // A failed write keeps the in-memory setting. The next change tries again.
         drop(settings_file::save_user_settings(path, &settings));
@@ -1821,6 +1829,11 @@ where
         DesktopCli::ReplaceTaskManager => Some(telemetry::run_task_manager_cli(true)),
         DesktopCli::RestoreTaskManager => Some(telemetry::run_task_manager_cli(false)),
     }
+}
+
+/// Last saved desktop window placement, or `None` when the settings file has none.
+pub fn saved_window_placement() -> Option<WindowPlacement> {
+    settings_file::load_user_settings(&settings_file::user_settings_path()).window_placement
 }
 
 pub fn desktop_spec() -> AppSpec<State> {
@@ -4921,6 +4934,101 @@ mod tests {
         assert_eq!(loaded.process_view, ProcessView::Tree);
         assert!(!loaded.inspector_open);
         assert_eq!(loaded.process_query, "cursor");
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    fn sample_placement() -> WindowPlacement {
+        WindowPlacement {
+            position: (40, 60),
+            content_position: (48, 90),
+            content_size: (1400, 900),
+            scale: 1.25,
+            maximized: true,
+            minimized: true,
+            full_screen: false,
+            restore: Some(((10, 20), (1280, 800))),
+            display: Some(((0, 0), (1920, 1080))),
+            work_area: Some(((0, 0), (1920, 1040))),
+        }
+    }
+
+    #[test]
+    fn settings_file_round_trips_window_placement_and_legacy_without_it() {
+        let path = temp_settings_path("window-placement");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\n").expect("write");
+        let legacy = settings_file::load_user_settings(&path);
+        assert!(legacy.window_placement.is_none());
+        assert_eq!(legacy.sample_secs, 1.0);
+
+        let written = settings_file::UserSettings { window_placement: Some(sample_placement()), ..settings_file::UserSettings::default() };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        let loaded = settings_file::load_user_settings(&path);
+        let placement = loaded.window_placement.expect("placement");
+        assert_eq!(placement.position, (40, 60));
+        assert_eq!(placement.content_size, (1400, 900));
+        assert!((placement.scale - 1.25).abs() < 0.001);
+        assert!(placement.maximized);
+        assert!(!placement.minimized);
+        assert_eq!(placement.restore, Some(((10, 20), (1280, 800))));
+        assert!(placement.display.is_none());
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("window_x=40"));
+        assert!(text.contains("window_restore=10,20,1280,800"));
+        assert!(!text.contains("window_minimized"));
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn malformed_window_keys_keep_the_rest_of_the_settings_file() {
+        let path = temp_settings_path("window-malformed");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=2.0\npaused=true\nwindow_x=10\nwindow_w=0\n").expect("write");
+        let partial = settings_file::load_user_settings(&path);
+        assert_eq!(partial.sample_secs, 2.0);
+        assert!(partial.paused);
+        assert!(partial.window_placement.is_none());
+
+        std::fs::write(
+            &path,
+            "sample_secs=0.5\npaused=false\nwindow_x=10\nwindow_x=20\nwindow_y=1\nwindow_w=800\nwindow_h=600\nwindow_scale=1.0\n",
+        )
+        .expect("write");
+        let duplicate = settings_file::load_user_settings(&path);
+        assert_eq!(duplicate.sample_secs, 0.5);
+        assert!(duplicate.window_placement.is_none());
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\nwindow_x=10\nwindow_y=20\nwindow_w=800\nwindow_h=600\nwindow_scale=nope\n")
+            .expect("write");
+        let bad_scale = settings_file::load_user_settings(&path);
+        assert_eq!(bad_scale.sample_secs, 1.0);
+        assert!(bad_scale.window_placement.is_none());
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn window_placement_persists_only_when_settings_path_is_set() {
+        let path = temp_settings_path("window-placement-state");
+        let mut state = State::default();
+        assert!(state.window_placement.is_none());
+        let mut tx = Tx::default();
+        assert!(!on_window_placement(&mut state, sample_placement(), &mut tx));
+        assert_eq!(state.window_placement, Some(sample_placement()));
+        assert!(!path.exists(), "headless default must not write a settings file");
+
+        state.settings_path = Some(path.clone());
+        let moved = WindowPlacement { position: (80, 90), ..sample_placement() };
+        assert!(!on_window_placement(&mut state, moved, &mut tx));
+        let loaded = settings_file::load_user_settings(&path);
+        let saved = loaded.window_placement.expect("placement");
+        assert_eq!(saved.position, (80, 90));
+        assert_eq!(saved.content_size, (1400, 900));
+        assert!(saved.maximized);
+        assert_eq!(saved.restore, Some(((10, 20), (1280, 800))));
+
+        let zero = WindowPlacement { content_size: (0, 0), ..moved };
+        assert!(!on_window_placement(&mut state, zero, &mut tx));
+        assert_eq!(state.window_placement, Some(moved), "a zero-size minimized sample must not replace the last usable placement");
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
     }
 }

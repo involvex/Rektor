@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The desktop window remembers its position, size, and maximized state in the settings file and restores them on the next launch.
+- Launching the same executable again brings the existing Rektor window forward instead of opening a second process.
+
 ### Changed
 
 - Socket, Startup Apps, Services, and GPU consumer tables keep an always-visible scrollbar, matching Processes. Selected rows on those tables use the same accent bar and semibold name as Processes.
@@ -16,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A second Rektor process no longer keeps the taskbar Busy bar after the visible window turns the taskbar monitor off. The same executable now reuses the running process.
 - The taskbar Busy bar waits for three consecutive samples at or above 80% host CPU, so a single spike no longer leaves the button animating as if Rektor were working.
 - The desktop window, taskbar, Alt+Tab, Explorer, and the Windows installer use the Rektor icon instead of the blank default glyph.
 - The Processes guide no longer claims table cells carry provenance badges.

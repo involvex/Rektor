@@ -1,16 +1,18 @@
-//! Desktop user settings: sample interval, pause, always-on-top, tray icon, taskbar monitor, session history, appearance, panel widths, Processes columns, hotkeys, and last-used UI state.
+//! Desktop user settings: sample interval, pause, always-on-top, tray icon, taskbar monitor, session history, appearance, panel widths, Processes columns, hotkeys, last-used UI state, and window placement.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
 //! keeps the defaults (`1.0` seconds, not paused, not always on top, tray off,
 //! taskbar monitor on, session history off, Dark / Ember / Default / bundled
 //! mono, 200px sidebar / 280px detail panels, the default Processes column
 //! order, default hotkeys, Processes section, CPU descending, empty filter,
-//! List view, inspector open) and is not created until a setting changes.
+//! List view, inspector open, no saved window placement) and is not created
+//! until a setting changes.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use rune::WindowPlacement;
 use telemetry::{ProcessView, SortColumn, SortDir, default_process_columns, normalize_process_columns};
 
 use crate::appearance::{AccentPreset, AppearanceMode, FontSize, MonoFont};
@@ -195,6 +197,8 @@ pub struct UserSettings {
     pub process_view: ProcessView,
     /// Whether the Processes inspector is open. Default true.
     pub inspector_open: bool,
+    /// Last desktop window placement. `None` until the window reports one.
+    pub window_placement: Option<WindowPlacement>,
 }
 
 impl Default for UserSettings {
@@ -219,6 +223,7 @@ impl Default for UserSettings {
             process_query: String::new(),
             process_view: ProcessView::List,
             inspector_open: true,
+            window_placement: None,
         }
     }
 }
@@ -285,6 +290,52 @@ fn process_view_from_file_id(id: &str) -> Option<ProcessView> {
 
 fn sanitize_process_query(query: &str) -> String {
     query.chars().filter(|ch| *ch != '\n' && *ch != '\r').collect()
+}
+
+/// A placement Rune can reopen: positive content size and a finite positive scale.
+pub fn placement_is_usable(placement: &WindowPlacement) -> bool {
+    placement.content_size.0 > 0 && placement.content_size.1 > 0 && placement.scale.is_finite() && placement.scale > 0.0
+}
+
+/// Canonical form written to and read from `settings.txt`. Drops fields Rune
+/// rederives on reopen (`content_position`, display, work area, minimized).
+fn canonical_placement(placement: WindowPlacement) -> Option<WindowPlacement> {
+    if !placement_is_usable(&placement) {
+        return None;
+    }
+    let restore = placement.restore.filter(|(_, (w, h))| *w > 0 && *h > 0);
+    Some(WindowPlacement {
+        position: placement.position,
+        content_position: placement.position,
+        content_size: placement.content_size,
+        scale: placement.scale,
+        maximized: placement.maximized,
+        minimized: false,
+        full_screen: placement.full_screen,
+        restore,
+        display: None,
+        work_area: None,
+    })
+}
+
+fn parse_restore(value: &str) -> Option<((i32, i32), (u32, u32))> {
+    let mut parts = value.split(',');
+    let x = parts.next()?.trim().parse::<i32>().ok()?;
+    let y = parts.next()?.trim().parse::<i32>().ok()?;
+    let w = parts.next()?.trim().parse::<u32>().ok()?;
+    let h = parts.next()?.trim().parse::<u32>().ok()?;
+    if parts.next().is_some() || w == 0 || h == 0 {
+        return None;
+    }
+    Some(((x, y), (w, h)))
+}
+
+fn parse_bool_token(value: &str) -> Option<bool> {
+    match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
 }
 
 /// `%APPDATA%\Rektor\settings.txt` on Windows, else the XDG config dir.
@@ -374,6 +425,21 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
     out.push_str("inspector_open=");
     out.push_str(if settings.inspector_open { "true" } else { "false" });
     out.push('\n');
+    if let Some(placement) = settings.window_placement.and_then(canonical_placement) {
+        out.push_str(&format!(
+            "window_x={}\nwindow_y={}\nwindow_w={}\nwindow_h={}\nwindow_scale={:.3}\nwindow_maximized={}\nwindow_full_screen={}\n",
+            placement.position.0,
+            placement.position.1,
+            placement.content_size.0,
+            placement.content_size.1,
+            placement.scale,
+            if placement.maximized { "true" } else { "false" },
+            if placement.full_screen { "true" } else { "false" },
+        ));
+        if let Some(((x, y), (w, h))) = placement.restore {
+            out.push_str(&format!("window_restore={x},{y},{w},{h}\n"));
+        }
+    }
     out
 }
 
@@ -391,6 +457,8 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
 /// `last_section`, `process_sort`, `process_sort_dir`, `process_query`, `process_view`,
 /// and `inspector_open` are optional so older files keep Processes / CPU descending /
 /// empty filter / List / inspector open. Unknown or malformed values keep that default.
+/// `window_*` keys are optional; a missing, partial, duplicated, or malformed group
+/// keeps no saved placement and never rejects the rest of the file.
 pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut sample_secs = None;
     let mut paused = None;
@@ -413,6 +481,16 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut process_query = None;
     let mut process_view = None;
     let mut inspector_open = None;
+    let mut window_x = None;
+    let mut window_y = None;
+    let mut window_w = None;
+    let mut window_h = None;
+    let mut window_scale = None;
+    let mut window_maximized = None;
+    let mut window_full_screen = None;
+    let mut window_restore = None;
+    let mut window_invalid = false;
+    let mut saw_window_key = false;
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -515,6 +593,94 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
                     _ => true,
                 });
             }
+            "window_x" => {
+                saw_window_key = true;
+                if window_x.is_some() {
+                    window_invalid = true;
+                } else {
+                    window_x = value.parse::<i32>().ok();
+                    if window_x.is_none() {
+                        window_invalid = true;
+                    }
+                }
+            }
+            "window_y" => {
+                saw_window_key = true;
+                if window_y.is_some() {
+                    window_invalid = true;
+                } else {
+                    window_y = value.parse::<i32>().ok();
+                    if window_y.is_none() {
+                        window_invalid = true;
+                    }
+                }
+            }
+            "window_w" => {
+                saw_window_key = true;
+                if window_w.is_some() {
+                    window_invalid = true;
+                } else {
+                    window_w = value.parse::<u32>().ok();
+                    if window_w.is_none() {
+                        window_invalid = true;
+                    }
+                }
+            }
+            "window_h" => {
+                saw_window_key = true;
+                if window_h.is_some() {
+                    window_invalid = true;
+                } else {
+                    window_h = value.parse::<u32>().ok();
+                    if window_h.is_none() {
+                        window_invalid = true;
+                    }
+                }
+            }
+            "window_scale" => {
+                saw_window_key = true;
+                if window_scale.is_some() {
+                    window_invalid = true;
+                } else {
+                    window_scale = value.parse::<f64>().ok().filter(|scale| scale.is_finite() && *scale > 0.0);
+                    if window_scale.is_none() {
+                        window_invalid = true;
+                    }
+                }
+            }
+            "window_maximized" => {
+                saw_window_key = true;
+                if window_maximized.is_some() {
+                    window_invalid = true;
+                } else {
+                    window_maximized = parse_bool_token(value);
+                    if window_maximized.is_none() {
+                        window_invalid = true;
+                    }
+                }
+            }
+            "window_full_screen" => {
+                saw_window_key = true;
+                if window_full_screen.is_some() {
+                    window_invalid = true;
+                } else {
+                    window_full_screen = parse_bool_token(value);
+                    if window_full_screen.is_none() {
+                        window_invalid = true;
+                    }
+                }
+            }
+            "window_restore" => {
+                saw_window_key = true;
+                if window_restore.is_some() {
+                    window_invalid = true;
+                } else {
+                    window_restore = parse_restore(value);
+                    if window_restore.is_none() {
+                        window_invalid = true;
+                    }
+                }
+            }
             _ => return None,
         }
     }
@@ -538,6 +704,46 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
         process_query: process_query.unwrap_or_default(),
         process_view: process_view.unwrap_or(ProcessView::List),
         inspector_open: inspector_open.unwrap_or(true),
+        window_placement: parse_window_placement(WindowPlacementParse {
+            invalid: window_invalid,
+            saw_key: saw_window_key,
+            x: window_x,
+            y: window_y,
+            w: window_w,
+            h: window_h,
+            scale: window_scale,
+            maximized: window_maximized,
+            full_screen: window_full_screen,
+            restore: window_restore,
+        }),
+    })
+}
+
+struct WindowPlacementParse {
+    invalid: bool,
+    saw_key: bool,
+    x: Option<i32>,
+    y: Option<i32>,
+    w: Option<u32>,
+    h: Option<u32>,
+    scale: Option<f64>,
+    maximized: Option<bool>,
+    full_screen: Option<bool>,
+    restore: Option<((i32, i32), (u32, u32))>,
+}
+
+fn parse_window_placement(parsed: WindowPlacementParse) -> Option<WindowPlacement> {
+    if parsed.invalid || !parsed.saw_key {
+        return None;
+    }
+    canonical_placement(WindowPlacement {
+        position: (parsed.x?, parsed.y?),
+        content_size: (parsed.w?, parsed.h?),
+        scale: parsed.scale?,
+        maximized: parsed.maximized.unwrap_or(false),
+        full_screen: parsed.full_screen.unwrap_or(false),
+        restore: parsed.restore,
+        ..WindowPlacement::default()
     })
 }
 
