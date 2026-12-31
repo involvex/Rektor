@@ -1,7 +1,7 @@
 //! GPU & NPU workspace: adapter cards, utilization chart, top GPU consumers.
 
 use rune::{Color, El, ScrollSpec, col, el, row, text};
-use rune_kit::Kit;
+use rune_kit::{Kit, ScrollBar, ScrollBarStyle};
 use telemetry::{HISTORY_LEN, Provenance, bar_fill, format_bytes, format_pct, history_ago_label, vram_commit_pct};
 
 use crate::State;
@@ -68,23 +68,37 @@ fn detail_row(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, value: String, 
 
 fn consumer_row(k: &Kit, fonts: &UiFonts, row_h: f32, name: &str, pid: u32, gpu: f32, selected: bool) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
-    row()
+    let name_font = if selected { fonts.ui_semi } else { fonts.ui };
+    col()
         .key(format!("gpu-consumer-{pid}"))
         .w_full()
-        .h(row_h)
-        .px(10.0)
-        .gap(8.0)
-        .center_y()
-        .fill(bg)
-        .on_press(move |s: &mut State| {
-            s.selected_pid = Some(pid);
-            s.set_section(0);
-            s.set_inspector_open(true);
-        })
-        .child(row().w(160.0).child(text(name.to_string()).font(fonts.ui).color(k.c.text_base).truncate()))
-        .child(row().w(72.0).child(text(format!("{pid}")).font(fonts.mono).color(k.c.text_muted)))
-        .child(el().grow(1.0))
-        .child(text(format_pct(gpu)).font(fonts.mono).color(k.c.text_base))
+        .role("row")
+        .label(name.to_string())
+        .help(format!("{name}, PID {pid}, GPU {} — open in Processes", format_pct(gpu)))
+        .child(
+            row()
+                .w_full()
+                .h(row_h)
+                .fill(bg)
+                .on_press(move |s: &mut State| {
+                    s.selected_pid = Some(pid);
+                    s.set_section(crate::SECTION_PROCESSES);
+                    s.set_inspector_open(true);
+                })
+                .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
+                .child(
+                    row()
+                        .grow(1.0)
+                        .h_full()
+                        .px(10.0)
+                        .gap(8.0)
+                        .center_y()
+                        .child(row().w(160.0).child(text(name.to_string()).font(name_font).color(k.c.text_base).truncate()))
+                        .child(row().w(72.0).child(text(format!("{pid}")).font(fonts.mono).color(k.c.text_muted)))
+                        .child(el().grow(1.0))
+                        .child(text(format_pct(gpu)).font(fonts.mono).color(k.c.text_base)),
+                ),
+        )
 }
 
 pub fn gpu_workspace(s: &State, k: &Kit) -> El {
@@ -226,9 +240,9 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                 .key("gpu-consumer-empty")
                 .w_full()
                 .h(48.0)
-                .px(10.0)
+                .px(12.0)
                 .center_y()
-                .child(text(empty_msg).font(fonts.mono_sm).color(k.c.text_muted)),
+                .child(text(empty_msg).font(fonts.ui).color(k.c.text_muted)),
         );
     } else {
         for p in consumers {
@@ -252,13 +266,23 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
+                .child(el().w(3.0))
                 .child(row().w(160.0).child(text("Process").font(fonts.label).color(k.c.text_muted)))
                 .child(row().w(72.0).child(text("PID").font(fonts.label).color(k.c.text_muted)))
                 .child(el().grow(1.0))
                 .child(text("GPU").font(fonts.label).color(k.c.text_muted)),
         )
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(col().key("gpu-consumer-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(list))
+        .child(
+            col()
+                .key("gpu-consumer-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(list)
+                .scroll_bar_styled(ScrollBarStyle::from_kit(k).always_visible()),
+        )
         .child(provenance_footer(k, &fonts, sample.process_gpu_provenance, sample.process_gpu_provenance.gpu_detail(), "gpu-provenance"));
 
     col()

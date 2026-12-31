@@ -8,7 +8,7 @@ The table caps at 200 rows after filter and sort. The footer shows `Showing N of
 
 **Columns** on the Processes toolbar opens a chooser for the table. Process stays first and always visible. Command stays last when it is shown. The middle columns can hide or move up and down. Hiding the column the table is sorted by sorts by Process, ascending. Visible columns and their order persist in the settings file. Escape or Close dismisses the dialog.
 
-Live process CPU is machine-wide `0–100%`. Per-process GPU, network, and disk cells carry a provenance badge when the counter is estimated or unavailable. See [Telemetry](telemetry.md).
+Live process CPU is machine-wide `0–100%`. Per-process GPU, network, and disk provenance badges live in the inspector, not in the table cells. See [Telemetry](telemetry.md).
 
 Letter keys cycle the selection to the next visible name that starts with that letter. A remapped shortcut on the same letter still wins. Typing in the filter or a dialog does not jump.
 

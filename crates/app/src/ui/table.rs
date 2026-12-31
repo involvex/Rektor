@@ -82,7 +82,7 @@ fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, col: SortColumn, s: &State)
 }
 
 fn header_row(s: &State, k: &Kit, fonts: &UiFonts, row_h: f32) -> El {
-    let mut headers = row().w_full().h(row_h).fill(k.c.bg_deep);
+    let mut headers = row().w_full().h(row_h).fill(k.c.layer_01);
     for col in visible_columns(s) {
         headers = headers.child(sort_header(k, fonts, row_h, *col, s));
     }
@@ -399,6 +399,16 @@ pub fn process_table(s: &State, k: &Kit) -> El {
     let body = if s.sample.processes.is_empty() {
         col().key("table-body").w_full().child(
             row().key("table-empty").w_full().h(48.0).px(12.0).center_y().child(text("No processes").font(fonts.ui).color(k.c.text_muted)),
+        )
+    } else if paint_len == 0 {
+        col().key("table-body").w_full().child(
+            row()
+                .key("table-filter-empty")
+                .w_full()
+                .h(48.0)
+                .px(12.0)
+                .center_y()
+                .child(text("No processes match this filter.").font(fonts.ui).color(k.c.text_muted)),
         )
     } else {
         // El::virtual_rows (same backend as rune-kit sortable::virtual_rows) mounts only the

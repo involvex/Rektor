@@ -1,7 +1,7 @@
 //! Startup Apps workspace: summary cards + filterable / sortable table.
 
 use rune::{El, ScrollSpec, col, el, row, text};
-use rune_kit::{Button, Kit};
+use rune_kit::{Button, Kit, ScrollBar, ScrollBarStyle};
 use telemetry::{StartupApp, StartupSortColumn, visible_startup};
 
 use crate::State;
@@ -74,6 +74,7 @@ fn sort_header_grow(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str
 fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected: bool) -> El {
     let id = app.id.clone();
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
+    let name_font = if selected { fonts.ui_semi } else { fonts.ui };
     col()
         .key(format!("startup-{}", app.id))
         .w_full()
@@ -84,9 +85,6 @@ fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected:
             row()
                 .w_full()
                 .h(row_h)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
                 .fill(bg)
                 .on_press({
                     let id = id.clone();
@@ -96,31 +94,38 @@ fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected:
                     let id = app.id.clone();
                     move |s: &mut State, point, _tx| s.open_startup_menu(id.clone(), point)
                 })
-                .child(
-                    row()
-                        .w(160.0)
-                        .clip_rounded(0.0)
-                        .child(text(app.name.clone()).font(fonts.ui).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
-                )
-                .child(row().w(72.0).child(text(if app.enabled { "On" } else { "Off" }).font(fonts.mono).color(if app.enabled {
-                    rune_theme_opencode::scale("mint", k.dark, 8)
-                } else {
-                    k.c.text_muted
-                })))
-                .child(row().w(72.0).child(text(app.impact.as_str()).font(fonts.mono_sm).color(k.c.text_muted)))
-                .child(row().w(110.0).child(provenance_badge(k, fonts, app.impact.provenance(), &format!("startup-prov-{}", app.id))))
-                .child(
-                    row()
-                        .w(140.0)
-                        .clip_rounded(0.0)
-                        .child(text(app.location.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
-                )
+                .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
                 .child(
                     row()
                         .grow(1.0)
-                        .min_w(0.0)
-                        .clip_rounded(0.0)
-                        .child(text(app.command.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade()),
+                        .h_full()
+                        .px(10.0)
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            row()
+                                .w(160.0)
+                                .clip_rounded(0.0)
+                                .child(text(app.name.clone()).font(name_font).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
+                        )
+                        .child(row().w(72.0).child(text(if app.enabled { "On" } else { "Off" }).font(fonts.mono).color(if app.enabled {
+                            rune_theme_opencode::scale("mint", k.dark, 8)
+                        } else {
+                            k.c.text_muted
+                        })))
+                        .child(row().w(72.0).child(text(app.impact.as_str()).font(fonts.mono_sm).color(k.c.text_muted)))
+                        .child(row().w(110.0).child(provenance_badge(
+                            k,
+                            fonts,
+                            app.impact.provenance(),
+                            &format!("startup-prov-{}", app.id),
+                        )))
+                        .child(row().w(140.0).clip_rounded(0.0).child(
+                            text(app.location.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade(),
+                        ))
+                        .child(row().grow(1.0).min_w(0.0).clip_rounded(0.0).child(
+                            text(app.command.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade(),
+                        )),
                 ),
         )
 }
@@ -146,9 +151,9 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
     let mut body = col().key("startup-body").w_full();
     if rows.is_empty() {
         body = body.child(
-            row().key("startup-empty").w_full().h(48.0).px(10.0).center_y().child(
+            row().key("startup-empty").w_full().h(48.0).px(12.0).center_y().child(
                 text(if apps.is_empty() { "No startup entries found on this host." } else { "No startup entries match this filter." })
-                    .font(fonts.mono_sm)
+                    .font(fonts.ui)
                     .color(k.c.text_muted),
             ),
         );
@@ -219,8 +224,8 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
-        .child(
-            row()
+        .child({
+            let mut header = row()
                 .key("startup-header")
                 .w_full()
                 .h(row_h)
@@ -228,20 +233,31 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
+                .child(el().w(3.0))
                 .child(sort_header(k, &fonts, row_h, "Name", "startup-sort-name", StartupSortColumn::Name, s, 160.0))
                 .child(sort_header(k, &fonts, row_h, "State", "startup-sort-state", StartupSortColumn::State, s, 72.0))
                 .child(sort_header(k, &fonts, row_h, "Impact", "startup-sort-impact", StartupSortColumn::Impact, s, 72.0))
                 .child(sort_header(k, &fonts, row_h, "Provenance", "startup-sort-provenance", StartupSortColumn::Provenance, s, 110.0))
                 .child(sort_header(k, &fonts, row_h, "Location", "startup-sort-location", StartupSortColumn::Location, s, 140.0))
-                .child(sort_header_grow(k, &fonts, row_h, "Command", "startup-sort-command", StartupSortColumn::Command, s)),
-        )
+                .child(sort_header_grow(k, &fonts, row_h, "Command", "startup-sort-command", StartupSortColumn::Command, s));
+            if s.sample.startup_stale {
+                header = header.child(super::provenance::stale_badge(k, &fonts, "stale-startup"));
+            }
+            header
+        })
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
-        .child(col().key("startup-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(body));
+        .child(
+            col()
+                .key("startup-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec::default())
+                .child(body)
+                .scroll_bar_styled(ScrollBarStyle::from_kit(k).always_visible()),
+        );
 
-    let mut page = col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
-    if s.sample.startup_stale {
-        page = page.child(super::provenance::stale_badge(k, &fonts, "stale-startup"));
-    }
+    let page = col().key("content").grow(1.0).h_full().padding(12.0).gap(12.0).min_w(0.0).fill(k.c.layer_01);
     let table = table_with_menu(STARTUP_ROW_MENU, table, s.startup_menu.as_ref().map(|(_, point)| *point), k);
     page.child(cards).child(
         row()

@@ -2666,16 +2666,13 @@ mod tests {
 
         press(&mut rt, Key::Text("4".into()));
         assert_eq!(keyed(&rt, "net-sockets").role, "table");
+        assert_eq!(keyed(&rt, "talker-3340").role, "row");
         assert_eq!(keyed(&rt, "socket-header").role, "row");
         assert_eq!(keyed(&rt, "socket-sort-process").role, "columnheader");
-        let socket = rt.elements().into_iter().find(|e| {
-            e.key.as_deref().is_some_and(|k| {
-                k.starts_with("socket-")
-                    && !k.starts_with("socket-sort-")
-                    && !k.starts_with("socket-row-menu")
-                    && !matches!(k, "socket-header" | "socket-scroll" | "socket-list" | "socket-empty")
-            })
-        });
+        let socket = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref().is_some_and(|k| k.starts_with("socket-TCP-") || k.starts_with("socket-UDP-")));
         let socket = socket.expect("socket row");
         assert_eq!(socket.role, "row");
         assert!(socket.help.is_some());
@@ -2924,6 +2921,43 @@ mod tests {
         }
         assert_eq!(rt.state.sample.process_network_provenance, telemetry::Provenance::Measured);
         assert!(!rt.state.sample.sockets.is_empty());
+        let talker = keyed(&rt, "talker-3340");
+        assert_eq!(talker.role, "row");
+        assert!(talker.help.as_deref().is_some_and(|h| h.contains("3340") && h.contains("Processes")));
+    }
+
+    #[test]
+    fn processes_filter_miss_shows_empty_message() {
+        let mut rt = runtime();
+        rt.state.process_query.replace_text("zzzz-no-match");
+        rt.frame(0.0);
+        assert!(rt.find("table-filter-empty").is_some());
+        assert!(rt.find("row-48210").is_none());
+        assert!(rt.find("table-empty").is_none());
+    }
+
+    #[test]
+    fn talkers_empty_when_no_process_has_network() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_NETWORK;
+        for proc in &mut rt.state.sample.processes {
+            proc.network_bps = 0;
+        }
+        rt.frame(0.0);
+        assert!(rt.find("talker-empty").is_some());
+        assert!(rt.find("talker-3340").is_none());
+    }
+
+    #[test]
+    fn talker_click_opens_processes_inspector() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_NETWORK;
+        rt.frame(0.0);
+        click_key(&mut rt, "talker-3340");
+        assert_eq!(rt.state.section, SECTION_PROCESSES);
+        assert_eq!(rt.state.selected_pid, Some(3340));
+        assert!(rt.state.inspector_open);
+        assert!(rt.find("inspector").is_some());
     }
 
     #[test]
@@ -2992,14 +3026,7 @@ mod tests {
         let mounted = rt
             .elements()
             .into_iter()
-            .filter(|e| {
-                e.key.as_deref().is_some_and(|k| {
-                    k.starts_with("socket-")
-                        && !k.starts_with("socket-sort-")
-                        && !k.starts_with("socket-row-menu")
-                        && !matches!(k, "socket-header" | "socket-scroll" | "socket-list" | "socket-empty" | "socket-cap-footer")
-                })
-            })
+            .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("socket-TCP-") || k.starts_with("socket-UDP-")))
             .count();
         assert!(mounted < 180, "expected a virtual window, mounted {mounted}");
         assert!(rt.find("socket-TCP-30000-127.0.0.1:30000-127.0.0.1:443").is_some(), "selected first row should stay mounted");
@@ -3107,6 +3134,9 @@ mod tests {
             assert!(rt.find(key).is_some(), "missing key {key}");
         }
         assert_eq!(rt.state.sample.process_gpu_provenance, telemetry::Provenance::Measured);
+        let consumer = keyed(&rt, "gpu-consumer-3340");
+        assert_eq!(consumer.role, "row");
+        assert!(consumer.help.as_deref().is_some_and(|h| h.contains("3340") && h.contains("Processes")));
     }
 
     #[test]

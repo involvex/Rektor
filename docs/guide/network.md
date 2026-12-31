@@ -4,7 +4,7 @@ Network shows host interface cards, host throughput, top talkers, and a socket t
 
 ![Network](screenshots/network.png)
 
-Interface cards list name and current rates. The chart is host throughput and stays scaled to the series. The link summary reports host down, host up, selected totals, and hostname.
+Interface cards list name and current rates. The chart is host throughput and stays scaled to the series. The legend names that single series. Top talkers list processes with network activity this sample. Selecting a talker jumps to Processes with the inspector open. The link summary reports host down, host up, selected totals, and hostname.
 
 ## Sockets
 
