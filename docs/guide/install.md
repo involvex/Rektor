@@ -37,7 +37,7 @@ See [Develop](develop.md). After a release build, the Inno Setup script packs th
 
 ```powershell
 cargo build --release -p rektor --bin rektor
-iscc /DMyAppVersion=0.1.7 installers\rektor.iss
+iscc /DMyAppVersion=0.1.8 installers\rektor.iss
 ```
 
 `iscc` reads `%CARGO_TARGET_DIR%\release\rektor.exe` when that variable is set, otherwise `target\release\rektor.exe`.

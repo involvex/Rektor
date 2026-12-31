@@ -18,6 +18,6 @@ Up and Down move through the same capped visible window used by Copy and End Tas
 
 Menu and Shift+F10 open the same row menu as right-click for the current Processes, Network, Startup Apps, or Services selection. They are not remappable. With no selected row they do nothing. Typing in search does not open a menu.
 
-While End Task, Run new task, Columns, or a Stop / Restart / Disable startup confirm is open, Escape closes the dialog and mapped shortcuts are swallowed. Enter in the Run dialog launches a non-empty command. While a row context menu is open, Escape closes the menu and leaves the filter in place; mapped shortcuts and letter jump wait until the menu closes.
+While End Task, Run new task, Columns, or a Stop / Restart / Disable startup / Close connection confirm is open, Escape closes the dialog and mapped shortcuts are swallowed. Enter in the Run dialog launches a non-empty command. While a row context menu is open, Escape closes the menu and leaves the filter in place; mapped shortcuts and letter jump wait until the menu closes.
 
 Sidebar tabs, filter chips, column headers, and table rows expose roles and help text. Settings lists the live map.

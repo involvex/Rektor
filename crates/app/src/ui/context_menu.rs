@@ -178,6 +178,7 @@ pub fn push_socket_row_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
     let remote = sock.as_ref().map(|row| row.remote_addr.clone()).unwrap_or_default();
     let copy_local = local.clone();
     let copy_remote = remote.clone();
+    let can_close = sock.as_ref().is_some_and(|row| row.closable());
 
     context_menu(SOCKET_ROW_MENU, el(), Some(*point))
         .item(MenuItem::new("View process").key("net-ctx-view-process").disabled(!can_view).on_select(move |s: &mut State| {
@@ -212,6 +213,10 @@ pub fn push_socket_row_menu(s: &State, k: &Kit, layer: &mut Vec<El>) {
                 }
             },
         ))
+        .separator()
+        .item(MenuItem::new("Close connection").key("net-ctx-close").danger(true).disabled(!can_close).on_select(|s: &mut State| {
+            with_live_socket(s, |s, identity| s.request_close_socket(identity));
+        }))
         .on_close(|s: &mut State| s.close_socket_menu())
         .build_overlay(k, layer);
 }

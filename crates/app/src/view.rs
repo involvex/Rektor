@@ -361,6 +361,35 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .footer(footer)
                     .build(k, &mut layer);
             }
+            crate::ConfirmKind::CloseSocket => {
+                let sock = s.sample.sockets.iter().find(|sock| crate::ui::socket_identity(sock) == *target);
+                let name = sock.map(|row| row.process_name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| target.clone());
+                let local = sock.map(|row| row.local_addr.clone()).unwrap_or_default();
+                let remote = sock.map(|row| row.remote_addr.clone()).unwrap_or_default();
+                let footer = row()
+                    .gap(8.0)
+                    .child(
+                        Button::new("Cancel")
+                            .variant(ButtonVariant::Ghost)
+                            .on_press(|s: &mut State| s.cancel_pending_confirm())
+                            .build(k)
+                            .key("socket-confirm-cancel"),
+                    )
+                    .child(
+                        Button::new("Close")
+                            .variant(ButtonVariant::Danger)
+                            .on_press(|s: &mut State| s.confirm_pending())
+                            .build(k)
+                            .key("socket-confirm-confirm"),
+                    );
+                Dialog::new("socket-confirm-dialog", "Close connection")
+                    .description(format!("Close {name} {local} → {remote}?"))
+                    .open(true)
+                    .fit()
+                    .on_close(|s: &mut State| s.cancel_pending_confirm())
+                    .footer(footer)
+                    .build(k, &mut layer);
+            }
         }
     }
 

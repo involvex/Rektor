@@ -6,8 +6,8 @@ System process and telemetry monitor built with [Rune](https://github.com/anomal
 
 - Processes: filter, sort, list, tree, or groups, a capped virtualized table, Columns, Run, Copy as TSV or CSV, End Task / End tree, and a row context menu from right-click or Menu / Shift+F10. Live process CPU is machine-wide `0–100%`. A refused kill stays in the list and shows a toast.
 - Performance: CPU, memory, disk, and network. CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent. The per-core grid shows every logical CPU.
-- Network: host throughput and a filterable, capped, virtualized socket table.
-- Inspector: command, executable path, open file location, and priority (Idle through High).
+- Network: host throughput and a filterable, capped, virtualized socket table. Close connection ends one established IPv4 TCP socket after a confirm dialog.
+- Inspector: command, executable path, open file location, priority (Idle through High), Efficiency mode, and per-process CPU/RAM sparklines.
 - Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only), Services (start, stop, restart, and Manual / Automatic / Disabled), and a read-only "Who has this file open" lookup.
 - Settings: sample interval, pause, always on top, opt-in tray icon, taskbar monitor, appearance, accent, font size, mono font, opt-in session history, remappable in-app shortcuts, and Reset defaults. Ctrl+Alt+R shows or hides the window. The last section and Processes sort, filter, view, and inspector state persist.
 
@@ -56,15 +56,15 @@ Bump every crate version from the workspace root (PowerShell on Windows, bash el
 The installer copies Rektor to Program Files, adds a Start Menu shortcut, and by default registers Rektor as the Task Manager (Ctrl+Shift+Esc / `taskmgr.exe`) through Image File Execution Options. It does not replace `C:\Windows\System32\taskmgr.exe`. **Restore Windows Task Manager** in the Start Menu, `rektor.exe --restore-task-manager`, and uninstall all remove that registration when it still points at this install. Setup and restore need elevation.
 
 ```powershell
-.\scripts\bump-version.ps1 0.1.7
+.\scripts\bump-version.ps1 0.1.8
 ```
 
 ```sh
-./scripts/bump-version.sh 0.1.7
+./scripts/bump-version.sh 0.1.8
 git add Cargo.toml crates/*/Cargo.toml CHANGELOG.md
-git commit -m "chore: release 0.1.7"
-git tag v0.1.7
-git push origin HEAD v0.1.7
+git commit -m "chore: release 0.1.8"
+git tag v0.1.8
+git push origin HEAD v0.1.8
 ```
 
 The last published release is [v0.1.7](https://github.com/involvex/Rektor/releases/tag/v0.1.7). Tagging remains a separate step from the version bump; the Release workflow then attaches `rektor-windows-x64.exe` and `rektor-setup-windows-x64.exe`.
@@ -73,7 +73,7 @@ Local installer build (Inno Setup 6 `iscc` on PATH, after a release binary exist
 
 ```powershell
 cargo build --release -p rektor --bin rektor
-iscc /DMyAppVersion=0.1.7 installers\rektor.iss
+iscc /DMyAppVersion=0.1.8 installers\rektor.iss
 ```
 
 ## Layout

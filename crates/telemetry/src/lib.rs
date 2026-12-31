@@ -15,6 +15,7 @@ mod process_net;
 mod run_task;
 mod services;
 mod session_history;
+mod socket_close;
 mod sockets;
 mod startup;
 mod sysinfo_source;
@@ -37,9 +38,10 @@ pub use session_history::{
     SESSION_HISTORY_CAP, SESSION_TOP_NAMES, SessionHistory, SessionRecord, load_session_history, parse_session_history, record_from_sample,
     save_session_history,
 };
+pub use socket_close::close_tcp_connection;
 pub use sockets::{
     SocketRow, SocketSnapshot, SocketSortColumn, attach_socket_process_names, capped_visible_sockets, collect_socket_snapshot,
-    collect_sockets, filter_sockets, seed_sockets, visible_sockets,
+    collect_sockets, filter_sockets, parse_ipv4_endpoint, seed_sockets, socket_closable, visible_sockets,
 };
 pub use startup::{
     StartupApp, StartupFilter, StartupImpact, StartupImpactAvailability, StartupMeasure, StartupSortColumn, apply_startup_impact,
@@ -559,6 +561,10 @@ pub trait TelemetrySource {
     fn who_has_file_open(&mut self, _path: &str) -> crate::FileLockLookup {
         crate::FileLockLookup::Unsupported
     }
+    /// Close one established IPv4 TCP connection. Default is unsupported.
+    fn close_tcp_connection(&mut self, _pid: u32, _local: &str, _remote: &str) -> ServiceActionOutcome {
+        ServiceActionOutcome::Unsupported
+    }
 }
 
 /// Runtime switch between mock and live backends.
@@ -710,6 +716,13 @@ impl TelemetrySource for LiveSource {
             Self::Sysinfo(s) => s.who_has_file_open(path),
         }
     }
+
+    fn close_tcp_connection(&mut self, pid: u32, local: &str, remote: &str) -> ServiceActionOutcome {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.close_tcp_connection(pid, local, remote),
+            Self::Sysinfo(s) => s.close_tcp_connection(pid, local, remote),
+        }
+    }
 }
 
 /// Seeded mock provider with gentle drift.
@@ -744,6 +757,10 @@ pub struct MockSource {
     startup_failure: Option<ServiceActionOutcome>,
     /// When set, the next Run new task returns this and does not add a row.
     run_task_failure: Option<ServiceActionOutcome>,
+    /// When set, the next TCP close returns this and leaves the row alone.
+    close_failure: Option<ServiceActionOutcome>,
+    /// Local/remote pairs recorded by a successful mock close.
+    closed_sockets: Vec<(String, String)>,
     /// Next synthetic pid for a successful Mock `run_task`.
     next_run_pid: u32,
     /// Service name waiting for the next poll to finish a restart.
@@ -782,6 +799,8 @@ impl MockSource {
             efficiency_failure: None,
             startup_failure: None,
             run_task_failure: None,
+            close_failure: None,
+            closed_sockets: Vec::new(),
             next_run_pid: 90_000,
             pending_restart: None,
             process_histories: ProcessHistoryTracker::new(),
@@ -810,6 +829,16 @@ impl MockSource {
     /// The next `set_process_efficiency_mode` returns `outcome` and leaves the row alone.
     pub fn fail_efficiency_mode(&mut self, outcome: ServiceActionOutcome) {
         self.efficiency_failure = Some(outcome);
+    }
+
+    /// The next `close_tcp_connection` returns `outcome` and leaves the row alone.
+    pub fn fail_close_tcp(&mut self, outcome: ServiceActionOutcome) {
+        self.close_failure = Some(outcome);
+    }
+
+    /// Local/remote pairs dropped by a successful mock close, oldest first.
+    pub fn closed_sockets(&self) -> &[(String, String)] {
+        &self.closed_sockets
     }
 
     /// The next `run_task` returns `outcome` and does not add a row.
@@ -1108,6 +1137,22 @@ impl TelemetrySource for MockSource {
 
     fn who_has_file_open(&mut self, path: &str) -> FileLockLookup {
         mock_who_has_file_open(path)
+    }
+
+    fn close_tcp_connection(&mut self, pid: u32, local: &str, remote: &str) -> ServiceActionOutcome {
+        if let Some(outcome) = self.close_failure.take() {
+            return outcome;
+        }
+        let Some(index) = self.sockets.iter().position(|sock| sock.pid == pid && sock.local_addr == local && sock.remote_addr == remote)
+        else {
+            return ServiceActionOutcome::Ok;
+        };
+        if !self.sockets[index].closable() {
+            return ServiceActionOutcome::Failed;
+        }
+        self.sockets.remove(index);
+        self.closed_sockets.push((local.to_string(), remote.to_string()));
+        ServiceActionOutcome::Ok
     }
 }
 
@@ -2239,6 +2284,35 @@ mod tests {
         assert_eq!(src.set_process_efficiency_mode(pid, true), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().process(pid).and_then(|row| row.efficiency_mode), Some(true));
         assert_eq!(src.set_process_efficiency_mode(9_999_999, true), ServiceActionOutcome::Failed);
+    }
+
+    #[test]
+    fn mock_close_tcp_drops_an_established_row_and_a_failure_keeps_it() {
+        let mut src = MockSource::new();
+        let cursor = src.peek().sockets.iter().find(|sock| sock.process_name == "cursor").cloned().expect("cursor");
+        assert!(cursor.closable());
+        assert_eq!(src.close_tcp_connection(cursor.pid, &cursor.local_addr, &cursor.remote_addr), ServiceActionOutcome::Ok);
+        assert!(src.peek().sockets.iter().all(|sock| sock.pid != cursor.pid));
+        assert_eq!(src.closed_sockets(), &[(cursor.local_addr.clone(), cursor.remote_addr.clone())]);
+        assert_eq!(
+            src.close_tcp_connection(cursor.pid, &cursor.local_addr, &cursor.remote_addr),
+            ServiceActionOutcome::Ok,
+            "a missing row is already closed"
+        );
+
+        let firefox = src.peek().sockets.iter().find(|sock| sock.process_name == "firefox").cloned().expect("firefox");
+        src.fail_close_tcp(ServiceActionOutcome::ElevationRequired);
+        assert_eq!(
+            src.close_tcp_connection(firefox.pid, &firefox.local_addr, &firefox.remote_addr),
+            ServiceActionOutcome::ElevationRequired
+        );
+        assert!(src.peek().sockets.iter().any(|sock| sock.pid == firefox.pid));
+        assert_eq!(src.close_tcp_connection(firefox.pid, &firefox.local_addr, &firefox.remote_addr), ServiceActionOutcome::Ok);
+        assert!(src.peek().sockets.iter().all(|sock| sock.pid != firefox.pid));
+
+        let listen = src.peek().sockets.iter().find(|sock| sock.process_name == "dockerd").cloned().expect("dockerd");
+        assert_eq!(src.close_tcp_connection(listen.pid, &listen.local_addr, &listen.remote_addr), ServiceActionOutcome::Failed);
+        assert!(src.peek().sockets.iter().any(|sock| sock.pid == listen.pid));
     }
 
     #[test]

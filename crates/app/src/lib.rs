@@ -133,6 +133,7 @@ pub enum ConfirmKind {
     StopService,
     RestartService,
     DisableStartup,
+    CloseSocket,
 }
 
 /// Transient Toast payload for a service Start / Stop / Restart / Enable result.
@@ -973,6 +974,19 @@ impl State {
         }
     }
 
+    /// Stage Close connection behind the confirm dialog. Ineligible sockets stay view-only.
+    pub fn request_close_socket(&mut self, identity: String) {
+        if self.confirm_blocked() {
+            return;
+        }
+        let Some(sock) = self.sample.sockets.iter().find(|sock| crate::ui::socket_identity(sock) == identity) else {
+            return;
+        };
+        if sock.closable() {
+            self.pending_confirm = Some((ConfirmKind::CloseSocket, identity));
+        }
+    }
+
     /// Stage Disable for a writable enabled startup entry. Enabling, and disabling a
     /// machine entry, fall through to [`Self::toggle_selected_startup`] so the elevation
     /// toast is unchanged.
@@ -1024,7 +1038,35 @@ impl State {
                 self.selected_startup = Some(target);
                 self.toggle_selected_startup();
             }
+            ConfirmKind::CloseSocket => {
+                self.close_confirmed_socket(&target);
+            }
         }
+    }
+
+    fn close_confirmed_socket(&mut self, identity: &str) {
+        let Some(sock) = self.sample.sockets.iter().find(|sock| crate::ui::socket_identity(sock) == identity).cloned() else {
+            return;
+        };
+        if !sock.closable() {
+            return;
+        }
+        let next_pid = self.next_visible_socket_pid(identity);
+        let name = if sock.process_name.is_empty() { format!("PID {}", sock.pid) } else { sock.process_name.clone() };
+        let outcome = self.source.close_tcp_connection(sock.pid, &sock.local_addr, &sock.remote_addr);
+        self.sample = self.source.peek();
+        let still_there = self.sample.sockets.iter().any(|row| crate::ui::socket_identity(row) == identity);
+        if outcome == ServiceActionOutcome::Ok || !still_there {
+            self.selected_pid =
+                next_pid.filter(|&pid| self.sample.sockets.iter().any(|row| row.pid == pid) || self.sample.process(pid).is_some());
+        }
+        self.service_toast = Some(close_socket_toast(&name, &sock.local_addr, &sock.remote_addr, outcome));
+    }
+
+    fn next_visible_socket_pid(&self, identity: &str) -> Option<u32> {
+        let (sockets, _) = capped_visible_sockets(&self.sample.sockets, &self.socket_query.text, self.socket_sort, self.socket_sort_dir);
+        let index = sockets.iter().position(|sock| crate::ui::socket_identity(sock) == identity)?;
+        sockets.get(index + 1).or_else(|| index.checked_sub(1).and_then(|prev| sockets.get(prev))).map(|sock| sock.pid)
     }
 
     /// Cycle the Processes selection to the next visible row whose name starts with `ch`.
@@ -1741,6 +1783,35 @@ fn efficiency_toast(name: &str, enabled: bool, outcome: ServiceActionOutcome) ->
         ServiceActionOutcome::Failed | ServiceActionOutcome::Pending => ServiceToast {
             title: format!("Could not change Efficiency mode on {name}"),
             description: "Efficiency mode was not changed.".into(),
+            is_error: true,
+            until: None,
+        },
+    }
+}
+
+fn close_socket_toast(name: &str, local: &str, remote: &str, outcome: ServiceActionOutcome) -> ServiceToast {
+    match outcome {
+        ServiceActionOutcome::Ok => ServiceToast {
+            title: format!("Closed {name}"),
+            description: format!("{local} → {remote} is no longer connected."),
+            is_error: false,
+            until: None,
+        },
+        ServiceActionOutcome::ElevationRequired => ServiceToast {
+            title: "Needs elevation".into(),
+            description: format!("Could not close {local} → {remote}. Re-run Rektor as Administrator."),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Unsupported => ServiceToast {
+            title: "Windows only".into(),
+            description: "Closing a TCP connection is unavailable on this platform.".into(),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Failed | ServiceActionOutcome::Pending => ServiceToast {
+            title: format!("Could not close {name}"),
+            description: format!("{local} → {remote} is still connected."),
             is_error: true,
             until: None,
         },
@@ -4653,6 +4724,73 @@ mod tests {
         click_key(&mut rt, "net-ctx-copy-local");
         assert!(rt.state.socket_menu.is_none());
         assert!(rt.take_copy_request().is_none());
+    }
+
+    #[test]
+    fn socket_menu_close_confirms_drops_row_and_selects_next() {
+        let mut rt = runtime();
+        let key = "socket-TCP-48210-127.0.0.1:53122-127.0.0.1:7890";
+        open_filtered_socket_menu(&mut rt, "", key);
+        assert!(rt.find("net-ctx-close").is_some());
+        click_key(&mut rt, "net-ctx-close");
+        assert!(rt.state.socket_menu.is_none());
+        assert_eq!(
+            rt.state.pending_confirm.as_ref().map(|(kind, id)| (*kind, id.as_str())),
+            Some((ConfirmKind::CloseSocket, "TCP-48210-127.0.0.1:53122-127.0.0.1:7890"))
+        );
+        assert!(rt.find("socket-confirm-confirm").is_some());
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.pending_confirm.is_none());
+        assert!(rt.state.sample.sockets.iter().any(|sock| sock.pid == 48210));
+
+        open_filtered_socket_menu(&mut rt, "", key);
+        click_key(&mut rt, "net-ctx-close");
+        click_key(&mut rt, "socket-confirm-confirm");
+        assert!(rt.state.pending_confirm.is_none());
+        assert!(rt.state.sample.sockets.iter().all(|sock| sock.pid != 48210));
+        match &rt.state.source {
+            LiveSource::Mock(src) => {
+                assert_eq!(src.closed_sockets(), &[("127.0.0.1:53122".into(), "127.0.0.1:7890".into())]);
+            }
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless tests stay on MockSource"),
+        }
+        assert!(rt.state.service_toast.as_ref().is_some_and(|toast| !toast.is_error && toast.title.contains("Closed")));
+        assert_ne!(rt.state.selected_pid, Some(48210));
+    }
+
+    #[test]
+    fn socket_menu_close_elevation_keeps_row_and_ineligible_stays_disabled() {
+        let mut rt = runtime();
+        match &mut rt.state.source {
+            LiveSource::Mock(src) => src.fail_close_tcp(telemetry::ServiceActionOutcome::ElevationRequired),
+            LiveSource::Sysinfo(_) | LiveSource::Fallback { .. } => panic!("headless tests stay on MockSource"),
+        }
+        let key = "socket-TCP-48210-127.0.0.1:53122-127.0.0.1:7890";
+        open_filtered_socket_menu(&mut rt, "53122", key);
+        click_key(&mut rt, "net-ctx-close");
+        click_key(&mut rt, "socket-confirm-confirm");
+        assert!(rt.state.pending_confirm.is_none());
+        assert!(rt.state.sample.sockets.iter().any(|sock| sock.pid == 48210));
+        assert_eq!(rt.state.service_toast.as_ref().map(|toast| toast.title.as_str()), Some("Needs elevation"));
+        rt.state.dismiss_service_toast();
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("socket-confirm-confirm").is_none());
+    }
+
+    fn assert_close_disabled(query: &str, key: &str, reason: &str) {
+        let mut rt = runtime();
+        open_filtered_socket_menu(&mut rt, query, key);
+        assert!(rt.find("net-ctx-close").is_some());
+        click_key(&mut rt, "net-ctx-close");
+        assert!(rt.state.pending_confirm.is_none(), "{reason}");
+    }
+
+    #[test]
+    fn socket_menu_close_stays_disabled_for_listen_udp_and_ipv6() {
+        assert_close_disabled("2375", "socket-TCP-2048-0.0.0.0:2375-0.0.0.0:0", "LISTEN stays view-only");
+        assert_close_disabled("NetworkManager", "socket-UDP-441-0.0.0.0:68-—", "UDP stays view-only");
+        assert_close_disabled("3000", "socket-TCP-7781-[::1]:3000-[::]:0", "IPv6 stays view-only");
     }
 
     #[test]

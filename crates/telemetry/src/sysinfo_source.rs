@@ -534,6 +534,14 @@ impl TelemetrySource for SysinfoSource {
     fn who_has_file_open(&mut self, path: &str) -> crate::FileLockLookup {
         crate::who_has_file_open(path)
     }
+
+    fn close_tcp_connection(&mut self, pid: u32, local: &str, remote: &str) -> ServiceActionOutcome {
+        let outcome = crate::close_tcp_connection(pid, local, remote);
+        if outcome == ServiceActionOutcome::Ok {
+            self.refresh_sockets();
+        }
+        outcome
+    }
 }
 
 fn read_gpu(gpus: &Gpus) -> GpuSnapshot {

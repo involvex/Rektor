@@ -1,7 +1,7 @@
 //! Host socket table rows from `netstat2` (PID, addresses, state).
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 
 use netstat2::{AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, get_sockets_info};
 
@@ -16,6 +16,39 @@ pub struct SocketRow {
     pub local_addr: String,
     pub remote_addr: String,
     pub state: String,
+}
+
+impl SocketRow {
+    /// True when this row is an established IPv4 TCP connection that
+    /// [`crate::close_tcp_connection`] can target. UDP, IPv6, and non-established
+    /// TCP rows stay view-only.
+    pub fn closable(&self) -> bool {
+        socket_closable(self)
+    }
+}
+
+/// Parse an IPv4 `a.b.c.d:port` endpoint. IPv6 (`[::1]:port`), a missing port,
+/// and a non-numeric port return `None`.
+pub fn parse_ipv4_endpoint(endpoint: &str) -> Option<(Ipv4Addr, u16)> {
+    let endpoint = endpoint.trim();
+    if endpoint.is_empty() || endpoint.starts_with('[') {
+        return None;
+    }
+    let (host, port) = endpoint.rsplit_once(':')?;
+    if host.is_empty() || host.contains(':') {
+        return None;
+    }
+    let ip: Ipv4Addr = host.parse().ok()?;
+    let port: u16 = port.parse().ok()?;
+    Some((ip, port))
+}
+
+/// Established IPv4 TCP rows are the only sockets `SetTcpEntry` can close.
+pub fn socket_closable(sock: &SocketRow) -> bool {
+    sock.protocol == "TCP"
+        && sock.state.eq_ignore_ascii_case("ESTABLISHED")
+        && parse_ipv4_endpoint(&sock.local_addr).is_some()
+        && parse_ipv4_endpoint(&sock.remote_addr).is_some()
 }
 
 /// Sortable Network socket table columns.
@@ -339,6 +372,29 @@ mod tests {
         }];
         attach_socket_process_names(&mut sockets, &processes);
         assert_eq!(sockets[0].process_name, "demo");
+    }
+
+    #[test]
+    fn parse_ipv4_endpoint_accepts_dotted_quads_and_rejects_ipv6() {
+        assert_eq!(parse_ipv4_endpoint("127.0.0.1:53122"), Some((Ipv4Addr::new(127, 0, 0, 1), 53122)));
+        assert_eq!(parse_ipv4_endpoint(" 192.168.1.20:51244 "), Some((Ipv4Addr::new(192, 168, 1, 20), 51244)));
+        assert_eq!(parse_ipv4_endpoint("[::1]:3000"), None);
+        assert_eq!(parse_ipv4_endpoint("[::]:0"), None);
+        assert_eq!(parse_ipv4_endpoint("127.0.0.1"), None);
+        assert_eq!(parse_ipv4_endpoint("—"), None);
+        assert_eq!(parse_ipv4_endpoint(""), None);
+        assert_eq!(parse_ipv4_endpoint("not-an-ip:80"), None);
+    }
+
+    #[test]
+    fn seed_sockets_closable_only_for_established_ipv4_tcp() {
+        let rows = seed_sockets();
+        let by_name = |name: &str| rows.iter().find(|row| row.process_name == name).expect(name);
+        assert!(by_name("cursor").closable());
+        assert!(by_name("firefox").closable());
+        assert!(!by_name("dockerd").closable(), "LISTEN is not closable");
+        assert!(!by_name("NetworkManager").closable(), "UDP is not closable");
+        assert!(!by_name("node").closable(), "IPv6 is not closable");
     }
 
     #[test]
