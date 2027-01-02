@@ -6,8 +6,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use sysinfo::{
-    CpuRefreshKind, Disks, Gpus, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind,
-    Users,
+    CpuRefreshKind, DiskKind, Disks, Gpus, MemoryRefreshKind, Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System,
+    UpdateKind, Users,
 };
 
 use crate::process_gpu::ProcessGpuTracker;
@@ -20,8 +20,9 @@ use crate::services::{
 use crate::sockets::{SocketRow, attach_socket_process_names, collect_socket_snapshot};
 use crate::startup::{StartupApp, StartupImpactAvailability, collect_startup_apps};
 use crate::{
-    EndTaskOutcome, HISTORY_LEN, HostSample, NetIface, ProcessClass, ProcessHistoryTracker, ProcessRow, Provenance, TelemetrySource,
-    keep_last_nonempty, machine_cpu_pct, normalize_cmd, shift_push, vram_commit_pct,
+    DiskHistoryTracker, DiskRow, EndTaskOutcome, GpuEngineHistoryTracker, HISTORY_LEN, HostSample, NetIface, ProcessClass,
+    ProcessHistoryTracker, ProcessRow, Provenance, TelemetrySource, keep_last_nonempty, machine_cpu_pct, normalize_cmd, shift_push,
+    vram_commit_pct,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -48,6 +49,7 @@ pub struct SysinfoSource {
     last_gpu_provenance: Provenance,
     last_disk_provenance: Provenance,
     last_gpu: GpuSnapshot,
+    last_gpu_engines: Vec<crate::GpuEngineRow>,
     startup_apps: Vec<StartupApp>,
     services: Vec<ServiceRow>,
     sockets: Vec<SocketRow>,
@@ -67,6 +69,8 @@ pub struct SysinfoSource {
     disk_history: [f32; HISTORY_LEN],
     /// Per-pid CPU / RAM rings pushed on each sample; dead pids are pruned.
     process_histories: ProcessHistoryTracker,
+    disk_histories: DiskHistoryTracker,
+    gpu_engine_histories: GpuEngineHistoryTracker,
     last_refresh: Instant,
 }
 
@@ -120,6 +124,7 @@ impl SysinfoSource {
             last_gpu_provenance: Provenance::Unavailable,
             last_disk_provenance: Provenance::Measured,
             last_gpu: GpuSnapshot::default(),
+            last_gpu_engines: Vec::new(),
             startup_apps: Vec::new(),
             services: Vec::new(),
             sockets: Vec::new(),
@@ -137,6 +142,8 @@ impl SysinfoSource {
             network_history: [0.0; HISTORY_LEN],
             disk_history: [0.0; HISTORY_LEN],
             process_histories: ProcessHistoryTracker::new(),
+            disk_histories: DiskHistoryTracker::new(),
+            gpu_engine_histories: GpuEngineHistoryTracker::new(),
             last_refresh: Instant::now(),
         };
         src.refresh_inner(true);
@@ -259,15 +266,26 @@ impl SysinfoSource {
         }
         interfaces.sort_by(|a, b| b.total_bps().cmp(&a.total_bps()).then_with(|| a.name.cmp(&b.name)));
 
-        let mut disk_read_bps = 0u64;
-        let mut disk_write_bps = 0u64;
-        if let Some(disks) = self.disks.as_ref() {
-            for disk in disks.iter() {
+        let mut disks = Vec::new();
+        if let Some(list) = self.disks.as_ref() {
+            for disk in list.iter() {
                 let usage = disk.usage();
-                disk_read_bps = disk_read_bps.saturating_add(usage.read_bytes);
-                disk_write_bps = disk_write_bps.saturating_add(usage.written_bytes);
+                disks.push(DiskRow {
+                    name: disk.name().to_string_lossy().into_owned(),
+                    mount_point: disk.mount_point().to_string_lossy().into_owned(),
+                    file_system: disk.file_system().to_string_lossy().into_owned(),
+                    kind: disk_kind_label(disk.kind()),
+                    total_space: disk.total_space(),
+                    available_space: disk.available_space(),
+                    read_bps: usage.read_bytes,
+                    written_bps: usage.written_bytes,
+                    is_removable: disk.is_removable(),
+                });
             }
         }
+        disks.sort_by(|a, b| a.mount_point.cmp(&b.mount_point));
+        let disk_read_bps: u64 = disks.iter().map(|d| d.read_bps).sum();
+        let disk_write_bps: u64 = disks.iter().map(|d| d.written_bps).sum();
 
         let mut user_cache: HashMap<String, String> = HashMap::new();
         let mut processes: Vec<ProcessRow> = self
@@ -322,6 +340,7 @@ impl SysinfoSource {
                     // thousands of syscalls on a busy host and the table never shows this.
                     priority: None,
                     efficiency_mode: None,
+                    affinity: None,
                 })
             })
             .collect();
@@ -359,6 +378,10 @@ impl SysinfoSource {
             swap_total,
             per_core,
             interfaces,
+            disks,
+            disk_histories: self.disk_histories.snapshot(),
+            gpu_engines: self.last_gpu_engines.clone(),
+            gpu_engine_histories: self.gpu_engine_histories.snapshot(),
             hostname: System::host_name().unwrap_or_else(|_| "localhost".into()),
             os_version: System::long_os_version().or_else(|_| System::os_version()).unwrap_or_else(|_| "unknown".into()),
             gpu_name: self.last_gpu.name.clone(),
@@ -388,6 +411,8 @@ impl SysinfoSource {
         let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.disk_history, disk_mbps);
         self.process_histories.push_sample(&sample.processes);
+        self.disk_histories.push_sample(&sample.disks);
+        self.gpu_engine_histories.push_sample(&sample.gpu_engines);
     }
 }
 
@@ -403,6 +428,7 @@ impl TelemetrySource for SysinfoSource {
         let gpu = self.process_gpu.rates();
         self.last_gpu_rates = gpu.rates;
         self.last_gpu_provenance = gpu.provenance;
+        self.last_gpu_engines = gpu.engines;
         let mut sample = self.build_sample();
         self.push_histories(&sample);
         sample.cpu_history = self.cpu_history;
@@ -412,6 +438,9 @@ impl TelemetrySource for SysinfoSource {
         sample.network_history = self.network_history;
         sample.disk_history = self.disk_history;
         sample.process_histories = self.process_histories.clone();
+        sample.disk_histories = self.disk_histories.snapshot();
+        sample.gpu_engines = self.last_gpu_engines.clone();
+        sample.gpu_engine_histories = self.gpu_engine_histories.snapshot();
         if !self.sockets_stale {
             for (stored, shown) in self.sockets.iter_mut().zip(sample.sockets.iter()) {
                 stored.process_name.clone_from(&shown.process_name);
@@ -516,6 +545,14 @@ impl TelemetrySource for SysinfoSource {
         crate::set_process_efficiency_mode(pid, enabled)
     }
 
+    fn set_process_affinity(&mut self, pid: u32, mask: u64) -> ServiceActionOutcome {
+        crate::set_process_affinity(pid, mask)
+    }
+
+    fn create_process_dump(&mut self, pid: u32, process_name: &str) -> Result<std::path::PathBuf, ServiceActionOutcome> {
+        crate::create_process_dump(pid, process_name)
+    }
+
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
         let Some(app) = self.startup_apps.iter().find(|app| app.id == id) else {
             return ServiceActionOutcome::Failed;
@@ -541,6 +578,14 @@ impl TelemetrySource for SysinfoSource {
             self.refresh_sockets();
         }
         outcome
+    }
+}
+
+fn disk_kind_label(kind: DiskKind) -> String {
+    match kind {
+        DiskKind::HDD => "HDD".into(),
+        DiskKind::SSD => "SSD".into(),
+        DiskKind::Unknown(_) => "Unknown".into(),
     }
 }
 

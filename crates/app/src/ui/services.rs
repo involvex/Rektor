@@ -4,11 +4,13 @@ use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, ScrollBarStyle};
 use telemetry::{ServiceRow, ServiceSortColumn, ServiceStartType, ServiceStatus, visible_services};
 
+use crate::PageMenu;
 use crate::State;
-use crate::settings_file::PanelId;
+use crate::settings_file::{ColumnTable, PanelId};
 use crate::ui::context_menu::{SERVICE_ROW_MENU, table_with_menu};
 use crate::ui::fonts::{UiFonts, row_h};
 use crate::ui::panel_splitter;
+use crate::ui::splitter::column_resize_handle;
 
 const RADIUS: f32 = 6.0;
 
@@ -26,7 +28,7 @@ fn summary_card(k: &Kit, fonts: &UiFonts, key: &str, label: &str, value: String)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: ServiceSortColumn, s: &State, width: f32) -> El {
+fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: ServiceSortColumn, s: &State, id: &'static str) -> El {
     let active = s.service_sort == col;
     let mark = if active {
         match s.service_sort_dir {
@@ -37,18 +39,26 @@ fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col
         ""
     };
     let title = format!("{label}{mark}");
+    let width = s.column_width(ColumnTable::Services, id);
     row()
-        .key(key)
         .w(width)
         .h(row_h)
-        .center_y()
-        .on_press(move |st: &mut State| st.set_service_sort(col))
-        .role("columnheader")
-        .help(format!("Sort by {label}"))
-        .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }))
+        .child(
+            row()
+                .key(key)
+                .grow(1.0)
+                .h(row_h)
+                .min_w(0.0)
+                .center_y()
+                .on_press(move |st: &mut State| st.set_service_sort(col))
+                .role("columnheader")
+                .help(format!("Sort by {label}"))
+                .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted })),
+        )
+        .child(column_resize_handle(s, k, ColumnTable::Services, id))
 }
 
-fn service_row(k: &Kit, fonts: &UiFonts, row_h: f32, svc: &ServiceRow, selected: bool) -> El {
+fn service_row(k: &Kit, fonts: &UiFonts, row_h: f32, s: &State, svc: &ServiceRow, selected: bool) -> El {
     let name = svc.name.clone();
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let name_font = if selected { fonts.ui_semi } else { fonts.ui };
@@ -84,18 +94,26 @@ fn service_row(k: &Kit, fonts: &UiFonts, row_h: f32, svc: &ServiceRow, selected:
                         .px(10.0)
                         .gap(8.0)
                         .center_y()
-                        .child(row().w(180.0).clip_rounded(0.0).child(
+                        .child(row().w(s.column_width(ColumnTable::Services, "display")).clip_rounded(0.0).child(
                             text(svc.display_name.clone()).font(name_font).color(k.c.text_base).w_full().max_lines(1).truncate_fade(),
                         ))
                         .child(
-                            row().w(120.0).clip_rounded(0.0).child(
+                            row().w(s.column_width(ColumnTable::Services, "name")).clip_rounded(0.0).child(
                                 text(svc.name.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade(),
                             ),
                         )
-                        .child(row().w(88.0).child(text(svc.status.as_str()).font(fonts.mono).color(status_color)))
-                        .child(row().w(96.0).child(text(svc.start_type.as_str()).font(fonts.mono_sm).color(k.c.text_muted)))
                         .child(
-                            row().w(72.0).child(
+                            row()
+                                .w(s.column_width(ColumnTable::Services, "status"))
+                                .child(text(svc.status.as_str()).font(fonts.mono).color(status_color)),
+                        )
+                        .child(
+                            row()
+                                .w(s.column_width(ColumnTable::Services, "startup"))
+                                .child(text(svc.start_type.as_str()).font(fonts.mono_sm).color(k.c.text_muted)),
+                        )
+                        .child(
+                            row().w(s.column_width(ColumnTable::Services, "pid")).child(
                                 text(match svc.pid {
                                     Some(pid) => format!("{pid}"),
                                     None => "—".into(),
@@ -138,7 +156,7 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
         );
     } else {
         for svc in rows {
-            body = body.child(service_row(k, &fonts, row_h, svc, s.selected_service.as_deref() == Some(svc.name.as_str())));
+            body = body.child(service_row(k, &fonts, row_h, s, svc, s.selected_service.as_deref() == Some(svc.name.as_str())));
         }
     }
 
@@ -206,6 +224,9 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
+        .on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::ServiceDetail, point);
+        })
         .child(text("Details").font(fonts.ui_semi).color(k.c.text_base))
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(match selected {
@@ -252,12 +273,15 @@ pub fn services_workspace(s: &State, k: &Kit) -> El {
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
+                .on_secondary_press(|s: &mut State, point, _tx| {
+                    s.open_page_menu(PageMenu::ServiceHeader, point);
+                })
                 .child(el().w(3.0))
-                .child(sort_header(k, &fonts, row_h, "Display name", "service-sort-display", ServiceSortColumn::DisplayName, s, 180.0))
-                .child(sort_header(k, &fonts, row_h, "Service", "service-sort-name", ServiceSortColumn::Name, s, 120.0))
-                .child(sort_header(k, &fonts, row_h, "Status", "service-sort-status", ServiceSortColumn::Status, s, 88.0))
-                .child(sort_header(k, &fonts, row_h, "Startup", "service-sort-start", ServiceSortColumn::StartType, s, 96.0))
-                .child(sort_header(k, &fonts, row_h, "PID", "service-sort-pid", ServiceSortColumn::Pid, s, 72.0))
+                .child(sort_header(k, &fonts, row_h, "Display name", "service-sort-display", ServiceSortColumn::DisplayName, s, "display"))
+                .child(sort_header(k, &fonts, row_h, "Service", "service-sort-name", ServiceSortColumn::Name, s, "name"))
+                .child(sort_header(k, &fonts, row_h, "Status", "service-sort-status", ServiceSortColumn::Status, s, "status"))
+                .child(sort_header(k, &fonts, row_h, "Startup", "service-sort-start", ServiceSortColumn::StartType, s, "startup"))
+                .child(sort_header(k, &fonts, row_h, "PID", "service-sort-pid", ServiceSortColumn::Pid, s, "pid"))
                 .child(el().grow(1.0));
             if s.sample.services_stale {
                 header = header.child(super::provenance::stale_badge(k, &fonts, "stale-services"));

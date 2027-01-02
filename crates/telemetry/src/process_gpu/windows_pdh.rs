@@ -2,7 +2,6 @@
 
 #![allow(unsafe_code)]
 
-use std::collections::HashMap;
 use std::mem::size_of;
 
 use windows::Win32::System::Performance::{
@@ -50,8 +49,68 @@ impl Probe {
 
         Some(Self { query, counter, buffer: Vec::new() })
     }
+}
 
-    pub fn sample(&mut self) -> Option<HashMap<u32, f32>> {
+impl Drop for Probe {
+    fn drop(&mut self) {
+        // SAFETY: query was opened in new() and not closed elsewhere.
+        unsafe {
+            PdhCloseQuery(self.query);
+        }
+    }
+}
+
+/// Parse a PDH GPU Engine instance.
+///
+/// Instance names look like `pid_4242_luid_0x0_0x1_phys_0_eng_0_engtype_3D`.
+/// Returns `(pid, luid, engtype)` where `luid` is the raw token between
+/// `_luid_` and `_phys_` and `engtype` is everything after `_engtype_`.
+pub fn parse_engine_instance(instance: &str) -> Option<(u32, String, String)> {
+    let rest = instance.strip_prefix("pid_")?;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let pid: u32 = digits.parse().ok()?;
+    let after_pid = rest.get(digits.len()..)?;
+    let after_luid = after_pid.strip_prefix("_luid_")?;
+    let phys = after_luid.find("_phys_")?;
+    let luid = after_luid[..phys].to_string();
+    if luid.is_empty() {
+        return None;
+    }
+    let engtype_at = instance.rfind("_engtype_")?;
+    let engtype = instance[engtype_at + "_engtype_".len()..].to_string();
+    if engtype.is_empty() {
+        return None;
+    }
+    Some((pid, luid, engtype))
+}
+
+/// One formatted PDH engine instance.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineSample {
+    pub pid: u32,
+    pub luid: String,
+    pub engtype: String,
+    pub value: f32,
+}
+
+impl Probe {
+    /// Per-instance GPU engine utilization. `None` when the query fails.
+    pub fn sample_engines(&mut self) -> Option<Vec<EngineSample>> {
+        let items = self.collect_items()?;
+        let mut out = Vec::new();
+        for (name, value) in items {
+            let Some((pid, luid, engtype)) = parse_engine_instance(&name) else {
+                continue;
+            };
+            if !value.is_finite() || value <= 0.0 {
+                continue;
+            }
+            out.push(EngineSample { pid, luid, engtype, value });
+        }
+        Some(out)
+    }
+
+    fn collect_items(&mut self) -> Option<Vec<(String, f32)>> {
         // SAFETY: self.query is a live PDH query owned by Probe.
         if unsafe { PdhCollectQueryData(self.query) } != PDH_SUCCESS {
             return None;
@@ -65,7 +124,7 @@ impl Probe {
             return None;
         }
         if buffer_size == 0 {
-            return Some(HashMap::new());
+            return Some(Vec::new());
         }
 
         self.buffer.resize(buffer_size as usize, 0);
@@ -83,43 +142,19 @@ impl Probe {
             return None;
         }
 
-        let mut by_pid: HashMap<u32, f32> = HashMap::new();
+        let mut items = Vec::with_capacity(item_count as usize);
         let item_size = size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
         for i in 0..item_count as usize {
             // SAFETY: buffer holds item_count formatted items written by PDH.
             let item = unsafe { &*(self.buffer.as_ptr().add(i * item_size) as *const PDH_FMT_COUNTERVALUE_ITEM_W) };
             // SAFETY: szName points into PDH-owned strings valid for this call.
             let name = unsafe { item.szName.to_string().unwrap_or_default() };
-            let Some(pid) = parse_pid(&name) else {
-                continue;
-            };
             // SAFETY: FmtValue was filled for PDH_FMT_DOUBLE.
             let value = unsafe { item.FmtValue.Anonymous.doubleValue } as f32;
-            if !value.is_finite() || value <= 0.0 {
-                continue;
-            }
-            let entry = by_pid.entry(pid).or_insert(0.0);
-            // Task Manager style: busiest engine for the process, not the sum.
-            *entry = entry.max(value);
+            items.push((name, value));
         }
-        Some(by_pid)
+        Some(items)
     }
-}
-
-impl Drop for Probe {
-    fn drop(&mut self) {
-        // SAFETY: query was opened in new() and not closed elsewhere.
-        unsafe {
-            PdhCloseQuery(self.query);
-        }
-    }
-}
-
-fn parse_pid(instance: &str) -> Option<u32> {
-    // `pid_4242_luid_0x..._engtype_3D`
-    let rest = instance.strip_prefix("pid_")?;
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    digits.parse().ok()
 }
 
 #[cfg(test)]
@@ -129,8 +164,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parse_pid_from_instance() {
-        assert_eq!(parse_pid("pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D"), Some(1234));
-        assert_eq!(parse_pid("not_a_pid"), None);
+    fn parse_engine_instance_reads_luid_and_engtype() {
+        assert_eq!(
+            parse_engine_instance("pid_4242_luid_0x0_0x1234_phys_0_eng_0_engtype_3D"),
+            Some((4242, "0x0_0x1234".into(), "3D".into()))
+        );
+        assert_eq!(
+            parse_engine_instance("pid_1_luid_0x0_0x1_phys_0_eng_2_engtype_VideoDecode"),
+            Some((1, "0x0_0x1".into(), "VideoDecode".into()))
+        );
+        assert_eq!(parse_engine_instance("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_"), None);
+        assert_eq!(parse_engine_instance("not_an_engine"), None);
+        assert_eq!(parse_engine_instance("pid_abc_luid_0x0_phys_0_engtype_3D"), None);
     }
 }

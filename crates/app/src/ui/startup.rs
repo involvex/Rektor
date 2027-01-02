@@ -4,12 +4,14 @@ use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, Kit, ScrollBar, ScrollBarStyle};
 use telemetry::{StartupApp, StartupImpactAvailability, StartupSortColumn, visible_startup};
 
+use crate::PageMenu;
 use crate::State;
-use crate::settings_file::PanelId;
+use crate::settings_file::{ColumnTable, PanelId};
 use crate::ui::context_menu::{STARTUP_ROW_MENU, table_with_menu};
 use crate::ui::fonts::{UiFonts, row_h};
 use crate::ui::panel_splitter;
 use crate::ui::provenance::provenance_badge;
+use crate::ui::splitter::column_resize_handle;
 
 const RADIUS: f32 = 6.0;
 
@@ -27,7 +29,7 @@ fn summary_card(k: &Kit, fonts: &UiFonts, key: &str, label: &str, value: String)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: StartupSortColumn, s: &State, width: f32) -> El {
+fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: StartupSortColumn, s: &State, id: &'static str) -> El {
     let active = s.startup_sort == col;
     let mark = if active {
         match s.startup_sort_dir {
@@ -38,15 +40,23 @@ fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col
         ""
     };
     let title = format!("{label}{mark}");
+    let width = s.column_width(ColumnTable::Startup, id);
     row()
-        .key(key)
         .w(width)
         .h(row_h)
-        .center_y()
-        .on_press(move |st: &mut State| st.set_startup_sort(col))
-        .role("columnheader")
-        .help(format!("Sort by {label}"))
-        .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }))
+        .child(
+            row()
+                .key(key)
+                .grow(1.0)
+                .h(row_h)
+                .min_w(0.0)
+                .center_y()
+                .on_press(move |st: &mut State| st.set_startup_sort(col))
+                .role("columnheader")
+                .help(format!("Sort by {label}"))
+                .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted })),
+        )
+        .child(column_resize_handle(s, k, ColumnTable::Startup, id))
 }
 
 fn sort_header_grow(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: StartupSortColumn, s: &State) -> El {
@@ -81,7 +91,7 @@ fn startup_provenance_cell(k: &Kit, fonts: &UiFonts, app: &StartupApp, impact_av
     }
 }
 
-fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected: bool, impact_available: bool) -> El {
+fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, s: &State, app: &StartupApp, selected: bool, impact_available: bool) -> El {
     let id = app.id.clone();
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let name_font = if selected { fonts.ui_semi } else { fonts.ui };
@@ -114,18 +124,29 @@ fn startup_row(k: &Kit, fonts: &UiFonts, row_h: f32, app: &StartupApp, selected:
                         .center_y()
                         .child(
                             row()
-                                .w(160.0)
+                                .w(s.column_width(ColumnTable::Startup, "name"))
                                 .clip_rounded(0.0)
                                 .child(text(app.name.clone()).font(name_font).color(k.c.text_base).w_full().max_lines(1).truncate_fade()),
                         )
-                        .child(row().w(72.0).child(text(if app.enabled { "On" } else { "Off" }).font(fonts.mono).color(if app.enabled {
-                            rune_theme_opencode::scale("mint", k.dark, 8)
-                        } else {
-                            k.c.text_muted
-                        })))
-                        .child(row().w(72.0).child(text(app.impact.as_str()).font(fonts.mono_sm).color(k.c.text_muted)))
-                        .child(row().w(110.0).child(startup_provenance_cell(k, fonts, app, impact_available)))
-                        .child(row().w(140.0).clip_rounded(0.0).child(
+                        .child(row().w(s.column_width(ColumnTable::Startup, "state")).child(
+                            text(if app.enabled { "On" } else { "Off" }).font(fonts.mono).color(if app.enabled {
+                                rune_theme_opencode::scale("mint", k.dark, 8)
+                            } else {
+                                k.c.text_muted
+                            }),
+                        ))
+                        .child(
+                            row()
+                                .w(s.column_width(ColumnTable::Startup, "impact"))
+                                .child(text(app.impact.as_str()).font(fonts.mono_sm).color(k.c.text_muted)),
+                        )
+                        .child(row().w(s.column_width(ColumnTable::Startup, "provenance")).child(startup_provenance_cell(
+                            k,
+                            fonts,
+                            app,
+                            impact_available,
+                        )))
+                        .child(row().w(s.column_width(ColumnTable::Startup, "location")).clip_rounded(0.0).child(
                             text(app.location.clone()).font(fonts.mono_sm).color(k.c.text_muted).w_full().max_lines(1).truncate_fade(),
                         ))
                         .child(row().grow(1.0).min_w(0.0).clip_rounded(0.0).child(
@@ -169,7 +190,8 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         );
     } else {
         for app in rows {
-            body = body.child(startup_row(k, &fonts, row_h, app, s.selected_startup.as_deref() == Some(app.id.as_str()), impact_available));
+            body =
+                body.child(startup_row(k, &fonts, row_h, s, app, s.selected_startup.as_deref() == Some(app.id.as_str()), impact_available));
         }
     }
 
@@ -183,6 +205,9 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
+        .on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::StartupDetail, point);
+        })
         .child(text("Details").font(fonts.ui_semi).color(k.c.text_base))
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(match selected {
@@ -262,12 +287,24 @@ pub fn startup_workspace(s: &State, k: &Kit) -> El {
                 .gap(8.0)
                 .center_y()
                 .fill(k.c.layer_01)
+                .on_secondary_press(|s: &mut State, point, _tx| {
+                    s.open_page_menu(PageMenu::StartupHeader, point);
+                })
                 .child(el().w(3.0))
-                .child(sort_header(k, &fonts, row_h, "Name", "startup-sort-name", StartupSortColumn::Name, s, 160.0))
-                .child(sort_header(k, &fonts, row_h, "State", "startup-sort-state", StartupSortColumn::State, s, 72.0))
-                .child(sort_header(k, &fonts, row_h, "Impact", "startup-sort-impact", StartupSortColumn::Impact, s, 72.0))
-                .child(sort_header(k, &fonts, row_h, "Provenance", "startup-sort-provenance", StartupSortColumn::Provenance, s, 110.0))
-                .child(sort_header(k, &fonts, row_h, "Location", "startup-sort-location", StartupSortColumn::Location, s, 140.0))
+                .child(sort_header(k, &fonts, row_h, "Name", "startup-sort-name", StartupSortColumn::Name, s, "name"))
+                .child(sort_header(k, &fonts, row_h, "State", "startup-sort-state", StartupSortColumn::State, s, "state"))
+                .child(sort_header(k, &fonts, row_h, "Impact", "startup-sort-impact", StartupSortColumn::Impact, s, "impact"))
+                .child(sort_header(
+                    k,
+                    &fonts,
+                    row_h,
+                    "Provenance",
+                    "startup-sort-provenance",
+                    StartupSortColumn::Provenance,
+                    s,
+                    "provenance",
+                ))
+                .child(sort_header(k, &fonts, row_h, "Location", "startup-sort-location", StartupSortColumn::Location, s, "location"))
                 .child(sort_header_grow(k, &fonts, row_h, "Command", "startup-sort-command", StartupSortColumn::Command, s));
             if s.sample.startup_stale {
                 header = header.child(super::provenance::stale_badge(k, &fonts, "stale-startup"));

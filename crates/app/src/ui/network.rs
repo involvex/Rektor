@@ -8,12 +8,14 @@ use rune::{Color, El, GrowthSpec, ScrollSpec, col, el, row, text};
 use rune_kit::{Kit, ScrollBar, ScrollBarStyle};
 use telemetry::{HISTORY_LEN, NetIface, SocketRow, SocketSortColumn, capped_visible_sockets, format_bytes, format_rate, history_ago_label};
 
+use crate::PageMenu;
 use crate::State;
-use crate::settings_file::PanelId;
+use crate::settings_file::{ColumnTable, PanelId};
 use crate::ui::context_menu::{SOCKET_ROW_MENU, table_with_menu};
 use crate::ui::fonts::{UiFonts, control_h, row_h, row_stride};
 use crate::ui::panel_splitter;
 use crate::ui::provenance::provenance_footer;
+use crate::ui::splitter::column_resize_handle;
 
 const RADIUS: f32 = 6.0;
 
@@ -42,6 +44,13 @@ fn iface_card(k: &Kit, fonts: &UiFonts, iface: &NetIface, selected: bool, accent
         .fill(k.c.bg_deep)
         .border(1.0, border)
         .on_press(move |s: &mut State| s.selected_iface = Some(name.clone()))
+        .on_secondary_press({
+            let iface = iface.name.clone();
+            move |s: &mut State, point, _tx| {
+                s.selected_iface = Some(iface.clone());
+                s.open_page_menu(PageMenu::NetIface(iface.clone()), point);
+            }
+        })
         .child(
             row()
                 .w_full()
@@ -88,6 +97,9 @@ fn talker_row(k: &Kit, fonts: &UiFonts, row_h: f32, name: &str, pid: u32, rate: 
                     s.set_section(crate::SECTION_PROCESSES);
                     s.set_inspector_open(true);
                 })
+                .on_secondary_press(move |s: &mut State, point, _tx| {
+                    s.open_process_menu(pid, point);
+                })
                 .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
                 .child(
                     row()
@@ -105,7 +117,7 @@ fn talker_row(k: &Kit, fonts: &UiFonts, row_h: f32, name: &str, pid: u32, rate: 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: SocketSortColumn, s: &State, width: f32) -> El {
+fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: SocketSortColumn, s: &State, id: &'static str) -> El {
     let active = s.socket_sort == col;
     let mark = if active {
         match s.socket_sort_dir {
@@ -116,15 +128,23 @@ fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col
         ""
     };
     let title = format!("{label}{mark}");
+    let width = s.column_width(ColumnTable::Sockets, id);
     row()
-        .key(key)
         .w(width)
         .h(row_h)
-        .center_y()
-        .on_press(move |st: &mut State| st.set_socket_sort(col))
-        .role("columnheader")
-        .help(format!("Sort by {label}"))
-        .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }))
+        .child(
+            row()
+                .key(key)
+                .grow(1.0)
+                .h(row_h)
+                .min_w(0.0)
+                .center_y()
+                .on_press(move |st: &mut State| st.set_socket_sort(col))
+                .role("columnheader")
+                .help(format!("Sort by {label}"))
+                .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted })),
+        )
+        .child(column_resize_handle(s, k, ColumnTable::Sockets, id))
 }
 
 fn sort_header_grow(k: &Kit, fonts: &UiFonts, row_h: f32, label: &str, key: &str, col: SocketSortColumn, s: &State) -> El {
@@ -159,7 +179,7 @@ fn socket_row_key(identity: &str, duplicate: u32) -> String {
     if duplicate == 0 { format!("socket-{identity}") } else { format!("socket-{identity}#{duplicate}") }
 }
 
-fn socket_row(k: &Kit, fonts: &UiFonts, row_h: f32, sock: &SocketRow, selected: bool, key: String) -> El {
+fn socket_row(k: &Kit, fonts: &UiFonts, row_h: f32, s: &State, sock: &SocketRow, selected: bool, key: String) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_deep.alpha(0.0) };
     let pid = sock.pid;
     let name = if sock.process_name.is_empty() { "—".to_string() } else { sock.process_name.clone() };
@@ -194,15 +214,31 @@ fn socket_row(k: &Kit, fonts: &UiFonts, row_h: f32, sock: &SocketRow, selected: 
                         .px(10.0)
                         .gap(8.0)
                         .center_y()
-                        .child(row().w(120.0).child(text(name).font(name_font).color(k.c.text_base).truncate()))
                         .child(
                             row()
-                                .w(64.0)
+                                .w(s.column_width(ColumnTable::Sockets, "process"))
+                                .child(text(name).font(name_font).color(k.c.text_base).truncate()),
+                        )
+                        .child(
+                            row()
+                                .w(s.column_width(ColumnTable::Sockets, "pid"))
                                 .child(text(if pid == 0 { "—".into() } else { format!("{pid}") }).font(fonts.mono).color(k.c.text_muted)),
                         )
-                        .child(row().w(48.0).child(text(sock.protocol).font(fonts.mono_sm).color(k.c.text_muted)))
-                        .child(row().w(170.0).child(text(sock.local_addr.clone()).font(fonts.mono_sm).color(k.c.text_base).truncate()))
-                        .child(row().w(170.0).child(text(sock.remote_addr.clone()).font(fonts.mono_sm).color(k.c.text_base).truncate()))
+                        .child(
+                            row()
+                                .w(s.column_width(ColumnTable::Sockets, "protocol"))
+                                .child(text(sock.protocol).font(fonts.mono_sm).color(k.c.text_muted)),
+                        )
+                        .child(
+                            row()
+                                .w(s.column_width(ColumnTable::Sockets, "local"))
+                                .child(text(sock.local_addr.clone()).font(fonts.mono_sm).color(k.c.text_base).truncate()),
+                        )
+                        .child(
+                            row()
+                                .w(s.column_width(ColumnTable::Sockets, "remote"))
+                                .child(text(sock.remote_addr.clone()).font(fonts.mono_sm).color(k.c.text_base).truncate()),
+                        )
                         .child(
                             el().grow(1.0).min_w(0.0).child(text(sock.state.clone()).font(fonts.mono_sm).color(k.c.text_muted).truncate()),
                         ),
@@ -258,6 +294,9 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
+        .on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::NetChart, point);
+        })
         .child(text("Host throughput").font(fonts.title).color(k.c.text_base))
         .child(text(subtitle).font(fonts.mono_sm).color(k.c.text_muted))
         .child(
@@ -299,6 +338,9 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
+        .on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::NetSummary, point);
+        })
         .child(
             row()
                 .w_full()
@@ -429,10 +471,10 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                     let Some((key, sock)) = row_at.get(i) else {
                         return el();
                     };
-                    socket_row(&kit, &fonts, row_h, sock, s.selected_pid == Some(sock.pid), key.clone())
+                    socket_row(&kit, &fonts, row_h, s, sock, s.selected_pid == Some(sock.pid), key.clone())
                 },
             )
-            .virtual_rows_version(keyed.as_slice())
+            .virtual_rows_version((keyed.as_slice(), s.column_widths.socket_bits()))
             .virtual_overscan(0.5, 0.25)
     };
 
@@ -456,16 +498,24 @@ pub fn network_workspace(s: &State, k: &Kit) -> El {
                 .center_y()
                 .fill(k.c.layer_01)
                 .child(el().w(3.0))
-                .child(sort_header(k, &fonts, row_h, "Process", "socket-sort-process", SocketSortColumn::Process, s, 120.0))
-                .child(sort_header(k, &fonts, row_h, "PID", "socket-sort-pid", SocketSortColumn::Pid, s, 64.0))
-                .child(sort_header(k, &fonts, row_h, "Proto", "socket-sort-protocol", SocketSortColumn::Protocol, s, 48.0))
-                .child(sort_header(k, &fonts, row_h, "Local", "socket-sort-local", SocketSortColumn::Local, s, 170.0))
-                .child(sort_header(k, &fonts, row_h, "Remote", "socket-sort-remote", SocketSortColumn::Remote, s, 170.0))
+                .child(sort_header(k, &fonts, row_h, "Process", "socket-sort-process", SocketSortColumn::Process, s, "process"))
+                .child(sort_header(k, &fonts, row_h, "PID", "socket-sort-pid", SocketSortColumn::Pid, s, "pid"))
+                .child(sort_header(k, &fonts, row_h, "Proto", "socket-sort-protocol", SocketSortColumn::Protocol, s, "protocol"))
+                .child(sort_header(k, &fonts, row_h, "Local", "socket-sort-local", SocketSortColumn::Local, s, "local"))
+                .child(sort_header(k, &fonts, row_h, "Remote", "socket-sort-remote", SocketSortColumn::Remote, s, "remote"))
                 .child(sort_header_grow(k, &fonts, row_h, "State", "socket-sort-state", SocketSortColumn::State, s));
             if s.sample.sockets_stale {
                 header = header.child(super::provenance::stale_badge(k, &fonts, "stale-sockets"));
             }
-            col().key("socket-header").w_full().role("row").help("Socket columns").child(header)
+            col()
+                .key("socket-header")
+                .w_full()
+                .role("row")
+                .help("Socket columns")
+                .on_secondary_press(|s: &mut State, point, _tx| {
+                    s.open_page_menu(PageMenu::SocketHeader, point);
+                })
+                .child(header)
         })
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(

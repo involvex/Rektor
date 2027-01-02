@@ -4,6 +4,7 @@ use rune::{Color, El, col, el, row, text};
 use rune_kit::Kit;
 use telemetry::{HISTORY_LEN, HostSample, bar_fill, format_bytes, format_pct, format_rate};
 
+use crate::PageMenu;
 use crate::State;
 use crate::ui::fonts::UiFonts;
 
@@ -51,6 +52,12 @@ fn metric_card(
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
+        .on_secondary_press({
+            let metric = key.to_string();
+            move |s: &mut State, point, _tx| {
+                s.open_page_menu(PageMenu::Metric(metric.clone()), point);
+            }
+        })
         .child(text(label).font(fonts.label).color(k.c.text_muted))
         .child(text(value).font(value_font).color(k.c.text_base).w_full().min_w(0.0).max_lines(lines))
         .child(sparkline(history, accent, k.c.border_muted, scale_max))

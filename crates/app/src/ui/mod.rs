@@ -16,7 +16,7 @@ mod table;
 mod toolbar;
 
 pub use context_menu::{
-    process_table_with_menu, push_process_row_menu, push_service_row_menu, push_socket_row_menu, push_startup_row_menu,
+    process_table_with_menu, push_page_menu, push_process_row_menu, push_service_row_menu, push_socket_row_menu, push_startup_row_menu,
 };
 pub use gpu::gpu_workspace;
 pub use inspector::inspector_panel;
