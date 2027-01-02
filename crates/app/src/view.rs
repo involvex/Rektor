@@ -10,8 +10,8 @@ use crate::settings_file::PanelId;
 use crate::ui::fonts::UiFonts;
 use crate::ui::{
     gpu_workspace, inspector_panel, metric_strip, network_toolbar, network_workspace, panel_splitter, performance_workspace,
-    process_table_with_menu, processes_toolbar, push_process_row_menu, push_service_row_menu, push_socket_row_menu, push_startup_row_menu,
-    section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar, startup_workspace,
+    process_table_with_menu, processes_toolbar, push_page_menu, push_process_row_menu, push_service_row_menu, push_socket_row_menu,
+    push_startup_row_menu, section_toolbar, services_toolbar, services_workspace, settings_workspace, startup_toolbar, startup_workspace,
 };
 
 const RADIUS: f32 = 6.0;
@@ -31,6 +31,9 @@ fn nav_item(s: &State, k: &Kit, fonts: &UiFonts, section: &crate::NavSection, se
         .fill(bg)
         .motion(NAV_SPRING)
         .on_press(move |s: &mut State| s.set_section(id))
+        .on_secondary_press(move |s: &mut State, point, _tx| {
+            s.open_page_menu(crate::PageMenu::Sidebar(id), point);
+        })
         .role("tab")
         .checked(selected)
         .label(section.label)
@@ -143,7 +146,7 @@ fn columns_dialog(s: &State, k: &Kit, layer: &mut Vec<El>) {
                 .on_press(|s: &mut State| s.reset_process_columns())
                 .build(k)
                 .key("columns-reset")
-                .help("Restore the default process columns"),
+                .help("Restore the default process columns and column widths"),
         )
         .child(
             Button::new("Close")
@@ -186,7 +189,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if insets.height <= 0.0 {
         titlebar = titlebar.height(28.0);
     }
-    let title_strip = titlebar.build(k);
+    let title_strip = titlebar.build(k).on_secondary_press(|s: &mut State, point, _tx| {
+        s.open_page_menu(crate::PageMenu::Titlebar, point);
+    });
 
     // Startup Apps and Services are Windows-only; a stale id falls back to Settings.
     let active = crate::active_section(s.section, cfg!(windows));
@@ -210,6 +215,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         crate::SECTION_SERVICES => services_workspace(s, k),
         _ => settings_workspace(s, k),
     };
+    let content = crate::ui::context_menu::table_with_menu("page-menu", content, s.page_menu.as_ref().map(|(_, point)| *point), k);
 
     // Toolbar lives in the content column (design mock), not full-width over the sidebar.
     let pane = col()
@@ -218,7 +224,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .min_h(0.0)
         .min_w(0.0)
-        .child(toolbar)
+        .child(toolbar.on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(crate::PageMenu::Toolbar, point);
+        }))
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(content);
 
@@ -301,6 +309,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     push_socket_row_menu(s, k, &mut layer);
     push_startup_row_menu(s, k, &mut layer);
     push_service_row_menu(s, k, &mut layer);
+    push_page_menu(s, k, &mut layer);
 
     if let Some((kind, target)) = s.pending_confirm.as_ref() {
         match kind {

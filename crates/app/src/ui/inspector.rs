@@ -7,6 +7,7 @@ use telemetry::{
     query_process_priority,
 };
 
+use crate::PageMenu;
 use crate::State;
 use crate::ui::fonts::UiFonts;
 use crate::ui::metrics::sparkline;
@@ -313,6 +314,9 @@ pub fn inspector_panel(s: &State, k: &Kit) -> El {
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
         .motion(SPRING)
+        .on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::Inspector, point);
+        })
         .child(
             col()
                 .key("inspector-scroll")

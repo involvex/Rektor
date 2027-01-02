@@ -1,14 +1,14 @@
 //! GPU & NPU workspace: adapter cards, utilization chart, top GPU consumers.
 
-use rune::{Color, El, ScrollSpec, col, el, row, text};
-use rune_kit::{Kit, ScrollBar, ScrollBarStyle};
-use telemetry::{HISTORY_LEN, Provenance, bar_fill, format_bytes, format_pct, history_ago_label, vram_commit_pct};
+use rune::{Color, El, ScrollSpec, Tx, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, Kit, ScrollBar, ScrollBarStyle};
+use telemetry::{HISTORY_LEN, Provenance, bar_fill, format_bytes, format_pct, gpu_adapter_text, history_ago_label, vram_commit_pct};
 
-use crate::State;
 use crate::settings_file::PanelId;
 use crate::ui::fonts::{UiFonts, control_h, row_h};
 use crate::ui::panel_splitter;
 use crate::ui::provenance::provenance_footer;
+use crate::{PageMenu, State};
 
 const RADIUS: f32 = 6.0;
 
@@ -35,6 +35,7 @@ fn adapter_card(
     selected: bool,
 ) -> El {
     let border = if selected { k.c.bg_accent } else { k.c.border_muted };
+    let menu_key = key.to_string();
     col()
         .key(key)
         .grow(1.0)
@@ -44,6 +45,9 @@ fn adapter_card(
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, border)
+        .on_secondary_press(move |s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::GpuCard(menu_key.clone()), point);
+        })
         .child(
             row()
                 .w_full()
@@ -84,6 +88,9 @@ fn consumer_row(k: &Kit, fonts: &UiFonts, row_h: f32, name: &str, pid: u32, gpu:
                     s.selected_pid = Some(pid);
                     s.set_section(crate::SECTION_PROCESSES);
                     s.set_inspector_open(true);
+                })
+                .on_secondary_press(move |s: &mut State, point, _tx| {
+                    s.open_process_menu(pid, point);
                 })
                 .child(el().w(3.0).h_full().fill(if selected { k.c.bg_accent } else { k.c.bg_deep.alpha(0.0) }))
                 .child(
@@ -165,6 +172,34 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
             false,
         ));
 
+    let engine_label = s.gpu_graph_engine.as_deref().and_then(|key| sample.gpu_engine(key)).map(|engine| engine.label.clone());
+    let chart_history = s
+        .gpu_graph_engine
+        .as_deref()
+        .and_then(|key| sample.gpu_engine_histories.get(key))
+        .map(|history| history.util)
+        .unwrap_or(sample.gpu_history);
+    let chart_title = match engine_label.as_deref() {
+        Some(label) => format!("{label} engine"),
+        None => "GPU Utilization".into(),
+    };
+    let chart_sub = match engine_label.as_deref() {
+        Some(label) => format!("{} · {label}", sample.gpu_name),
+        None if sample.gpu_memory_total > 0 => {
+            format!("{} · {} / {} VRAM", sample.gpu_name, format_bytes(sample.gpu_memory_used), format_bytes(sample.gpu_memory_total))
+        }
+        None => format!("{} · VRAM unavailable", sample.gpu_name),
+    };
+
+    let copy_summary = Button::new("Copy summary")
+        .variant(ButtonVariant::Ghost)
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            tx.copy(gpu_adapter_text(&s.sample));
+        })
+        .build(k)
+        .key("gpu-copy-summary")
+        .help("Copy adapter details");
+
     let chart = col()
         .key("gpu-chart")
         .grow(1.0)
@@ -174,20 +209,18 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
-        .child(text("GPU Utilization").font(fonts.title).color(k.c.text_base))
+        .on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::GpuChart, point);
+        })
         .child(
-            text(format!(
-                "{} · {}",
-                sample.gpu_name,
-                if sample.gpu_memory_total > 0 {
-                    format!("{} / {} VRAM", format_bytes(sample.gpu_memory_used), format_bytes(sample.gpu_memory_total))
-                } else {
-                    "VRAM unavailable".into()
-                }
-            ))
-            .font(fonts.mono_sm)
-            .color(k.c.text_muted),
+            row()
+                .w_full()
+                .center_y()
+                .child(text(chart_title).font(fonts.title).color(k.c.text_base))
+                .child(el().grow(1.0))
+                .child(copy_summary),
         )
+        .child(text(chart_sub).font(fonts.mono_sm).color(k.c.text_muted))
         .child(
             col()
                 .w_full()
@@ -196,7 +229,7 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
                 .radius(4.0)
                 .fill(k.c.layer_01)
                 .border(1.0, k.c.border_muted)
-                .child(history_bars(&sample.gpu_history, mint, k.c.border_muted, 140.0, Some(100.0)))
+                .child(history_bars(&chart_history, mint, k.c.border_muted, 140.0, Some(100.0)))
                 .child(
                     row()
                         .w_full()
@@ -214,6 +247,9 @@ pub fn gpu_workspace(s: &State, k: &Kit) -> El {
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
+        .on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::GpuDetails, point);
+        })
         .child(text("Adapter").font(fonts.ui_semi).color(k.c.text_base))
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
         .child(detail_row(k, &fonts, detail_h, "Name", sample.gpu_name.clone(), true))

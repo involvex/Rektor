@@ -7,6 +7,7 @@ use rune_kit::{Button, ButtonVariant, Keybind, Kit, ScrollBar, ScrollBarStyle};
 #[cfg(windows)]
 use telemetry::FileLockLookup;
 
+use crate::PageMenu;
 use crate::State;
 use crate::appearance::{AccentPreset, AppearanceMode, FontSize, MonoFont};
 use crate::keymap::{HotkeyAction, visible_actions};
@@ -24,6 +25,9 @@ fn settings_card(k: &Kit, fonts: &UiFonts, key: &str, title: &str, body: El) -> 
         .radius(RADIUS)
         .fill(k.c.bg_deep)
         .border(1.0, k.c.border_muted)
+        .on_secondary_press(|s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::Settings, point);
+        })
         .child(text(title).font(fonts.ui_semi).color(k.c.text_base))
         .child(body)
 }
@@ -530,10 +534,18 @@ fn file_lock_card(s: &State, k: &Kit, fonts: &UiFonts) -> El {
         Some(FileLockLookup::Lockers(lockers)) => {
             for (index, locker) in lockers.iter().enumerate() {
                 body = body.child(
-                    text(format!("{}  PID {}", locker.name, locker.pid))
-                        .font(fonts.mono)
-                        .color(k.c.text_base)
-                        .key(format!("settings-file-lock-row-{index}")),
+                    row()
+                        .key(format!("settings-file-lock-row-{index}"))
+                        .w_full()
+                        .h(28.0)
+                        .px(4.0)
+                        .center_y()
+                        .on_press({
+                            let pid = locker.pid;
+                            move |s: &mut State| s.view_file_lock_process(pid)
+                        })
+                        .help(format!("View {} in Processes", locker.name))
+                        .child(text(format!("{}  PID {}", locker.name, locker.pid)).font(fonts.mono).color(k.c.text_base)),
                 );
             }
             body

@@ -29,6 +29,7 @@ Ideas below are adapted from [Argus](https://github.com/Ray-lea/Argus) onto this
 
 ## Done
 
+- [x] Task Manager parity menus, copy, per-volume disks, GPU engines, affinity, dump files, and resizable table columns. Context menus cover page surfaces as well as the four row menus. Disk rows are volumes. Copy names the first GPU adapter and has no MAC. Dump and affinity access denied toasts **Needs elevation**
 - [x] Prepare v0.1.8: workspace version bump, changelog, README, SHARE.md, and installer default version. The `v0.1.8` tag is not created in this change
 - [x] Close one TCP connection from the socket table behind the existing confirm dialog, using `SetTcpEntry(MIB_TCP_STATE_DELETE_TCB)` from the already-enabled IpHelper feature. **IPv4 TCP only** — there is no public IPv6 or UDP equivalent, so those rows stay view-only. Mock records the closed endpoint
 - [x] Efficiency mode (EcoQoS) — inspector switch and row-menu toggle via `PROCESS_POWER_THROTTLING_STATE` (`Get/SetProcessInformation`, execution-speed mask). Mock stores the flag per pid; access denied toasts "Needs elevation". No driver

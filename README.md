@@ -4,9 +4,10 @@ System process and telemetry monitor built with [Rune](https://github.com/anomal
 
 ## Features
 
-- Processes: filter, sort, list, tree, or groups, a capped virtualized table, Columns, Run, Copy as TSV or CSV, End Task / End tree, and a row context menu from right-click or Menu / Shift+F10. Live process CPU is machine-wide `0–100%`. A refused kill stays in the list and shows a toast.
-- Performance: CPU, memory, disk, and network. CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent. The per-core grid shows every logical CPU.
-- Network: host throughput and a filterable, capped, virtualized socket table. Close connection ends one established IPv4 TCP socket after a confirm dialog.
+- Processes: filter, sort, list, tree, or groups, a capped virtualized table, Columns, resizable columns, Run, Copy as TSV or CSV, End Task / End tree, and a row context menu from right-click or Menu / Shift+F10, including affinity, dump files, and copy details. Live process CPU is machine-wide `0–100%`. A refused kill stays in the list and shows a toast.
+- Performance: CPU, memory, disk, and network, plus volume cards with paired read and write history. CPU and GPU bars use a fixed 0–100% scale. VRAM history is commitment percent. The per-core grid shows every logical CPU. Context menus copy host and card summaries.
+- GPU: adapter utilization, a single-engine chart, and top consumers.
+- Network: host throughput and a filterable, capped, virtualized socket table with resizable columns. Close connection ends one established IPv4 TCP socket after a confirm dialog.
 - Inspector: command, executable path, open file location, priority (Idle through High), Efficiency mode, and per-process CPU/RAM sparklines.
 - Windows only: Startup Apps (StartupApproved for HKCU; HKLM stays read-only), Services (start, stop, restart, and Manual / Automatic / Disabled), and a read-only "Who has this file open" lookup.
 - Settings: sample interval, pause, always on top, opt-in tray icon, taskbar monitor, appearance, accent, font size, mono font, opt-in session history, remappable in-app shortcuts, and Reset defaults. Ctrl+Alt+R shows or hides the window. The last section and Processes sort, filter, view, and inspector state persist.

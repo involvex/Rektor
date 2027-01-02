@@ -6,8 +6,15 @@
 
 #![deny(unsafe_code)]
 
+use std::collections::HashMap;
+
+mod affinity;
+mod copy_text;
+mod disk_history;
+mod dump;
 mod efficiency_mode;
 mod file_locks;
+mod gpu_engine_history;
 mod priority;
 mod process_gpu;
 mod process_history;
@@ -21,11 +28,19 @@ mod startup;
 mod sysinfo_source;
 mod task_manager;
 
+pub use affinity::{affinity_has_cpu, all_cpus_mask, query_process_affinity, set_process_affinity, toggle_affinity_cpu};
+pub use copy_text::{
+    disk_copy_text, gpu_adapter_text, hardware_summary_text, host_summary_text, process_details_text, process_field_text,
+    subsystem_summary_text,
+};
+pub use disk_history::{DiskHistory, DiskHistoryTracker};
+pub use dump::{create_process_dump, dump_dir, dump_file_stem, dump_path};
 pub use efficiency_mode::{query_process_efficiency_mode, set_process_efficiency_mode};
 pub use file_locks::{
     FileLockLookup, FileLocker, MOCK_LOCKED_PATH, filter_lockers, mock_who_has_file_open, normalize_lock_path, parse_rm_app_name,
     seed_file_lockers, who_has_file_open,
 };
+pub use gpu_engine_history::{GpuEngineHistory, GpuEngineHistoryTracker};
 pub use priority::{ProcessPriority, query_process_priority, set_process_priority};
 pub use process_history::{ProcessHistory, ProcessHistoryTracker};
 pub use run_task::{RunCommand, parse_run_command, run_command_name, spawn_run_command};
@@ -243,6 +258,45 @@ pub struct ProcessRow {
     /// EcoQoS efficiency mode. `None` when not reported for every row; the
     /// inspector queries only the selected pid on live samples (like priority).
     pub efficiency_mode: Option<bool>,
+    /// CPU affinity mask. `None` when not reported for every row; the menu
+    /// queries only the selected pid on live samples (like priority).
+    pub affinity: Option<u64>,
+}
+
+/// One mounted volume. Rows are volumes/mounts, not physical drives: two
+/// partitions of one SSD appear as two rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiskRow {
+    pub name: String,
+    pub mount_point: String,
+    pub file_system: String,
+    /// `HDD`, `SSD`, or `Unknown`.
+    pub kind: String,
+    pub total_space: u64,
+    pub available_space: u64,
+    pub read_bps: u64,
+    pub written_bps: u64,
+    pub is_removable: bool,
+}
+
+impl DiskRow {
+    pub fn used_space(&self) -> u64 {
+        self.total_space.saturating_sub(self.available_space)
+    }
+
+    pub fn total_bps(&self) -> u64 {
+        self.read_bps.saturating_add(self.written_bps)
+    }
+}
+
+/// One host GPU engine, aggregated from PDH `\GPU Engine(*)` instances.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuEngineRow {
+    /// Stable key `"<luid>:<engtype>"`.
+    pub key: String,
+    pub label: String,
+    /// Utilization percent, clamped 0–100.
+    pub util_pct: f32,
 }
 
 /// One network interface snapshot (host counters; not per-socket).
@@ -289,6 +343,14 @@ pub struct HostSample {
     pub swap_total: u64,
     pub per_core: Vec<f32>,
     pub interfaces: Vec<NetIface>,
+    /// Mounted volumes. Empty when the disks sampler could not open.
+    pub disks: Vec<DiskRow>,
+    /// Per-volume read/write rings keyed by `mount_point`. Absent volumes are pruned.
+    pub disk_histories: HashMap<String, DiskHistory>,
+    /// Host GPU engines. Empty when PDH is down or the host is not Windows.
+    pub gpu_engines: Vec<GpuEngineRow>,
+    /// Per-engine utilization rings keyed by [`GpuEngineRow::key`].
+    pub gpu_engine_histories: HashMap<String, GpuEngineHistory>,
     pub hostname: String,
     pub os_version: String,
     pub gpu_name: String,
@@ -336,6 +398,14 @@ impl HostSample {
 
     pub fn iface(&self, name: &str) -> Option<&NetIface> {
         self.interfaces.iter().find(|i| i.name == name)
+    }
+
+    pub fn disk(&self, mount_point: &str) -> Option<&DiskRow> {
+        self.disks.iter().find(|d| d.mount_point == mount_point)
+    }
+
+    pub fn gpu_engine(&self, key: &str) -> Option<&GpuEngineRow> {
+        self.gpu_engines.iter().find(|e| e.key == key)
     }
 
     pub fn startup(&self, id: &str) -> Option<&StartupApp> {
@@ -549,6 +619,14 @@ pub trait TelemetrySource {
     fn set_process_efficiency_mode(&mut self, _pid: u32, _enabled: bool) -> ServiceActionOutcome {
         ServiceActionOutcome::Unsupported
     }
+    /// Set the CPU affinity mask. Default is unsupported.
+    fn set_process_affinity(&mut self, _pid: u32, _mask: u64) -> ServiceActionOutcome {
+        ServiceActionOutcome::Unsupported
+    }
+    /// Write a user-mode minidump of `pid`. Default is unsupported.
+    fn create_process_dump(&mut self, _pid: u32, _process_name: &str) -> Result<std::path::PathBuf, ServiceActionOutcome> {
+        Err(ServiceActionOutcome::Unsupported)
+    }
     /// Enable or disable one startup entry. Machine entries return elevation. Default is unsupported.
     fn set_startup_enabled(&mut self, _id: &str, _enabled: bool) -> ServiceActionOutcome {
         ServiceActionOutcome::Unsupported
@@ -696,6 +774,20 @@ impl TelemetrySource for LiveSource {
         }
     }
 
+    fn set_process_affinity(&mut self, pid: u32, mask: u64) -> ServiceActionOutcome {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_process_affinity(pid, mask),
+            Self::Sysinfo(s) => s.set_process_affinity(pid, mask),
+        }
+    }
+
+    fn create_process_dump(&mut self, pid: u32, process_name: &str) -> Result<std::path::PathBuf, ServiceActionOutcome> {
+        match self {
+            Self::Mock(s) | Self::Fallback { source: s, .. } => s.create_process_dump(pid, process_name),
+            Self::Sysinfo(s) => s.create_process_dump(pid, process_name),
+        }
+    }
+
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
         match self {
             Self::Mock(s) | Self::Fallback { source: s, .. } => s.set_startup_enabled(id, enabled),
@@ -743,16 +835,22 @@ pub struct MockSource {
     vram_history: [f32; HISTORY_LEN],
     network_history: [f32; HISTORY_LEN],
     disk_history: [f32; HISTORY_LEN],
-    disk_read_bps: u64,
-    disk_write_bps: u64,
+    disks: Vec<DiskRow>,
     memory_total: u64,
     interfaces: Vec<NetIface>,
+    gpu_engines: Vec<GpuEngineRow>,
     /// When set, the next start-type change returns this and leaves the row alone.
     start_type_failure: Option<ServiceActionOutcome>,
     /// When set, the next priority change returns this and leaves the row alone.
     priority_failure: Option<ServiceActionOutcome>,
     /// When set, the next efficiency-mode change returns this and leaves the row alone.
     efficiency_failure: Option<ServiceActionOutcome>,
+    /// When set, the next affinity change returns this and leaves the row alone.
+    affinity_failure: Option<ServiceActionOutcome>,
+    /// When set, the next dump returns this and records nothing.
+    dump_failure: Option<ServiceActionOutcome>,
+    /// Paths recorded by a successful mock dump (no file is written).
+    dumped: Vec<std::path::PathBuf>,
     /// When set, the next startup toggle returns this and leaves the row alone.
     startup_failure: Option<ServiceActionOutcome>,
     /// When set, the next Run new task returns this and does not add a row.
@@ -767,6 +865,10 @@ pub struct MockSource {
     pending_restart: Option<String>,
     /// Per-pid CPU / RAM rings pushed on each sample.
     process_histories: ProcessHistoryTracker,
+    /// Per-volume read/write rings pushed on each sample.
+    disk_histories: DiskHistoryTracker,
+    /// Per-engine GPU utilization rings pushed on each sample.
+    gpu_engine_histories: GpuEngineHistoryTracker,
 }
 
 impl Default for MockSource {
@@ -790,13 +892,16 @@ impl MockSource {
             vram_history: [0.0; HISTORY_LEN],
             network_history: [0.0; HISTORY_LEN],
             disk_history: [0.0; HISTORY_LEN],
-            disk_read_bps: 18_000_000,
-            disk_write_bps: 4_200_000,
+            disks: seed_disks(),
             memory_total: 32 * 1024 * 1024 * 1024,
             interfaces: seed_interfaces(),
+            gpu_engines: seed_gpu_engines(),
             start_type_failure: None,
             priority_failure: None,
             efficiency_failure: None,
+            affinity_failure: None,
+            dump_failure: None,
+            dumped: Vec::new(),
             startup_failure: None,
             run_task_failure: None,
             close_failure: None,
@@ -804,6 +909,8 @@ impl MockSource {
             next_run_pid: 90_000,
             pending_restart: None,
             process_histories: ProcessHistoryTracker::new(),
+            disk_histories: DiskHistoryTracker::new(),
+            gpu_engine_histories: GpuEngineHistoryTracker::new(),
             end_failures: Vec::new(),
         };
         let first = src.build_sample();
@@ -829,6 +936,21 @@ impl MockSource {
     /// The next `set_process_efficiency_mode` returns `outcome` and leaves the row alone.
     pub fn fail_efficiency_mode(&mut self, outcome: ServiceActionOutcome) {
         self.efficiency_failure = Some(outcome);
+    }
+
+    /// The next `set_process_affinity` returns `outcome` and leaves the row alone.
+    pub fn fail_affinity(&mut self, outcome: ServiceActionOutcome) {
+        self.affinity_failure = Some(outcome);
+    }
+
+    /// The next `create_process_dump` returns `outcome` and records nothing.
+    pub fn fail_dump(&mut self, outcome: ServiceActionOutcome) {
+        self.dump_failure = Some(outcome);
+    }
+
+    /// Paths recorded by a successful mock dump, oldest first. No file is written.
+    pub fn dumped_paths(&self) -> &[std::path::PathBuf] {
+        &self.dumped
     }
 
     /// The next `close_tcp_connection` returns `outcome` and leaves the row alone.
@@ -862,6 +984,8 @@ impl MockSource {
         let gpu = self.processes.iter().map(|p| p.gpu).sum::<f32>().clamp(0.0, 100.0);
         let network_down_bps: u64 = self.interfaces.iter().map(|i| i.received_bps).sum();
         let network_up_bps: u64 = self.interfaces.iter().map(|i| i.transmitted_bps).sum();
+        let disk_read_bps: u64 = self.disks.iter().map(|d| d.read_bps).sum();
+        let disk_write_bps: u64 = self.disks.iter().map(|d| d.written_bps).sum();
         let per_core = vec![
             (cpu * 0.9).clamp(0.0, 100.0),
             (cpu * 1.1).clamp(0.0, 100.0),
@@ -879,8 +1003,8 @@ impl MockSource {
             gpu,
             network_up_bps,
             network_down_bps,
-            disk_read_bps: self.disk_read_bps,
-            disk_write_bps: self.disk_write_bps,
+            disk_read_bps,
+            disk_write_bps,
             cpu_history: self.cpu_history,
             memory_history: self.memory_history,
             gpu_history: self.gpu_history,
@@ -896,6 +1020,10 @@ impl MockSource {
             swap_total: 8 * 1024 * 1024 * 1024,
             per_core,
             interfaces: self.interfaces.clone(),
+            disks: self.disks.clone(),
+            disk_histories: self.disk_histories.snapshot(),
+            gpu_engines: self.gpu_engines.clone(),
+            gpu_engine_histories: self.gpu_engine_histories.snapshot(),
             hostname: "workstation-01".into(),
             os_version: "Mock OS".into(),
             gpu_name: "Mock GPU".into(),
@@ -925,6 +1053,8 @@ impl MockSource {
         let disk_mbps = sample.disk_total_bps() as f32 / (1024.0 * 1024.0);
         shift_push(&mut self.disk_history, disk_mbps);
         self.process_histories.push_sample(&sample.processes);
+        self.disk_histories.push_sample(&sample.disks);
+        self.gpu_engine_histories.push_sample(&sample.gpu_engines);
     }
 
     fn drift(&mut self) {
@@ -949,8 +1079,21 @@ impl MockSource {
             iface.total_transmitted = iface.total_transmitted.saturating_add(tx);
         }
         let disk_phase = (t * 0.19).sin();
-        self.disk_read_bps = ((disk_phase + 1.4) * 8_000_000.0) as u64;
-        self.disk_write_bps = ((disk_phase + 1.1) * 2_500_000.0) as u64;
+        let total_read = ((disk_phase + 1.4) * 8_000_000.0) as u64;
+        let total_write = ((disk_phase + 1.1) * 2_500_000.0) as u64;
+        if let Some(c) = self.disks.iter_mut().find(|d| d.mount_point == "C:\\") {
+            c.read_bps = total_read.saturating_mul(14) / 18;
+            c.written_bps = total_write.saturating_mul(32) / 42;
+        }
+        if let Some(d) = self.disks.iter_mut().find(|d| d.mount_point == "D:\\") {
+            d.read_bps = total_read.saturating_sub(total_read.saturating_mul(14) / 18);
+            d.written_bps = total_write.saturating_sub(total_write.saturating_mul(32) / 42);
+        }
+        let gpu = self.processes.iter().map(|p| p.gpu).sum::<f32>().clamp(0.0, 100.0);
+        for (i, engine) in self.gpu_engines.iter_mut().enumerate() {
+            let phase = (t * 0.23 + i as f32).sin();
+            engine.util_pct = (gpu * (0.85 - i as f32 * 0.25) + phase).clamp(0.0, 100.0);
+        }
     }
 }
 
@@ -1088,6 +1231,32 @@ impl TelemetrySource for MockSource {
         ServiceActionOutcome::Failed
     }
 
+    fn set_process_affinity(&mut self, pid: u32, mask: u64) -> ServiceActionOutcome {
+        if let Some(outcome) = self.affinity_failure.take() {
+            return outcome;
+        }
+        if mask == 0 {
+            return ServiceActionOutcome::Failed;
+        }
+        if let Some(row) = self.processes.iter_mut().find(|row| row.pid == pid) {
+            row.affinity = Some(mask);
+            return ServiceActionOutcome::Ok;
+        }
+        ServiceActionOutcome::Failed
+    }
+
+    fn create_process_dump(&mut self, pid: u32, process_name: &str) -> Result<std::path::PathBuf, ServiceActionOutcome> {
+        if let Some(outcome) = self.dump_failure.take() {
+            return Err(outcome);
+        }
+        if self.processes.iter().any(|row| row.pid == pid) {
+            let path = dump_path(process_name, pid);
+            self.dumped.push(path.clone());
+            return Ok(path);
+        }
+        Err(ServiceActionOutcome::Failed)
+    }
+
     fn set_startup_enabled(&mut self, id: &str, enabled: bool) -> ServiceActionOutcome {
         if let Some(outcome) = self.startup_failure.take() {
             return outcome;
@@ -1131,6 +1300,7 @@ impl TelemetrySource for MockSource {
             fds: None,
             priority: None,
             efficiency_mode: Some(false),
+            affinity: Some(all_cpus_mask(8)),
         });
         ServiceActionOutcome::Ok
     }
@@ -1159,6 +1329,41 @@ impl TelemetrySource for MockSource {
 pub(crate) fn shift_push(buf: &mut [f32; HISTORY_LEN], value: f32) {
     buf.copy_within(1.., 0);
     buf[HISTORY_LEN - 1] = value;
+}
+
+fn seed_disks() -> Vec<DiskRow> {
+    vec![
+        DiskRow {
+            name: "Local Disk".into(),
+            mount_point: "C:\\".into(),
+            file_system: "NTFS".into(),
+            kind: "SSD".into(),
+            total_space: 512 * 1024 * 1024 * 1024,
+            available_space: 210 * 1024 * 1024 * 1024,
+            read_bps: 14_000_000,
+            written_bps: 3_200_000,
+            is_removable: false,
+        },
+        DiskRow {
+            name: "Data".into(),
+            mount_point: "D:\\".into(),
+            file_system: "NTFS".into(),
+            kind: "HDD".into(),
+            total_space: 2 * 1024 * 1024 * 1024 * 1024,
+            available_space: 1_200 * 1024 * 1024 * 1024,
+            read_bps: 4_000_000,
+            written_bps: 1_000_000,
+            is_removable: false,
+        },
+    ]
+}
+
+fn seed_gpu_engines() -> Vec<GpuEngineRow> {
+    vec![
+        GpuEngineRow { key: "mock:3D".into(), label: "3D".into(), util_pct: 18.0 },
+        GpuEngineRow { key: "mock:Copy".into(), label: "Copy".into(), util_pct: 4.0 },
+        GpuEngineRow { key: "mock:Compute".into(), label: "Compute".into(), util_pct: 2.0 },
+    ]
 }
 
 fn seed_interfaces() -> Vec<NetIface> {
@@ -1218,6 +1423,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(186),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 1204,
@@ -1237,6 +1443,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(64),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 3340,
@@ -1256,6 +1463,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(240),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 5512,
@@ -1275,6 +1483,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(120),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 882,
@@ -1294,6 +1503,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(48),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 910,
@@ -1313,6 +1523,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(32),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 2048,
@@ -1332,6 +1543,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(96),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 7781,
@@ -1351,6 +1563,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(78),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 9901,
@@ -1370,6 +1583,7 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(54),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
         ProcessRow {
             pid: 441,
@@ -1389,11 +1603,13 @@ fn seed_processes() -> Vec<ProcessRow> {
             fds: Some(40),
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         },
     ];
     for row in &mut rows {
         row.priority = Some(ProcessPriority::Normal);
         row.efficiency_mode = Some(false);
+        row.affinity = Some(all_cpus_mask(8));
         if row.exe.is_empty()
             && let Some(token) = row.cmd.split_whitespace().next().map(|token| token.trim_matches('"'))
             && (token.contains('/') || token.contains('\\'))
@@ -2167,6 +2383,11 @@ mod tests {
         assert_eq!(sample.process_disk_provenance, Provenance::Measured);
         assert_eq!(sample.process_disk_provenance.disk_detail(), "sysinfo process I/O counters");
         assert!(sample.processes.iter().any(|p| p.disk_bps > 0));
+        let read: u64 = sample.disks.iter().map(|d| d.read_bps).sum();
+        let write: u64 = sample.disks.iter().map(|d| d.written_bps).sum();
+        assert_eq!(read, sample.disk_read_bps);
+        assert_eq!(write, sample.disk_write_bps);
+        assert_eq!(sample.disk_histories.len(), sample.disks.len());
     }
 
     #[test]
@@ -2284,6 +2505,40 @@ mod tests {
         assert_eq!(src.set_process_efficiency_mode(pid, true), ServiceActionOutcome::Ok);
         assert_eq!(src.peek().process(pid).and_then(|row| row.efficiency_mode), Some(true));
         assert_eq!(src.set_process_efficiency_mode(9_999_999, true), ServiceActionOutcome::Failed);
+    }
+
+    #[test]
+    fn mock_affinity_is_stored_per_pid_and_a_failure_is_one_shot() {
+        let mut src = MockSource::new();
+        let pid = src.peek().processes[0].pid;
+        let other = src.peek().processes[1].pid;
+        assert_eq!(src.peek().process(pid).and_then(|row| row.affinity), Some(all_cpus_mask(8)));
+        assert_eq!(src.set_process_affinity(pid, 0b0011), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.affinity), Some(0b0011));
+        assert_eq!(src.peek().process(other).and_then(|row| row.affinity), Some(all_cpus_mask(8)));
+
+        src.fail_affinity(ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.set_process_affinity(pid, 0b0001), ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.affinity), Some(0b0011));
+        assert_eq!(src.set_process_affinity(pid, 0b0001), ServiceActionOutcome::Ok);
+        assert_eq!(src.peek().process(pid).and_then(|row| row.affinity), Some(0b0001));
+        assert_eq!(src.set_process_affinity(pid, 0), ServiceActionOutcome::Failed);
+        assert_eq!(src.set_process_affinity(9_999_999, 1), ServiceActionOutcome::Failed);
+    }
+
+    #[test]
+    fn mock_dump_records_a_path_and_a_failure_is_one_shot() {
+        let mut src = MockSource::new();
+        let pid = src.peek().processes[0].pid;
+        let path = src.create_process_dump(pid, "cursor").expect("mock dump");
+        assert!(path.ends_with("cursor-48210.dmp"));
+        assert_eq!(src.dumped_paths(), &[path]);
+
+        src.fail_dump(ServiceActionOutcome::ElevationRequired);
+        assert_eq!(src.create_process_dump(pid, "cursor"), Err(ServiceActionOutcome::ElevationRequired));
+        assert_eq!(src.dumped_paths().len(), 1);
+        assert!(src.create_process_dump(pid, "cursor").is_ok());
+        assert_eq!(src.create_process_dump(9_999_999, "missing"), Err(ServiceActionOutcome::Failed));
     }
 
     #[test]

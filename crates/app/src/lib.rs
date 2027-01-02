@@ -118,10 +118,59 @@ pub enum PerfFocus {
     Disk,
 }
 
+impl PerfFocus {
+    pub const fn summary_id(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Memory => "memory",
+            Self::Gpu => "gpu",
+            Self::Network => "network",
+            Self::Disk => "disk",
+        }
+    }
+}
+
+/// Non-row context-menu targets. Row menus keep their own State fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PageMenu {
+    PerfCard(PerfFocus),
+    PerfChart,
+    PerfCores,
+    Hardware,
+    Disk(String),
+    GpuCard(String),
+    GpuChart,
+    GpuDetails,
+    NetIface(String),
+    NetChart,
+    NetSummary,
+    Inspector,
+    Family(String),
+    ProcessHeader,
+    SocketHeader,
+    StartupHeader,
+    ServiceHeader,
+    StartupDetail,
+    ServiceDetail,
+    Settings,
+    Sidebar(usize),
+    Titlebar,
+    Toolbar,
+    Metric(String),
+}
+
 /// In-flight splitter drag. Session-only; the width itself is persisted on release.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelDrag {
     pub panel: settings_file::PanelId,
+    pub start_width: f32,
+}
+
+/// In-flight column resize. Session-only; the width itself is persisted on release.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnDrag {
+    pub table: settings_file::ColumnTable,
+    pub id: &'static str,
     pub start_width: f32,
 }
 
@@ -224,6 +273,10 @@ pub struct State {
     pub panel_widths: settings_file::PanelWidths,
     /// Active splitter drag: panel, width at press, and whether the panel sits leading.
     pub panel_drag: Option<PanelDrag>,
+    /// Processes / Sockets / Startup / Services column widths.
+    pub column_widths: settings_file::ColumnWidths,
+    /// Active column resize: table, column id, and width at press.
+    pub column_drag: Option<ColumnDrag>,
     /// Desktop config path. `None` in headless tests so they never read or write the user file.
     pub settings_path: Option<PathBuf>,
     /// Desktop history path. `None` in headless tests so they never write the user history file.
@@ -244,6 +297,22 @@ pub struct State {
     pub sample: HostSample,
     pub source: LiveSource,
     pub perf_focus: PerfFocus,
+    /// Selected volume for the Disk chart. `None` is All disks.
+    pub selected_disk: Option<String>,
+    /// CPU chart mode. `false` is overall utilization history; `true` is per-core bars.
+    pub cpu_graph_logical: bool,
+    /// Selected GPU engine key. `None` is overall GPU utilization.
+    pub gpu_graph_engine: Option<String>,
+    /// Non-row context menu: target id and the secondary-press anchor. Session-only.
+    pub page_menu: Option<(PageMenu, PointerPress)>,
+    /// Whether a page-menu submenu is open.
+    pub page_menu_sub_open: bool,
+    /// Nested page-menu submenu (for example GPU Single engine).
+    pub page_menu_nested_open: bool,
+    /// Whether the Processes affinity submenu is open.
+    pub process_menu_affinity_open: bool,
+    /// Whether the Processes Copy details submenu is open.
+    pub process_menu_copy_open: bool,
     pub selected_iface: Option<String>,
     pub socket_sort: SocketSortColumn,
     pub socket_sort_dir: SortDir,
@@ -325,6 +394,8 @@ impl State {
             mono_font: appearance::MonoFont::default(),
             panel_widths: settings_file::PanelWidths::default(),
             panel_drag: None,
+            column_widths: settings_file::ColumnWidths::default(),
+            column_drag: None,
             settings_path: None,
             history_path: None,
             window: None,
@@ -337,6 +408,14 @@ impl State {
             sample,
             source,
             perf_focus: PerfFocus::Cpu,
+            selected_disk: None,
+            cpu_graph_logical: false,
+            gpu_graph_engine: None,
+            page_menu: None,
+            page_menu_sub_open: false,
+            page_menu_nested_open: false,
+            process_menu_affinity_open: false,
+            process_menu_copy_open: false,
             selected_iface,
             socket_sort: SocketSortColumn::Process,
             socket_sort_dir: SortDir::Asc,
@@ -372,6 +451,7 @@ impl State {
         state.font_size = loaded.font_size;
         state.mono_font = loaded.mono_font;
         state.panel_widths = loaded.panel_widths;
+        state.column_widths = loaded.column_widths;
         state.process_columns = loaded.process_columns.clone();
         state.keymap = loaded.keymap.clone();
         state.apply_persisted_ui(&loaded);
@@ -464,6 +544,7 @@ impl State {
             font_size: self.font_size,
             mono_font: self.mono_font,
             panel_widths: self.panel_widths,
+            column_widths: self.column_widths,
             process_columns: self.process_columns.clone(),
             keymap: self.keymap.clone(),
             last_section: self.section,
@@ -503,6 +584,8 @@ impl State {
         self.mono_font = appearance::MonoFont::default();
         self.panel_widths = settings_file::PanelWidths::default();
         self.panel_drag = None;
+        self.column_widths = settings_file::ColumnWidths::default();
+        self.column_drag = None;
         self.process_columns = default_process_columns();
         self.section = SECTION_PROCESSES;
         self.sort = SortColumn::Cpu;
@@ -608,7 +691,57 @@ impl State {
 
     pub fn reset_process_columns(&mut self) {
         self.process_columns = default_process_columns();
+        self.column_widths.reset_table(settings_file::ColumnTable::Processes);
+        self.column_drag = None;
         self.persist_settings();
+    }
+
+    pub fn column_width(&self, table: settings_file::ColumnTable, id: &str) -> f32 {
+        self.column_widths.get(table, id)
+    }
+
+    pub fn begin_column_drag(&mut self, table: settings_file::ColumnTable, id: &'static str) {
+        self.column_drag = Some(ColumnDrag { table, id, start_width: self.column_widths.get(table, id) });
+    }
+
+    pub fn drag_column(&mut self, dx: f32, tx: &mut Tx) {
+        let Some(drag) = self.column_drag else {
+            tx.live_only();
+            return;
+        };
+        let next = {
+            let Some(spec) = drag.table.spec(drag.id) else {
+                tx.live_only();
+                return;
+            };
+            let raw = drag.start_width + dx;
+            if !raw.is_finite() { spec.default } else { raw.clamp(spec.min, spec.max) }
+        };
+        if (next - self.column_widths.get(drag.table, drag.id)).abs() < 0.5 {
+            tx.live_only();
+            return;
+        }
+        self.column_widths.set(drag.table, drag.id, next);
+        tx.instant();
+    }
+
+    pub fn end_column_drag(&mut self, cancelled: bool) {
+        let Some(drag) = self.column_drag.take() else {
+            return;
+        };
+        if cancelled {
+            self.column_widths.set(drag.table, drag.id, drag.start_width);
+            return;
+        }
+        self.persist_settings();
+    }
+
+    pub fn reset_column_width(&mut self, table: settings_file::ColumnTable, id: &str) {
+        self.column_drag = None;
+        if let Some(spec) = table.spec(id) {
+            self.column_widths.set(table, spec.id, spec.default);
+            self.persist_settings();
+        }
     }
 
     pub fn panel_width(&self, panel: settings_file::PanelId) -> f32 {
@@ -854,20 +987,50 @@ impl State {
                 self.open_service_menu(name, point);
                 true
             }
+            SECTION_PERFORMANCE => {
+                self.open_page_menu(PageMenu::PerfChart, point);
+                true
+            }
+            SECTION_GPU => {
+                self.open_page_menu(PageMenu::GpuChart, point);
+                true
+            }
+            SECTION_SETTINGS => {
+                self.open_page_menu(PageMenu::Settings, point);
+                true
+            }
             _ => false,
         }
     }
 
     /// Select `pid` and store the secondary-press point. Does not open the inspector.
     pub fn open_process_menu(&mut self, pid: u32, point: PointerPress) {
+        self.close_row_menus();
         self.selected_pid = Some(pid);
         self.process_menu = Some((pid, point));
         self.process_menu_priority_open = false;
+        self.process_menu_affinity_open = false;
+        self.process_menu_copy_open = false;
+    }
+
+    pub fn open_page_menu(&mut self, menu: PageMenu, point: PointerPress) {
+        self.close_row_menus();
+        self.page_menu = Some((menu, point));
+        self.page_menu_sub_open = false;
+        self.page_menu_nested_open = false;
+    }
+
+    pub fn close_page_menu(&mut self) {
+        self.page_menu = None;
+        self.page_menu_sub_open = false;
+        self.page_menu_nested_open = false;
     }
 
     pub fn close_process_menu(&mut self) {
         self.process_menu = None;
         self.process_menu_priority_open = false;
+        self.process_menu_affinity_open = false;
+        self.process_menu_copy_open = false;
     }
 
     /// Menu pid if that process is still in the current sample.
@@ -883,9 +1046,7 @@ impl State {
         {
             self.selected_pid = Some(sock.pid);
         }
-        self.close_socket_menu();
-        self.close_startup_menu();
-        self.close_service_menu();
+        self.close_row_menus();
         self.socket_menu = Some((identity, point));
     }
 
@@ -902,9 +1063,7 @@ impl State {
     /// Select `id` and store the secondary-press point.
     pub fn open_startup_menu(&mut self, id: String, point: PointerPress) {
         self.selected_startup = Some(id.clone());
-        self.close_socket_menu();
-        self.close_startup_menu();
-        self.close_service_menu();
+        self.close_row_menus();
         self.startup_menu = Some((id, point));
     }
 
@@ -921,9 +1080,7 @@ impl State {
     /// Select `name` and store the secondary-press point.
     pub fn open_service_menu(&mut self, name: String, point: PointerPress) {
         self.selected_service = Some(name.clone());
-        self.close_socket_menu();
-        self.close_startup_menu();
-        self.close_service_menu();
+        self.close_row_menus();
         self.service_menu = Some((name, point));
         self.service_menu_starttype_open = false;
     }
@@ -940,7 +1097,11 @@ impl State {
     }
 
     pub fn any_row_menu_open(&self) -> bool {
-        self.process_menu.is_some() || self.socket_menu.is_some() || self.startup_menu.is_some() || self.service_menu.is_some()
+        self.process_menu.is_some()
+            || self.socket_menu.is_some()
+            || self.startup_menu.is_some()
+            || self.service_menu.is_some()
+            || self.page_menu.is_some()
     }
 
     pub fn close_row_menus(&mut self) {
@@ -948,6 +1109,7 @@ impl State {
         self.close_socket_menu();
         self.close_startup_menu();
         self.close_service_menu();
+        self.close_page_menu();
     }
 
     fn confirm_blocked(&self) -> bool {
@@ -1307,6 +1469,138 @@ impl State {
             self.sample = self.source.peek();
         }
         self.service_toast = Some(efficiency_toast(&name, enabled, outcome));
+    }
+
+    pub fn selected_affinity_mask(&self) -> Option<u64> {
+        let pid = self.selected_pid?;
+        self.sample.process(pid).and_then(|proc| proc.affinity).or_else(|| telemetry::query_process_affinity(pid))
+    }
+
+    pub fn set_selected_affinity(&mut self, mask: u64) {
+        let Some(pid) = self.selected_pid else {
+            return;
+        };
+        let name = self.sample.process(pid).map(|proc| proc.name.clone()).unwrap_or_else(|| format!("pid {pid}"));
+        let outcome = self.source.set_process_affinity(pid, mask);
+        if outcome == ServiceActionOutcome::Ok {
+            self.sample = self.source.peek();
+        }
+        self.service_toast = Some(affinity_toast(&name, outcome));
+    }
+
+    pub fn toggle_selected_affinity_cpu(&mut self, cpu: usize) {
+        let current = self.selected_affinity_mask().unwrap_or_else(|| telemetry::all_cpus_mask(self.sample.cpu_cores));
+        let next = telemetry::toggle_affinity_cpu(current, cpu);
+        if next != current {
+            self.set_selected_affinity(next);
+        }
+    }
+
+    pub fn create_selected_dump(&mut self) {
+        let Some(pid) = self.selected_pid else {
+            return;
+        };
+        let name = self.sample.process(pid).map(|proc| proc.name.clone()).unwrap_or_else(|| format!("pid {pid}"));
+        match self.source.create_process_dump(pid, &name) {
+            Ok(path) => {
+                self.service_toast = Some(ServiceToast {
+                    title: "Dump file written".into(),
+                    description: path.display().to_string(),
+                    is_error: false,
+                    until: None,
+                });
+            }
+            Err(outcome) => {
+                self.service_toast = Some(ServiceToast {
+                    title: if outcome == ServiceActionOutcome::ElevationRequired {
+                        "Needs elevation".into()
+                    } else {
+                        "Could not write dump".into()
+                    },
+                    description: name,
+                    is_error: true,
+                    until: None,
+                });
+            }
+        }
+    }
+
+    pub fn select_disk(&mut self, mount: Option<String>) {
+        self.selected_disk = mount.filter(|m| self.sample.disk(m).is_some());
+        self.perf_focus = PerfFocus::Disk;
+    }
+
+    pub fn close_desktop_window(&mut self) {
+        if let Some(window) = &self.window {
+            window.close();
+        }
+    }
+
+    pub fn open_startup_file_location(&mut self) {
+        let Some(id) = self.selected_startup.clone() else {
+            return;
+        };
+        let Some(app) = self.sample.startup(&id) else {
+            return;
+        };
+        let exe = startup_exe_from_command(&app.command);
+        if exe.is_empty() {
+            self.service_toast = Some(ServiceToast {
+                title: "Could not open location".into(),
+                description: "This startup entry has no executable path.".into(),
+                is_error: true,
+                until: None,
+            });
+            return;
+        }
+        if let Err(message) = telemetry::open_file_location(&exe) {
+            self.service_toast =
+                Some(ServiceToast { title: "Could not open location".into(), description: message, is_error: true, until: None });
+        }
+    }
+
+    pub fn open_services_console(&mut self) {
+        let outcome = telemetry::spawn_run_command("services.msc");
+        if outcome != ServiceActionOutcome::Ok {
+            self.service_toast = Some(ServiceToast {
+                title: "Could not open Services".into(),
+                description: "services.msc did not start.".into(),
+                is_error: true,
+                until: None,
+            });
+        }
+    }
+
+    pub fn view_file_lock_process(&mut self, pid: u32) {
+        if self.sample.process(pid).is_none() {
+            self.service_toast = Some(ServiceToast {
+                title: "Process not in the list".into(),
+                description: format!("PID {pid} is not in the current sample."),
+                is_error: true,
+                until: None,
+            });
+            return;
+        }
+        self.set_section(SECTION_PROCESSES);
+        self.selected_pid = Some(pid);
+        self.set_inspector_open(true);
+    }
+
+    pub fn toggle_collapsed_all_families(&mut self, collapse: bool) {
+        if collapse {
+            let grouped = capped_visible_grouped(
+                &self.sample.processes,
+                &self.process_query.text,
+                self.class_filter,
+                self.sort,
+                self.sort_dir,
+                &self.collapsed_families,
+            )
+            .0;
+            self.collapsed_families = grouped.headers().iter().map(|header| header.key.clone()).collect();
+        } else {
+            self.collapsed_families.clear();
+        }
     }
 
     pub fn toggle_selected_efficiency_mode(&mut self) {
@@ -1749,6 +2043,43 @@ fn priority_toast(name: &str, priority: ProcessPriority, outcome: ServiceActionO
     }
 }
 
+fn startup_exe_from_command(command: &str) -> String {
+    let trimmed = command.trim();
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        return rest.split('"').next().unwrap_or("").to_string();
+    }
+    trimmed.split_whitespace().next().unwrap_or("").to_string()
+}
+
+fn affinity_toast(name: &str, outcome: ServiceActionOutcome) -> ServiceToast {
+    match outcome {
+        ServiceActionOutcome::Ok => ServiceToast {
+            title: "Affinity updated".into(),
+            description: format!("{name} can use the selected processors."),
+            is_error: false,
+            until: None,
+        },
+        ServiceActionOutcome::ElevationRequired => ServiceToast {
+            title: "Needs elevation".into(),
+            description: format!("Could not change affinity on {name}. Re-run Rektor as Administrator."),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Unsupported => ServiceToast {
+            title: "Windows only".into(),
+            description: "Process affinity is unavailable on this platform.".into(),
+            is_error: true,
+            until: None,
+        },
+        ServiceActionOutcome::Failed | ServiceActionOutcome::Pending => ServiceToast {
+            title: format!("Could not set affinity on {name}"),
+            description: "The affinity mask was not changed.".into(),
+            is_error: true,
+            until: None,
+        },
+    }
+}
+
 fn efficiency_toast(name: &str, enabled: bool, outcome: ServiceActionOutcome) -> ServiceToast {
     match outcome {
         ServiceActionOutcome::Ok => {
@@ -1888,6 +2219,16 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             }
         } else if s.selected_iface.is_none() {
             s.selected_iface = s.sample.interfaces.first().map(|i| i.name.clone());
+        }
+        if let Some(mount) = s.selected_disk.clone()
+            && s.sample.disk(&mount).is_none()
+        {
+            s.selected_disk = None;
+        }
+        if let Some(key) = s.gpu_graph_engine.clone()
+            && s.sample.gpu_engine(&key).is_none()
+        {
+            s.gpu_graph_engine = None;
         }
         if let Some(id) = s.selected_startup.clone() {
             if s.sample.startup(&id).is_none() {
@@ -2936,6 +3277,7 @@ mod tests {
                 fds: None,
                 priority: None,
                 efficiency_mode: None,
+                affinity: None,
             })
             .collect();
         rt.frame(0.0);
@@ -4491,6 +4833,9 @@ mod tests {
         let header_key = format!("family-{key}");
         secondary_click_key(&mut rt, &header_key);
         assert!(rt.state.process_menu.is_none(), "family headers have no process menu");
+        assert!(matches!(rt.state.page_menu.as_ref().map(|(menu, _)| menu), Some(PageMenu::Family(_))));
+        press(&mut rt, Key::Escape);
+        assert!(rt.state.page_menu.is_none());
 
         click_key(&mut rt, "view-tree");
         click_key(&mut rt, "tree-toggle-48210");
@@ -4649,6 +4994,189 @@ mod tests {
         let loaded = settings_file::load_user_settings(&path);
         assert_eq!(loaded.panel_widths.sidebar, 260.0);
         std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn column_width_clamps_and_legacy_settings_keep_defaults() {
+        assert_eq!(settings_file::PROCESS_COLUMNS[0].default, 176.0);
+        let mut widths = settings_file::ColumnWidths::default();
+        widths.set(settings_file::ColumnTable::Processes, "name", 80.0);
+        assert_eq!(widths.get(settings_file::ColumnTable::Processes, "name"), 120.0);
+        widths.set(settings_file::ColumnTable::Processes, "name", 900.0);
+        assert_eq!(widths.get(settings_file::ColumnTable::Processes, "name"), 480.0);
+        widths.set(settings_file::ColumnTable::Processes, "name", f32::NAN);
+        assert_eq!(widths.get(settings_file::ColumnTable::Processes, "name"), 176.0);
+
+        let path = temp_settings_path("legacy-columns");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\n").expect("write");
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded.column_widths, settings_file::ColumnWidths::default());
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\ncolumn_width.processes.name=80\ncolumn_width.sockets.pid=400\n")
+            .expect("write");
+        let clamped = settings_file::load_user_settings(&path);
+        assert_eq!(clamped.column_widths.get(settings_file::ColumnTable::Processes, "name"), 120.0);
+        assert_eq!(clamped.column_widths.get(settings_file::ColumnTable::Sockets, "pid"), 160.0);
+
+        std::fs::write(&path, "sample_secs=1.0\npaused=false\ncolumn_width.processes.name=200\ncolumn_width.processes.name=210\n")
+            .expect("write");
+        assert_eq!(settings_file::load_user_settings(&path), settings_file::UserSettings::default());
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn settings_file_round_trips_column_widths() {
+        let path = temp_settings_path("column-widths");
+        let mut widths = settings_file::ColumnWidths::default();
+        widths.set(settings_file::ColumnTable::Processes, "cpu", 96.0);
+        widths.set(settings_file::ColumnTable::Sockets, "local", 220.0);
+        let written = settings_file::UserSettings { column_widths: widths, ..settings_file::UserSettings::default() };
+        settings_file::save_user_settings(&path, &written).expect("save");
+        assert_eq!(settings_file::load_user_settings(&path), written);
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("column_width.processes.cpu=96"));
+        assert!(text.contains("column_width.sockets.local=220"));
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn column_handles_mount_and_drag_clamps_then_double_press_resets() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        assert!(rt.find("column-resize-processes-name").is_some());
+        assert!(rt.find("column-resize-processes-cmd").is_none());
+        let sort_before = rt.state.sort;
+        let dir_before = rt.state.sort_dir;
+
+        drag_splitter(&mut rt, "column-resize-processes-name", 40.0);
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Processes, "name"), 216.0);
+        assert_eq!(rt.state.sort, sort_before);
+        assert_eq!(rt.state.sort_dir, dir_before);
+        rt.frame(0.0);
+        assert_eq!(keyed(&rt, "sort-name").rect[2] + 12.0, 216.0);
+
+        drag_splitter(&mut rt, "column-resize-processes-name", 400.0);
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Processes, "name"), 480.0);
+        drag_splitter(&mut rt, "column-resize-processes-name", -400.0);
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Processes, "name"), 120.0);
+
+        let (x, y) = rt.find("column-resize-processes-name").expect("column-resize-processes-name");
+        for _ in 0..2 {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Processes, "name"), 176.0);
+        assert_eq!(rt.state.sort, sort_before);
+
+        click_key(&mut rt, "columns-button");
+        rt.frame(0.0);
+        click_key(&mut rt, "column-toggle-gpu");
+        assert!(rt.find("column-resize-processes-gpu").is_none());
+        rt.state.column_widths.set(settings_file::ColumnTable::Processes, "gpu", 120.0);
+        click_key(&mut rt, "column-toggle-gpu");
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Processes, "gpu"), 120.0);
+        assert!(rt.find("column-resize-processes-gpu").is_some());
+        click_key(&mut rt, "columns-reset");
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Processes, "gpu"), 64.0);
+        press(&mut rt, Key::Escape);
+
+        click_key(&mut rt, "nav-network");
+        rt.frame(0.0);
+        assert!(rt.find("column-resize-sockets-process").is_some());
+        assert!(rt.find("column-resize-sockets-state").is_none());
+        drag_splitter(&mut rt, "column-resize-sockets-process", 20.0);
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Sockets, "process"), 140.0);
+
+        #[cfg(windows)]
+        {
+            click_key(&mut rt, "nav-startup");
+            rt.frame(0.0);
+            assert!(rt.find("column-resize-startup-name").is_some());
+            click_key(&mut rt, "nav-services");
+            rt.frame(0.0);
+            assert!(rt.find("column-resize-services-display").is_some());
+        }
+    }
+
+    #[test]
+    fn column_drag_persists_widths_only_when_settings_path_is_set() {
+        let path = temp_settings_path("column-drag");
+        let mut rt = runtime();
+        rt.frame(0.0);
+        drag_splitter(&mut rt, "column-resize-processes-cpu", 16.0);
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Processes, "cpu"), 80.0);
+        assert!(!path.exists(), "headless default must not write a settings file");
+
+        rt.state.settings_path = Some(path.clone());
+        drag_splitter(&mut rt, "column-resize-processes-cpu", 8.0);
+        assert_eq!(rt.state.column_width(settings_file::ColumnTable::Processes, "cpu"), 88.0);
+        let loaded = settings_file::load_user_settings(&path);
+        assert_eq!(loaded.column_widths.get(settings_file::ColumnTable::Processes, "cpu"), 88.0);
+        std::fs::remove_dir_all(path.parent().expect("parent")).expect("cleanup");
+    }
+
+    #[test]
+    fn performance_card_and_disk_menus_copy_and_select() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_PERFORMANCE;
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "perf-card-cpu");
+        assert!(matches!(rt.state.page_menu.as_ref().map(|(menu, _)| menu), Some(PageMenu::PerfCard(_))));
+        assert!(rt.find("page-copy-card").is_some());
+        click_key(&mut rt, "page-copy-card");
+        assert!(rt.state.page_menu.is_none());
+        let copied = rt.take_copy_request().expect("cpu summary");
+        assert!(copied.starts_with("CPU:"));
+
+        click_key(&mut rt, "perf-card-disk");
+        rt.frame(0.0);
+        assert!(rt.find("disk-card-all").is_some());
+        assert!(rt.find("disk-card-C--").is_some());
+        secondary_click_key(&mut rt, "disk-card-C--");
+        assert!(matches!(rt.state.page_menu.as_ref().map(|(menu, _)| menu), Some(PageMenu::Disk(_))));
+        click_key(&mut rt, "page-view-disk");
+        assert_eq!(rt.state.selected_disk.as_deref(), Some("C:\\"));
+        secondary_click_key(&mut rt, "disk-card-all");
+        click_key(&mut rt, "page-all-disks");
+        assert!(rt.state.selected_disk.is_none());
+    }
+
+    #[test]
+    fn process_header_and_row_menus_expose_columns_affinity_and_copy_details() {
+        let mut rt = runtime();
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "table-header");
+        assert!(matches!(rt.state.page_menu.as_ref().map(|(menu, _)| menu), Some(PageMenu::ProcessHeader)));
+        click_key(&mut rt, "page-select-columns");
+        assert!(rt.state.columns_dialog_open);
+        press(&mut rt, Key::Escape);
+
+        secondary_click_key(&mut rt, "row-48210");
+        assert!(rt.find("ctx-set-affinity").is_some());
+        assert!(rt.find("ctx-create-dump").is_some());
+        assert!(rt.find("ctx-copy-details").is_some());
+        click_key(&mut rt, "ctx-copy-details");
+        rt.frame(0.0);
+        click_key(&mut rt, "ctx-copy-all-fields");
+        let copied = rt.take_copy_request().expect("process details");
+        assert!(copied.contains("Process: cursor"));
+        assert!(copied.contains("PID: 48210"));
+    }
+
+    #[test]
+    fn socket_header_menu_sorts_without_changing_section() {
+        let mut rt = runtime();
+        rt.state.section = SECTION_NETWORK;
+        rt.frame(0.0);
+        secondary_click_key(&mut rt, "socket-header");
+        assert!(matches!(rt.state.page_menu.as_ref().map(|(menu, _)| menu), Some(PageMenu::SocketHeader)));
+        click_key(&mut rt, "page-socket-sort");
+        rt.frame(0.0);
+        click_key(&mut rt, "page-socket-sort-Pid");
+        assert_eq!(rt.state.section, SECTION_NETWORK);
+        assert_eq!(rt.state.socket_sort, SocketSortColumn::Pid);
     }
 
     fn open_filtered_socket_menu(rt: &mut Runtime<State>, query: &str, key: &str) {

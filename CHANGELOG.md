@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Right-click context menus cover Performance, GPU, Network, inspector, table headers, Groups family headers, detail panels, Settings, the sidebar, the title bar, and the metric strip. Menu or Shift+F10 opens the chart menu on Performance and GPU, and the settings menu on Settings. Escape still closes the menu and leaves the filter in place.
+- Copy actions write host summaries, per-card values, process fields, socket details, and family summaries. Performance and GPU offer a **Copy summary** button. Copy names volumes, not physical drives, and the first GPU adapter only. Interface copy has no MAC address.
+- Processes row menu adds **Set affinity**, **Create dump file**, and **Copy details**. Affinity is capped at 64 logical CPUs. Dump files write `%TEMP%\Rektor\<name>-<pid>.dmp` on Windows. Access denied toasts **Needs elevation**. No driver.
+- Performance Disk focus lists volume cards with paired read and write history. Selecting a card drives that volume's chart. Host disk totals are the sum of those volume rows.
+- The GPU chart can switch to a single engine from the chart menu. Engines come from PDH `\GPU Engine(*)` instances aggregated by adapter and engine type.
+- Processes, Network sockets, Startup Apps, and Services columns resize from a header handle. Double-click restores the default width. Widths persist as optional `column_width.*` keys. Command and State stay flexible. Reset defaults and Columns Reset restore those widths.
 - Network **Close connection** ends one established IPv4 TCP socket from the row menu after a confirm dialog. UDP, IPv6, and listening sockets stay view-only. Access denied toasts **Needs elevation**. Mock drops the row and records the closed endpoint. No driver.
 - The inspector can toggle Windows Efficiency mode (EcoQoS) and shows per-process CPU and RAM history sparklines. The Processes row menu offers the same Efficiency mode toggle.
 - The desktop window remembers its position, size, and maximized state in the settings file and restores them on the next launch.

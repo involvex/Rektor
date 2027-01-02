@@ -361,6 +361,7 @@ mod tests {
             fds: None,
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         }];
         let mut sockets = vec![SocketRow {
             pid: 99,
@@ -417,6 +418,7 @@ mod tests {
             fds: None,
             priority: None,
             efficiency_mode: None,
+            affinity: None,
         }];
         let mut sockets = vec![SocketRow {
             pid: 99,

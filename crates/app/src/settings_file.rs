@@ -1,12 +1,12 @@
-//! Desktop user settings: sample interval, pause, always-on-top, tray icon, taskbar monitor, session history, appearance, panel widths, Processes columns, hotkeys, last-used UI state, and window placement.
+//! Desktop user settings: sample interval, pause, always-on-top, tray icon, taskbar monitor, session history, appearance, panel widths, table column widths, Processes columns, hotkeys, last-used UI state, and window placement.
 //!
 //! Headless `State::default()` never calls this. A missing or malformed file
 //! keeps the defaults (`1.0` seconds, not paused, not always on top, tray off,
 //! taskbar monitor on, session history off, Dark / Ember / Default / bundled
 //! mono, 200px sidebar / 280px detail panels, the default Processes column
-//! order, default hotkeys, Processes section, CPU descending, empty filter,
-//! List view, inspector open, no saved window placement) and is not created
-//! until a setting changes.
+//! order, default table column widths, default hotkeys, Processes section, CPU
+//! descending, empty filter, List view, inspector open, no saved window
+//! placement) and is not created until a setting changes.
 
 use std::fs;
 use std::io;
@@ -167,6 +167,193 @@ impl PanelWidths {
     }
 }
 
+/// One resizable table column. Command / State / Command flex columns are omitted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnSpec {
+    pub id: &'static str,
+    pub default: f32,
+    pub min: f32,
+    pub max: f32,
+}
+
+pub const PROCESS_COLUMNS: [ColumnSpec; 7] = [
+    ColumnSpec { id: "name", default: 176.0, min: 120.0, max: 480.0 },
+    ColumnSpec { id: "pid", default: 72.0, min: 48.0, max: 160.0 },
+    ColumnSpec { id: "cpu", default: 64.0, min: 48.0, max: 160.0 },
+    ColumnSpec { id: "ram", default: 80.0, min: 56.0, max: 200.0 },
+    ColumnSpec { id: "gpu", default: 64.0, min: 48.0, max: 160.0 },
+    ColumnSpec { id: "network", default: 88.0, min: 64.0, max: 240.0 },
+    ColumnSpec { id: "disk", default: 88.0, min: 64.0, max: 240.0 },
+];
+
+pub const SOCKET_COLUMNS: [ColumnSpec; 5] = [
+    ColumnSpec { id: "process", default: 120.0, min: 72.0, max: 320.0 },
+    ColumnSpec { id: "pid", default: 64.0, min: 48.0, max: 160.0 },
+    ColumnSpec { id: "protocol", default: 48.0, min: 40.0, max: 120.0 },
+    ColumnSpec { id: "local", default: 170.0, min: 96.0, max: 360.0 },
+    ColumnSpec { id: "remote", default: 170.0, min: 96.0, max: 360.0 },
+];
+
+pub const STARTUP_COLUMNS: [ColumnSpec; 5] = [
+    ColumnSpec { id: "name", default: 160.0, min: 96.0, max: 360.0 },
+    ColumnSpec { id: "state", default: 72.0, min: 48.0, max: 160.0 },
+    ColumnSpec { id: "impact", default: 80.0, min: 56.0, max: 180.0 },
+    ColumnSpec { id: "provenance", default: 110.0, min: 72.0, max: 240.0 },
+    ColumnSpec { id: "location", default: 140.0, min: 80.0, max: 320.0 },
+];
+
+pub const SERVICE_COLUMNS: [ColumnSpec; 5] = [
+    ColumnSpec { id: "display", default: 180.0, min: 96.0, max: 400.0 },
+    ColumnSpec { id: "name", default: 120.0, min: 72.0, max: 280.0 },
+    ColumnSpec { id: "status", default: 88.0, min: 56.0, max: 180.0 },
+    ColumnSpec { id: "startup", default: 96.0, min: 64.0, max: 200.0 },
+    ColumnSpec { id: "pid", default: 72.0, min: 48.0, max: 160.0 },
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnTable {
+    Processes,
+    Sockets,
+    Startup,
+    Services,
+}
+
+impl ColumnTable {
+    pub const fn file_id(self) -> &'static str {
+        match self {
+            Self::Processes => "processes",
+            Self::Sockets => "sockets",
+            Self::Startup => "startup",
+            Self::Services => "services",
+        }
+    }
+
+    pub fn from_file_id(id: &str) -> Option<Self> {
+        match id {
+            "processes" => Some(Self::Processes),
+            "sockets" => Some(Self::Sockets),
+            "startup" => Some(Self::Startup),
+            "services" => Some(Self::Services),
+            _ => None,
+        }
+    }
+
+    pub fn specs(self) -> &'static [ColumnSpec] {
+        match self {
+            Self::Processes => &PROCESS_COLUMNS,
+            Self::Sockets => &SOCKET_COLUMNS,
+            Self::Startup => &STARTUP_COLUMNS,
+            Self::Services => &SERVICE_COLUMNS,
+        }
+    }
+
+    pub fn spec(self, id: &str) -> Option<ColumnSpec> {
+        self.specs().iter().copied().find(|spec| spec.id == id)
+    }
+}
+
+fn clamp_column(spec: ColumnSpec, px: f32) -> f32 {
+    if !px.is_finite() { spec.default } else { px.clamp(spec.min, spec.max) }
+}
+
+/// Persisted widths for the four tables. Hidden Processes columns keep their stored width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnWidths {
+    pub processes: [f32; 7],
+    pub sockets: [f32; 5],
+    pub startup: [f32; 5],
+    pub services: [f32; 5],
+}
+
+impl Default for ColumnWidths {
+    fn default() -> Self {
+        Self {
+            processes: PROCESS_COLUMNS.map(|spec| spec.default),
+            sockets: SOCKET_COLUMNS.map(|spec| spec.default),
+            startup: STARTUP_COLUMNS.map(|spec| spec.default),
+            services: SERVICE_COLUMNS.map(|spec| spec.default),
+        }
+    }
+}
+
+impl ColumnWidths {
+    fn slot_mut(&mut self, table: ColumnTable, id: &str) -> Option<&mut f32> {
+        let index = table.specs().iter().position(|spec| spec.id == id)?;
+        Some(match table {
+            ColumnTable::Processes => &mut self.processes[index],
+            ColumnTable::Sockets => &mut self.sockets[index],
+            ColumnTable::Startup => &mut self.startup[index],
+            ColumnTable::Services => &mut self.services[index],
+        })
+    }
+
+    fn slot(self, table: ColumnTable, id: &str) -> Option<f32> {
+        let index = table.specs().iter().position(|spec| spec.id == id)?;
+        Some(match table {
+            ColumnTable::Processes => self.processes[index],
+            ColumnTable::Sockets => self.sockets[index],
+            ColumnTable::Startup => self.startup[index],
+            ColumnTable::Services => self.services[index],
+        })
+    }
+
+    pub fn get(self, table: ColumnTable, id: &str) -> f32 {
+        let spec = table.spec(id);
+        match (self.slot(table, id), spec) {
+            (Some(width), Some(spec)) => clamp_column(spec, width),
+            (_, Some(spec)) => spec.default,
+            _ => 0.0,
+        }
+    }
+
+    pub fn set(&mut self, table: ColumnTable, id: &str, px: f32) {
+        let Some(spec) = table.spec(id) else {
+            return;
+        };
+        if let Some(slot) = self.slot_mut(table, id) {
+            *slot = clamp_column(spec, px);
+        }
+    }
+
+    pub fn reset_table(&mut self, table: ColumnTable) {
+        for spec in table.specs() {
+            self.set(table, spec.id, spec.default);
+        }
+    }
+
+    pub fn clamped(mut self) -> Self {
+        for table in [ColumnTable::Processes, ColumnTable::Sockets, ColumnTable::Startup, ColumnTable::Services] {
+            for spec in table.specs() {
+                let width = self.get(table, spec.id);
+                self.set(table, spec.id, width);
+            }
+        }
+        self
+    }
+
+    /// Bit patterns so `virtual_rows_version` remounts rows during a live drag.
+    pub fn process_bits(self) -> [u32; 7] {
+        self.processes.map(f32::to_bits)
+    }
+
+    pub fn socket_bits(self) -> [u32; 5] {
+        self.sockets.map(f32::to_bits)
+    }
+}
+
+pub fn process_column_id(col: SortColumn) -> Option<&'static str> {
+    Some(match col {
+        SortColumn::Name => "name",
+        SortColumn::Pid => "pid",
+        SortColumn::Cpu => "cpu",
+        SortColumn::Ram => "ram",
+        SortColumn::Gpu => "gpu",
+        SortColumn::Network => "network",
+        SortColumn::Disk => "disk",
+        SortColumn::Cmd => return None,
+    })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct UserSettings {
     pub sample_secs: f64,
@@ -182,6 +369,8 @@ pub struct UserSettings {
     pub font_size: FontSize,
     pub mono_font: MonoFont,
     pub panel_widths: PanelWidths,
+    /// Processes / Sockets / Startup / Services column widths.
+    pub column_widths: ColumnWidths,
     /// Visible Processes columns in display order. Process is always first.
     pub process_columns: Vec<SortColumn>,
     pub keymap: Keymap,
@@ -215,6 +404,7 @@ impl Default for UserSettings {
             font_size: FontSize::default(),
             mono_font: MonoFont::default(),
             panel_widths: PanelWidths::default(),
+            column_widths: ColumnWidths::default(),
             process_columns: default_process_columns(),
             keymap: Keymap::default(),
             last_section: SECTION_PROCESSES,
@@ -390,6 +580,17 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
         out.push_str(&format!("{:.0}", clamp_panel_width(id, settings.panel_widths.get(id))));
         out.push('\n');
     }
+    for table in [ColumnTable::Processes, ColumnTable::Sockets, ColumnTable::Startup, ColumnTable::Services] {
+        for spec in table.specs() {
+            out.push_str("column_width.");
+            out.push_str(table.file_id());
+            out.push('.');
+            out.push_str(spec.id);
+            out.push('=');
+            out.push_str(&format!("{:.0}", settings.column_widths.get(table, spec.id)));
+            out.push('\n');
+        }
+    }
     out.push_str("process_columns=");
     let columns = normalize_process_columns(settings.process_columns.clone());
     for (index, col) in columns.iter().enumerate() {
@@ -451,6 +652,8 @@ pub fn format_user_settings(settings: &UserSettings) -> String {
 /// Appearance keys are optional so older files keep Dark / Ember / Default / bundled mono.
 /// `panel.*` keys are optional; missing widths keep 200px sidebar and 280px detail panels.
 /// Out-of-range widths clamp. Duplicate or unreadable panel keys reject the file.
+/// `column_width.<table>.<col>` keys are optional; missing widths keep the table defaults.
+/// Out-of-range column widths clamp. Duplicate or unreadable column keys reject the file.
 /// `process_columns` is optional so older files keep today's Process…Command order.
 /// An unknown, empty, or duplicate column token rejects the file.
 /// `hotkey.*` keys are optional; missing binds keep [`Keymap::default`].
@@ -472,6 +675,8 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
     let mut mono_font = None;
     let mut panel_widths = PanelWidths::default();
     let mut seen_panels: Vec<PanelId> = Vec::new();
+    let mut column_widths = ColumnWidths::default();
+    let mut seen_columns: Vec<(ColumnTable, &'static str)> = Vec::new();
     let mut process_columns = None;
     let mut keymap = Keymap::default();
     let mut seen_hotkeys: Vec<HotkeyAction> = Vec::new();
@@ -558,6 +763,18 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
                 let parsed = value.parse::<f32>().ok()?;
                 panel_widths.set(id, parsed);
                 seen_panels.push(id);
+            }
+            other if other.starts_with("column_width.") => {
+                let rest = other.strip_prefix("column_width.")?;
+                let (table_id, col_id) = rest.split_once('.')?;
+                let table = ColumnTable::from_file_id(table_id)?;
+                let spec = table.spec(col_id)?;
+                if seen_columns.iter().any(|(seen_table, seen_col)| *seen_table == table && *seen_col == spec.id) {
+                    return None;
+                }
+                let parsed = value.parse::<f32>().ok()?;
+                column_widths.set(table, spec.id, parsed);
+                seen_columns.push((table, spec.id));
             }
             "process_columns" if process_columns.is_none() => {
                 process_columns = Some(parse_process_columns(value)?);
@@ -696,6 +913,7 @@ pub fn parse_user_settings(text: &str) -> Option<UserSettings> {
         font_size: font_size.unwrap_or_default(),
         mono_font: mono_font.unwrap_or_default(),
         panel_widths: panel_widths.clamped(),
+        column_widths: column_widths.clamped(),
         process_columns: process_columns.unwrap_or_else(default_process_columns),
         keymap,
         last_section: last_section.unwrap_or(SECTION_PROCESSES),

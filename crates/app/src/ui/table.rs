@@ -10,18 +10,18 @@ use telemetry::{
     family_key, format_bytes, format_pct, format_rate,
 };
 
+use crate::PageMenu;
 use crate::State;
 use crate::keymap::HotkeyAction;
+use crate::settings_file::{ColumnTable, process_column_id};
 use crate::ui::fonts::{UiFonts, chip, control_h, row_h, row_stride};
+use crate::ui::splitter::column_resize_handle;
 
 const RADIUS: f32 = 6.0;
-const COL_PID: f32 = 72.0;
-const COL_CPU: f32 = 64.0;
-const COL_RAM: f32 = 80.0;
-const COL_GPU: f32 = 64.0;
-const COL_NET: f32 = 88.0;
-const COL_DISK: f32 = 88.0;
-const COL_NAME: f32 = 176.0;
+
+fn proc_w(s: &State, col: SortColumn) -> f32 {
+    process_column_id(col).map(|id| s.column_width(ColumnTable::Processes, id)).unwrap_or(0.0)
+}
 
 const CHIP_SCALES: [&str; 6] = ["cobalt", "mint", "lilac", "amber", "coral", "yuzu"];
 
@@ -36,15 +36,15 @@ struct ColumnSpec {
     width: Option<f32>,
 }
 
-fn column_spec(col: SortColumn) -> ColumnSpec {
+fn column_spec(col: SortColumn, s: &State) -> ColumnSpec {
     match col {
-        SortColumn::Name => ColumnSpec { key: "sort-name", width: Some(COL_NAME) },
-        SortColumn::Pid => ColumnSpec { key: "sort-pid", width: Some(COL_PID) },
-        SortColumn::Cpu => ColumnSpec { key: "sort-cpu", width: Some(COL_CPU) },
-        SortColumn::Ram => ColumnSpec { key: "sort-ram", width: Some(COL_RAM) },
-        SortColumn::Gpu => ColumnSpec { key: "sort-gpu", width: Some(COL_GPU) },
-        SortColumn::Network => ColumnSpec { key: "sort-network", width: Some(COL_NET) },
-        SortColumn::Disk => ColumnSpec { key: "sort-disk", width: Some(COL_DISK) },
+        SortColumn::Name => ColumnSpec { key: "sort-name", width: Some(proc_w(s, col)) },
+        SortColumn::Pid => ColumnSpec { key: "sort-pid", width: Some(proc_w(s, col)) },
+        SortColumn::Cpu => ColumnSpec { key: "sort-cpu", width: Some(proc_w(s, col)) },
+        SortColumn::Ram => ColumnSpec { key: "sort-ram", width: Some(proc_w(s, col)) },
+        SortColumn::Gpu => ColumnSpec { key: "sort-gpu", width: Some(proc_w(s, col)) },
+        SortColumn::Network => ColumnSpec { key: "sort-network", width: Some(proc_w(s, col)) },
+        SortColumn::Disk => ColumnSpec { key: "sort-disk", width: Some(proc_w(s, col)) },
         SortColumn::Cmd => ColumnSpec { key: "sort-cmd", width: None },
     }
 }
@@ -54,7 +54,7 @@ fn visible_columns(s: &State) -> &[SortColumn] {
 }
 
 fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, col: SortColumn, s: &State) -> El {
-    let spec = column_spec(col);
+    let spec = column_spec(col, s);
     let label = col.label();
     let active = s.sort == col;
     let mark = if active {
@@ -66,23 +66,31 @@ fn sort_header(k: &Kit, fonts: &UiFonts, row_h: f32, col: SortColumn, s: &State)
         ""
     };
     let title = format!("{label}{mark}");
-    let mut header = row()
+    let mut press = row()
         .key(spec.key)
+        .grow(1.0)
         .h(row_h)
         .px(8.0)
+        .min_w(0.0)
         .center_y()
         .on_press(move |st: &mut State| st.set_sort(col))
         .role("columnheader")
-        .help(format!("Sort by {label}"));
-    header = match spec.width {
-        Some(width) => header.w(width),
-        None => header.grow(1.0).min_w(0.0),
-    };
-    header.child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }))
+        .help(format!("Sort by {label}"))
+        .child(text(title).font(fonts.label).color(if active { k.c.text_accent } else { k.c.text_muted }));
+    match (spec.width, process_column_id(col)) {
+        (Some(width), Some(id)) => row().w(width).h(row_h).child(press).child(column_resize_handle(s, k, ColumnTable::Processes, id)),
+        (None, _) => {
+            press = press.grow(1.0);
+            press
+        }
+        (Some(width), None) => press.w(width),
+    }
 }
 
 fn header_row(s: &State, k: &Kit, fonts: &UiFonts, row_h: f32) -> El {
-    let mut headers = row().w_full().h(row_h).fill(k.c.layer_01);
+    let mut headers = row().w_full().h(row_h).fill(k.c.layer_01).on_secondary_press(|s: &mut State, point, _tx| {
+        s.open_page_menu(PageMenu::ProcessHeader, point);
+    });
     for col in visible_columns(s) {
         headers = headers.child(sort_header(k, fonts, row_h, *col, s));
     }
@@ -152,7 +160,7 @@ fn name_cell(k: &Kit, fonts: &UiFonts, chip: f32, s: &State, pid: u32, name: &st
     if s.process_view != ProcessView::Tree {
         let indent = if s.process_view == ProcessView::Grouped { 12.0 } else { 0.0 };
         return row()
-            .w(COL_NAME)
+            .w(proc_w(s, SortColumn::Name))
             .h_full()
             .px(8.0)
             .gap(6.0)
@@ -176,7 +184,7 @@ fn name_cell(k: &Kit, fonts: &UiFonts, chip: f32, s: &State, pid: u32, name: &st
             .child(text(if expanded { "▾" } else { "▸" }).font(fonts.label).color(k.c.text_muted))
     };
     row()
-        .w(COL_NAME)
+        .w(proc_w(s, SortColumn::Name))
         .h_full()
         .px(8.0)
         .gap(4.0)
@@ -201,12 +209,14 @@ fn process_column_cell(
 ) -> El {
     match col {
         SortColumn::Name => name_cell(k, fonts, chip, s, process.pid, &process.name, family, depth, has_children),
-        SortColumn::Pid => metric_cell(COL_PID, format!("{}", process.pid), k.c.text_muted, fonts.mono),
-        SortColumn::Cpu => metric_cell(COL_CPU, format_pct(process.cpu), heat_cpu_gpu(k, process.cpu), fonts.mono),
-        SortColumn::Ram => metric_cell(COL_RAM, format_bytes(process.ram_bytes), heat_ram(k, process.ram_bytes), fonts.mono),
-        SortColumn::Gpu => metric_cell(COL_GPU, format_pct(process.gpu), heat_cpu_gpu(k, process.gpu), fonts.mono),
-        SortColumn::Network => metric_cell(COL_NET, format_rate(process.network_bps), k.c.text_muted, fonts.mono_sm),
-        SortColumn::Disk => metric_cell(COL_DISK, format_rate(process.disk_bps), k.c.text_muted, fonts.mono_sm),
+        SortColumn::Pid => metric_cell(proc_w(s, SortColumn::Pid), format!("{}", process.pid), k.c.text_muted, fonts.mono),
+        SortColumn::Cpu => metric_cell(proc_w(s, SortColumn::Cpu), format_pct(process.cpu), heat_cpu_gpu(k, process.cpu), fonts.mono),
+        SortColumn::Ram => {
+            metric_cell(proc_w(s, SortColumn::Ram), format_bytes(process.ram_bytes), heat_ram(k, process.ram_bytes), fonts.mono)
+        }
+        SortColumn::Gpu => metric_cell(proc_w(s, SortColumn::Gpu), format_pct(process.gpu), heat_cpu_gpu(k, process.gpu), fonts.mono),
+        SortColumn::Network => metric_cell(proc_w(s, SortColumn::Network), format_rate(process.network_bps), k.c.text_muted, fonts.mono_sm),
+        SortColumn::Disk => metric_cell(proc_w(s, SortColumn::Disk), format_rate(process.disk_bps), k.c.text_muted, fonts.mono_sm),
         SortColumn::Cmd => row()
             .grow(1.0)
             .h_full()
@@ -268,9 +278,17 @@ fn family_header_row(k: &Kit, fonts: &UiFonts, row_h: f32, chip: f32, s: &State,
         return el();
     };
     let expanded = !s.collapsed_families.iter().any(|collapsed| collapsed == key);
-    let mut cells = row().w_full().h(row_h).fill(k.c.layer_01).child(el().w(3.0).h_full().fill(k.c.bg_deep.alpha(0.0)));
+    let family_key = key.to_string();
+    let mut cells = row()
+        .w_full()
+        .h(row_h)
+        .fill(k.c.layer_01)
+        .on_secondary_press(move |s: &mut State, point, _tx| {
+            s.open_page_menu(PageMenu::Family(family_key.clone()), point);
+        })
+        .child(el().w(3.0).h_full().fill(k.c.bg_deep.alpha(0.0)));
     for col in visible_columns(s) {
-        cells = cells.child(family_column_cell(k, fonts, chip, &header, expanded, key.to_string(), *col));
+        cells = cells.child(family_column_cell(k, fonts, chip, s, &header, expanded, key.to_string(), *col));
     }
     col()
         .key(format!("family-{key}"))
@@ -282,10 +300,12 @@ fn family_header_row(k: &Kit, fonts: &UiFonts, row_h: f32, chip: f32, s: &State,
         .child(el().w_full().h(1.0).fill(k.c.border_muted))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn family_column_cell(
     k: &Kit,
     fonts: &UiFonts,
     chip: f32,
+    s: &State,
     header: &FamilyHeader,
     expanded: bool,
     toggle_key: String,
@@ -293,7 +313,7 @@ fn family_column_cell(
 ) -> El {
     match col {
         SortColumn::Name => row()
-            .w(COL_NAME)
+            .w(proc_w(s, SortColumn::Name))
             .h_full()
             .px(8.0)
             .gap(6.0)
@@ -310,12 +330,14 @@ fn family_column_cell(
             )
             .child(letter_chip(k, fonts, chip, &header.name, &header.key, true))
             .child(text(format!("{} ×{}", header.name, header.count)).font(fonts.ui_semi).color(k.c.text_base).truncate()),
-        SortColumn::Pid => metric_cell(COL_PID, String::new(), k.c.text_muted, fonts.mono),
-        SortColumn::Cpu => metric_cell(COL_CPU, format_pct(header.cpu), heat_cpu_gpu(k, header.cpu), fonts.mono),
-        SortColumn::Ram => metric_cell(COL_RAM, format_bytes(header.ram_bytes), heat_ram(k, header.ram_bytes), fonts.mono),
-        SortColumn::Gpu => metric_cell(COL_GPU, format_pct(header.gpu), heat_cpu_gpu(k, header.gpu), fonts.mono),
-        SortColumn::Network => metric_cell(COL_NET, format_rate(header.network_bps), k.c.text_muted, fonts.mono_sm),
-        SortColumn::Disk => metric_cell(COL_DISK, format_rate(header.disk_bps), k.c.text_muted, fonts.mono_sm),
+        SortColumn::Pid => metric_cell(proc_w(s, SortColumn::Pid), String::new(), k.c.text_muted, fonts.mono),
+        SortColumn::Cpu => metric_cell(proc_w(s, SortColumn::Cpu), format_pct(header.cpu), heat_cpu_gpu(k, header.cpu), fonts.mono),
+        SortColumn::Ram => {
+            metric_cell(proc_w(s, SortColumn::Ram), format_bytes(header.ram_bytes), heat_ram(k, header.ram_bytes), fonts.mono)
+        }
+        SortColumn::Gpu => metric_cell(proc_w(s, SortColumn::Gpu), format_pct(header.gpu), heat_cpu_gpu(k, header.gpu), fonts.mono),
+        SortColumn::Network => metric_cell(proc_w(s, SortColumn::Network), format_rate(header.network_bps), k.c.text_muted, fonts.mono_sm),
+        SortColumn::Disk => metric_cell(proc_w(s, SortColumn::Disk), format_rate(header.disk_bps), k.c.text_muted, fonts.mono_sm),
         SortColumn::Cmd => row().grow(1.0).h_full(),
     }
 }
@@ -440,7 +462,7 @@ pub fn process_table(s: &State, k: &Kit) -> El {
                     None => el(),
                 },
             )
-            .virtual_rows_version(order.as_slice())
+            .virtual_rows_version((order.as_slice(), s.column_widths.process_bits()))
             .virtual_overscan(0.5, 0.25)
     };
 
